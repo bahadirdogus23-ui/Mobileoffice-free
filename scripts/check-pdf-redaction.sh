@@ -52,6 +52,13 @@ command -v pdftoppm >/dev/null || { echo 'Install poppler-utils (pdftoppm) first
 MO_REDACTION_IMAGE_CORPUS="$scratch" cargo test --locked -p mo-pdf redact_images::tests::inline_scan_keeps_the_pixels_outside_the_mark -- --exact
 pdftoppm -scale-to 842 -singlefile "$scratch/inline-before.pdf" "$scratch/inline-before"
 pdftoppm -scale-to 842 -singlefile "$scratch/inline-after.pdf" "$scratch/inline-after"
+MO_REDACTION_IMAGE_CORPUS="$scratch" cargo test --locked -p mo-pdf redact_images::tests::ocr_blackout_covers_the_recognition_box_on_cropped_rotated_pages -- --exact
+for turn in 0 90 180 270; do
+  for phase in before after; do
+    pdftoppm -cropbox -scale-to 842 -singlefile "$scratch/rotated-$turn-$phase.pdf" "$scratch/rotated-$turn-$phase"
+  done
+  pdftotext "$scratch/rotated-$turn-after.pdf" "$scratch/rotated-$turn-after.txt"
+done
 python3 - "$scratch" <<'PY'
 import pathlib
 import sys
@@ -79,4 +86,19 @@ for y in range(int(h * .40), int(h * .90)):
         start = (y * w + x) * 3
         assert max(abs(a-b) for a, b in zip(before[start:start+3], after[start:start+3])) < 15, "Unmarked scan pixels were lost"
 print("Inline scan: marked pixels are black; the rest of the page is preserved (Poppler).")
+
+for turn in (0, 90, 180, 270):
+    w, h, before = read(f"rotated-{turn}-before.ppm")
+    aw, ah, after = read(f"rotated-{turn}-after.ppm")
+    assert (w, h) == (aw, ah)
+    for fx, fy in ((.12, .153), (.33, .197)):
+        start = (int(fy * h) * w + int(fx * w)) * 3
+        assert max(after[start:start+3]) < 15, f"Rotation {turn}: OCR box edge is not black"
+    for y in range(int(h * .40), int(h * .90)):
+        for x in range(int(w * .40), int(w * .90)):
+            start = (y * w + x) * 3
+            assert max(abs(a-b) for a, b in zip(before[start:start+3], after[start:start+3])) < 15, f"Rotation {turn}: image outside OCR box changed"
+    text = (root / f"rotated-{turn}-after.txt").read_text(encoding="utf-8")
+    assert "10000000146" not in text and "Kalacak" in text, f"Rotation {turn}: saved text is incorrect"
+print("Cropped scans at 0/90/180/270 degrees: both OCR edges covered, picture and other text preserved (Poppler).")
 PY

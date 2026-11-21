@@ -75,3 +75,28 @@ Sonuçlar:
 - JVM motor bağlantısı: son native derlemeyle 29 test geçti.
 - Poppler ile bağımsız metin ve sayfa görüntüsü kontrolleri geçti.
 - Kullanıcının özgün PDF'si ve gerçek cihazdaki yeni akış henüz doğrulanmadı.
+
+## Devam: OCR kutusunun tamamını karartma ve tekrar arama
+
+İki ek kusur testle yeniden üretildi ve düzeltildi:
+
+- OCR'nin görünmez metninin taban çizgisi tanınan kutunun altına konuyordu.
+  Sabit sürümdeki metin okuyucusunun em kutusu taban çizgisinin %20 altına ve
+  %80 üstüne uzandığı için işaret, kutu yüksekliğinin %20'si kadar aşağı
+  kayıyordu. Resimdeki yazının üstü karartma dışında kalabiliyordu. Taban
+  çizgisi, döndürülmüş kutunun kendi yönü boyunca kutunun içine alındı.
+- Karartılacakları bul tekrar çalıştırıldığında aynı kutuya ikinci işaret
+  ekleniyordu. Artık mevcut işaretlerin kapladığı kutular tekrar eklenmez.
+  Kontrol sayfa ve geometriye göredir; aynı kimliğin diğer sayfadaki yeri ve
+  sonradan aranan başka sözcükler atlanmaz. İşaretleri kaydedip yeniden
+  açtıktan sonraki arama da bu kontrolü kullanır.
+
+Yeni test, CropBox başlangıcı sıfır olmayan bir taramayı dört yönde döndürüp
+OCR kutusunun iki kenarındaki gerçek resim piksellerini kontrol eder. Poppler
+kontrolü de `-cropbox` ile aynı görünür sayfayı çizerek üst/alt kenarların
+karardığını, başka bölgelerin ve kalan metnin korunduğunu doğrular.
+
+Bu devamda PDF motorunun 62 testi ve `cargo clippy -p mo-pdf --all-targets --
+-D warnings` geçti. `scripts/check-pdf-redaction.sh` dört yönün görüntü/metin
+denetimiyle genişletildi ve geçti. Android kaynakları ve native arayüz imzaları
+değişmedi; APK üretilmedi. Güncel host kitaplığıyla 29 JVM testi de geçti.

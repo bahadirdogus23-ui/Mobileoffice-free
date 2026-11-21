@@ -314,3 +314,46 @@ fn a_scan_nested_twenty_forms_deep_is_not_removed_whole() {
     let again = PdfDoc::open(doc.save().unwrap(), None).unwrap();
     assert!(again.page_has_images(0).unwrap(), "nested scan must remain outside the mark");
 }
+
+#[test]
+fn ocr_blackout_covers_the_recognition_box_on_cropped_rotated_pages() {
+    let crop = [30.0, 40.0, 555.0, 800.0];
+    let rect = [0.10, 0.15, 0.35, 0.20];
+    for turn in [0, 90, 180, 270] {
+        let mut doc = PdfDoc::open(scanned_page(jpeg_scan("DeviceRGB")), None).unwrap();
+        let page = pdfcraft_annot::page_refs(&doc.doc).unwrap()[0];
+        doc.doc
+            .update_dict(page, |d| {
+                d.set(b"CropBox".to_vec(), Object::Array(crop.map(Object::Real).to_vec()));
+                d.set(b"Rotate".to_vec(), Object::Int(turn));
+            })
+            .unwrap();
+        let before = doc.save().unwrap();
+        let words = crate::OcrPage { page: 0, words: vec![("10000000146".into(), rect), ("Kalacak".into(), [0.50, 0.60, 0.70, 0.65])] };
+        let hits = doc.mark_redactions_with_ocr(&[crate::Sensitive::TurkishId], &[], &[words]).unwrap();
+        assert_eq!(hits.len(), 1, "rotation {turn}");
+        let hit = hits[0].rects[0].map(f64::from);
+        assert!(
+            hit[0] <= rect[0] + 0.002 && hit[1] <= rect[1] + 0.002 && hit[2] >= rect[2] - 0.002 && hit[3] >= rect[3] - 0.002,
+            "rotation {turn}: {hit:?} misses part of {rect:?}"
+        );
+        doc.apply_redactions().unwrap();
+        let after = doc.save().unwrap();
+        if let Ok(dir) = std::env::var("MO_REDACTION_IMAGE_CORPUS") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(std::path::Path::new(&dir).join(format!("rotated-{turn}-before.pdf")), &before).unwrap();
+            std::fs::write(std::path::Path::new(&dir).join(format!("rotated-{turn}-after.pdf")), &after).unwrap();
+        }
+        let mut again = PdfDoc::open(after, None).unwrap();
+        let text = again.page_text(0).unwrap();
+        assert!(!text.contains("10000000146") && text.contains("Kalacak"), "{text}");
+        let scan = picture_of(&again.doc, i64::from(W));
+        let px = pdfcraft_optimize::decode_samples(&again.doc, &scan, &mut ImageBudget::new(&again.doc)).unwrap();
+        for [dx, dy] in [[0.12, 0.153], [0.33, 0.197]] {
+            let [x, y] = crate::user_point(crop, turn, [dx, dy]);
+            let (ix, iy) = ((x / 595.0 * f64::from(W)) as usize, ((842.0 - y) / 842.0 * f64::from(H)) as usize);
+            let at = (iy * W as usize + ix) * 3;
+            assert!(px.data[at..at + 3].iter().all(|&v| v < 15), "rotation {turn}: uncovered scan pixel at {dx},{dy}");
+        }
+    }
+}

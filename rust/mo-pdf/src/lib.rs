@@ -765,7 +765,8 @@ impl PdfDoc {
     }
 
     /// Marks for blacking out every place of `kinds` and of `words` (whole text, matched like a
-    /// search). Nothing is removed until [`PdfDoc::apply_redactions`]. Returns the places marked.
+    /// search). Nothing is removed until [`PdfDoc::apply_redactions`]. Returns the places found;
+    /// a place already covered by a pending mark reuses that mark.
     pub fn mark_redactions(&mut self, kinds: &[Sensitive], words: &[String]) -> Result<Vec<TextHit>, PdfError> {
         self.refuse_restricted()?;
         let kinds = kinds.to_vec();
@@ -784,6 +785,18 @@ impl PdfDoc {
             }
             merged
         })?;
+        let mut pending = std::collections::HashMap::<usize, Vec<[f64; 4]>>::new();
+        for mark in pdfcraft_redact::marks(&self.doc) {
+            pending.entry(mark.page).or_default().extend(mark.rects);
+        }
+        let quad_rect = |q: &[f64; 8]| {
+            [
+                q[0].min(q[2]).min(q[4]).min(q[6]),
+                q[1].min(q[3]).min(q[5]).min(q[7]),
+                q[0].max(q[2]).max(q[4]).max(q[6]),
+                q[1].max(q[3]).max(q[5]).max(q[7]),
+            ]
+        };
         for hit in &hits {
             let quads: Vec<[f64; 8]> = hit
                 .rects
@@ -798,9 +811,24 @@ impl PdfDoc {
                     Ok(q)
                 })
                 .collect::<Result<_, PdfError>>()?;
+            let on_page = pending.entry(hit.page as usize).or_default();
+            let covered = |q: &[f64; 8]| {
+                let rect = quad_rect(q);
+                on_page.iter().any(|p| {
+                    // Text extraction uses f32 page coordinates; tolerate its round-trip noise.
+                    const EPS: f64 = 0.01;
+                    p[0] <= rect[0] + EPS && p[1] <= rect[1] + EPS && p[2] >= rect[2] - EPS && p[3] >= rect[3] - EPS
+                })
+            };
+            let quads: Vec<_> = quads.into_iter().filter(|q| !covered(q)).collect();
+            if quads.is_empty() {
+                continue;
+            }
+            let rects: Vec<_> = quads.iter().map(quad_rect).collect();
             let shape = annot::Shape::Redact { quads, overlay: String::new(), look: Default::default() };
             let style = annot::Style::default_for(&shape);
             self.annotate(hit.page, shape, style, String::new())?;
+            on_page.extend(rects);
         }
         self.text = None;
         Ok(hits)

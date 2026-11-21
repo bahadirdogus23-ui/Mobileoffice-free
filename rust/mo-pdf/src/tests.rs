@@ -548,6 +548,26 @@ fn selected_text_can_be_highlighted_underlined_and_struck() {
 }
 
 #[test]
+fn repeating_blackout_search_does_not_duplicate_pending_marks() {
+    let mut doc = reopened(pdf(2, "10000000146 KEEP EXTRA"));
+    assert_eq!(doc.mark_redactions(&[Sensitive::TurkishId], &[]).unwrap().len(), 2);
+    assert_eq!(doc.redaction_marks(), 2);
+    let mut doc = reopened(doc.save().unwrap());
+    doc.mark_redactions(&[Sensitive::TurkishId], &["10000000146".into()]).unwrap();
+    assert_eq!(doc.redaction_marks(), 2, "the same boxes were already marked, even after reopening");
+    doc.mark_redactions(&[Sensitive::TurkishId], &["KEEP".into()]).unwrap();
+    assert_eq!(doc.redaction_marks(), 4, "new words on both pages still get their own marks");
+    doc.mark_redactions(&[Sensitive::TurkishId], &["KEEP".into()]).unwrap();
+    assert_eq!(doc.redaction_marks(), 4);
+    assert_eq!(doc.apply_redactions().unwrap(), 4);
+    let mut saved = reopened(doc.save().unwrap());
+    for page in 0..2 {
+        let text = saved.page_text(page).unwrap();
+        assert!(!text.contains("10000000146") && !text.contains("KEEP") && text.contains("EXTRA"), "{text}");
+    }
+}
+
+#[test]
 fn ocr_preserves_native_text_and_does_not_duplicate_an_existing_pass() {
     let mut doc = reopened(pdf(1, "NativeHeading"));
     let native = doc.find_text("NativeHeading", 1).unwrap()[0].rects[0].map(f64::from);
