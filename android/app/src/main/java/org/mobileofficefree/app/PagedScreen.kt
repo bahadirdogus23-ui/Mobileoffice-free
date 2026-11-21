@@ -953,14 +953,6 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             confirmButton = { TextButton(onClick = { showAttachments = false }) { Text(stringResource(R.string.close)) } },
         )
     }
-    pdf?.ocrProgress?.let { (at, of) ->
-        AlertDialog(onDismissRequest = {}, confirmButton = {}, text = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                androidx.compose.material3.CircularProgressIndicator()
-                Text(stringResource(R.string.ocr_progress, at, of))
-            }
-        })
-    }
     ocrPage?.let { page ->
         // The page drawn at about 300 dpi for an A4 page, the size Tesseract reads best.
         OcrDialog("${state.fileName.substringBeforeLast('.')}-s${page + 1}", source = { vm.renderForPrint(page, 2480) }, onDone = { ocrPage = null })
@@ -1005,6 +997,17 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             },
             onClear = pdf::clearRedactionMarks,
         )
+    }
+
+    pdf?.ocrProgress?.let { (at, of) ->
+        AlertDialog(onDismissRequest = {}, confirmButton = {
+            TextButton(onClick = pdf::cancelOcr) { Text(stringResource(R.string.cancel)) }
+        }, text = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                androidx.compose.material3.CircularProgressIndicator()
+                Text(stringResource(R.string.ocr_progress, at, of))
+            }
+        })
     }
 
     if (showCompress && pdf != null) {

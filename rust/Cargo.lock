@@ -2424,6 +2424,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "mo-fuzz",
  "pdfcraft-annot",
+ "pdfcraft-content",
  "pdfcraft-cos",
  "pdfcraft-create",
  "pdfcraft-edit",

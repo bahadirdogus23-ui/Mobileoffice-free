@@ -198,7 +198,7 @@ fn mutate_once(rng: &mut Rng, data: &mut Vec<u8>, dict: &[&[u8]]) {
             data.splice(at..at, piece);
         }
         8 | 9 => {
-            let token: &[u8] = if dict.is_empty() { rng.pick(TEXT_TOKENS) } else { rng.pick(dict) };
+            let token = rng.pick(if dict.is_empty() { TEXT_TOKENS } else { dict });
             let at = rng.below(len + 1);
             data.splice(at..at, token.iter().copied());
         }
@@ -226,7 +226,7 @@ fn mutate_once(rng: &mut Rng, data: &mut Vec<u8>, dict: &[&[u8]]) {
             data[to..to + n].copy_from_slice(&piece);
         }
         _ => {
-            let token: &[u8] = if dict.is_empty() { rng.pick(TEXT_TOKENS) } else { rng.pick(dict) };
+            let token = rng.pick(if dict.is_empty() { TEXT_TOKENS } else { dict });
             data.extend_from_slice(token);
         }
     }

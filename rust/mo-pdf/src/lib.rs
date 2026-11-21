@@ -11,6 +11,7 @@ use pdfcraft_organize as organize;
 
 mod create;
 mod form;
+mod inline_images;
 mod redact_images;
 mod stamp;
 mod standin;
@@ -84,6 +85,11 @@ pub struct PdfDoc {
 pub struct TextHit {
     pub page: u32,
     pub rects: Vec<[f32; 4]>,
+}
+
+pub struct OcrPage {
+    pub page: u32,
+    pub words: Vec<(String, [f64; 4])>,
 }
 
 fn opening(e: CosError) -> PdfError {
@@ -287,13 +293,28 @@ impl PdfDoc {
     /// copied while it looks the same. Returns how many words were written.
     pub fn add_ocr_words(&mut self, page: u32, words: &[(String, [f64; 4])]) -> Result<u32, PdfError> {
         self.refuse_restricted()?;
-        self.text = None;
         let p = page as usize;
         let boxes = organize::page_boxes(&self.doc).map_err(edit)?;
         let crop = boxes.get(p).ok_or_else(|| PdfError::Edit("no such page".into()))?[1];
         let turn = organize::page_rotation(&self.doc, p).map_err(edit)?;
+        let (w, h) = self.view_size(page)?;
+        let existing = page_words(&self.text_layer()?.filtered_text(p, Default::default()).map_err(edit)?);
         let words: Vec<stamp::OcrWord> = words
             .iter()
+            .filter(|(text, r)| {
+                if text.trim().is_empty() || r.iter().any(|v| !v.is_finite()) || r[2] <= r[0] || r[3] <= r[1] {
+                    return false;
+                }
+                let rect = [r[0] * f64::from(w), r[1] * f64::from(h), r[2] * f64::from(w), r[3] * f64::from(h)];
+                let area = (rect[2] - rect[0]) * (rect[3] - rect[1]);
+                // Avoid another hidden copy of native text or of a previous OCR pass. Text
+                // differs when OCR misreads a native word, so compare geometry, not spelling.
+                !existing.iter().any(|(_, e)| {
+                    let overlap = (rect[2].min(f64::from(e[2])) - rect[0].max(f64::from(e[0]))).max(0.0)
+                        * (rect[3].min(f64::from(e[3])) - rect[1].max(f64::from(e[1]))).max(0.0);
+                    overlap / area > 0.5
+                })
+            })
             .map(|(text, [l, t, r, b])| stamp::OcrWord {
                 text: text.clone(),
                 bottom_left: user_point(crop, turn, [*l, *b]),
@@ -301,7 +322,37 @@ impl PdfDoc {
                 top_left: user_point(crop, turn, [*l, *t]),
             })
             .collect();
+        self.text = None;
         Ok(stamp::add_invisible_words(&mut self.doc, p, &words)? as u32)
+    }
+
+    /// Whether a page has pictures to read with OCR, even when it also has native text.
+    pub fn page_has_images(&self, page: u32) -> Result<bool, PdfError> {
+        inline_images::page_has_images(&self.doc, page as usize)
+    }
+
+    fn with_ocr(&self, pages: &[OcrPage]) -> Result<(Self, u32), PdfError> {
+        let mut work = Self { doc: self.doc.clone(), added: self.added.clone(), text: None, open_notes: self.open_notes.clone() };
+        let mut total = 0;
+        for page in pages {
+            total += work.add_ocr_words(page.page, &page.words)?;
+        }
+        Ok((work, total))
+    }
+
+    /// Add a recognition pass atomically: a failed page never leaves a partial hidden layer.
+    pub fn add_ocr_pages(&mut self, pages: &[OcrPage]) -> Result<u32, PdfError> {
+        let (work, total) = self.with_ocr(pages)?;
+        *self = work;
+        Ok(total)
+    }
+
+    /// OCR and finding marks are one edit, committed only when both succeed.
+    pub fn mark_redactions_with_ocr(&mut self, kinds: &[Sensitive], words: &[String], pages: &[OcrPage]) -> Result<Vec<TextHit>, PdfError> {
+        let (mut work, _) = self.with_ocr(pages)?;
+        let hits = work.mark_redactions(kinds, words)?;
+        *self = work;
+        Ok(hits)
     }
 
     /// The texts typed with [`PdfDoc::add_text`] on `page`, to select, move and restyle: their

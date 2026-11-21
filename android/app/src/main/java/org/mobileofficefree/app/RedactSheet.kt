@@ -52,12 +52,13 @@ fun RedactSheet(
     marks: Int,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onMark: (List<SensitiveKind>, List<String>) -> Unit,
+    onMark: (List<SensitiveKind>, List<String>, Boolean) -> Unit,
     onApply: () -> Unit,
     onClear: () -> Unit,
 ) {
     val chosen = remember { mutableStateListOf(*KINDS.map { it.first }.toTypedArray()) }
     var words by rememberSaveable { mutableStateOf("") }
+    var scanImages by rememberSaveable { mutableStateOf(true) }
     var confirm by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
@@ -81,8 +82,15 @@ fun RedactSheet(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             )
             val wordList = words.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().toggleable(value = scanImages, enabled = !busy, role = Role.Checkbox) { scanImages = it },
+            ) {
+                Checkbox(checked = scanImages, onCheckedChange = null, enabled = !busy)
+                Text(stringResource(R.string.redact_scan_images))
+            }
             OutlinedButton(
-                onClick = { onMark(chosen.toList(), wordList) },
+                onClick = { onMark(chosen.toList(), wordList, scanImages) },
                 enabled = !busy && (chosen.isNotEmpty() || wordList.isNotEmpty()),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.redact_find)) }

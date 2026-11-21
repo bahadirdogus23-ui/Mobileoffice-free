@@ -14,6 +14,10 @@ import androidx.compose.runtime.setValue
 import androidx.core.graphics.createBitmap
 import androidx.lifecycle.viewModelScope
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.SecureRandom
@@ -148,38 +152,79 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         }
     }
 
-    /** While pages are read for "Make searchable": (page being read, of how many); null otherwise. */
+    /** While recognising pictures for search/redaction: (page, total); null otherwise. */
     var ocrProgress by mutableStateOf<Pair<Int, Int>?>(null)
         private set
 
-    /**
-     * "Make searchable": every page without text (a scan) is read on the phone and its words laid
-     * over it as invisible text, so the PDF can be searched and copied. Pages that already have
-     * text are left alone. The change is saved like any other edit.
-     */
-    fun makeSearchable() {
-        val s = state ?: return
+    private var ocrJob: Job? = null
+
+    /** Cancelling recognition never applies a partial recognition pass or starts redaction. */
+    fun cancelOcr() { ocrJob?.cancel() }
+
+    /** Read pictures on mixed pages too; a native heading does not describe the scanned body. */
+    private fun recognizePages(done: (List<org.mobileofficefree.engine.OcrPage>) -> Unit) {
+        val opened = state ?: return
+        if (busy || loading || restricted || ocrJob != null) return
+        val session = documentSession
         val app = getApplication<Application>()
-        if (ocrProgress != null) return
-        viewModelScope.launch {
-            val found = ArrayList<Pair<Int, List<org.mobileofficefree.engine.OcrWord>>>()
-            for (i in s.pages.indices) {
-                ocrProgress = (i + 1) to s.pages.size
-                val hasText = withContext(engine) { runCatching { editor().pageText(i.toUInt()).count { !it.isWhitespace() } > 20 }.getOrDefault(false) }
-                if (hasText) continue
-                val bmp = renderForPrint(i, 2480) ?: continue
-                val words = runCatching { Ocr.recognizeWords(app, bmp) }.getOrDefault(emptyList())
-                bmp.recycle()
-                if (words.isNotEmpty()) found += i to words
+        busy = true
+        ocrJob = viewModelScope.launch {
+            var scheduled = false
+            suspend fun checkDocument() {
+                currentCoroutineContext().ensureActive()
+                if (session != documentSession || loading || state?.uri != opened.uri) throw CancellationException()
             }
-            ocrProgress = null
-            if (found.isEmpty()) {
-                tell(app.getString(R.string.ocr_nothing))
-                return@launch
+            try {
+                val found = ArrayList<org.mobileofficefree.engine.OcrPage>()
+                for (i in opened.pages.indices) {
+                    checkDocument()
+                    ocrProgress = (i + 1) to opened.pages.size
+                    val needsOcr = withContext(engine) {
+                        checkDocument()
+                        editor().pageHasImages(i.toUInt())
+                    }
+                    if (!needsOcr) continue
+                    var bmp: Bitmap? = null
+                    val words = try {
+                        withContext(engine) {
+                            checkDocument()
+                            bmp = renderPage(i, 2480, false) ?: error(app.getString(R.string.ocr_page_failed, i + 1))
+                        }
+                        Ocr.recognizeWords(app, checkNotNull(bmp))
+                    } finally {
+                        // Also released if cancellation arrives while renderPage is returning.
+                        bmp?.recycle()
+                    }
+                    checkDocument()
+                    if (words.isNotEmpty()) found += org.mobileofficefree.engine.OcrPage(i.toUInt(), words)
+                }
+                checkDocument()
+                // done starts the single document edit; leave its busy flag alone in finally.
+                busy = false
+                done(found)
+                scheduled = true
+            } catch (_: CancellationException) {
+                // A closed/replaced document must never receive recognition from the old one.
+            } catch (e: Exception) {
+                if (session == documentSession) tell(editFailed(e))
+            } finally {
+                if (session == documentSession) {
+                    ocrProgress = null
+                    ocrJob = null
+                    if (!scheduled) busy = false
+                }
             }
+        }
+    }
+
+    /** Recognition is committed in one edit and does not duplicate existing text. */
+    fun makeSearchable() = recognizePages { pages ->
+        if (pages.isEmpty()) {
+            tell(getApplication<Application>().getString(R.string.ocr_nothing))
+        } else {
             var total = 0
-            edit(after = { tell(app.getString(R.string.ocr_done, found.size, total)) }) { doc ->
-                for ((page, words) in found) total += doc.addOcrWords(page.toUInt(), words).toInt()
+            edit(after = { tell(getApplication<Application>().getString(R.string.ocr_done, pages.size, total)) }) { doc ->
+                total = doc.addOcrPages(pages).toInt()
             }
         }
     }
@@ -808,11 +853,19 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     var redactionMarks by mutableIntStateOf(0)
         private set
 
-    /** Marks every place of [kinds] and [words] for blacking out. */
-    fun markRedactions(kinds: List<SensitiveKind>, words: List<String>) = edit { doc ->
-        val found = doc.markRedactions(kinds, words).size
-        redactionMarks = doc.redactionMarks().toInt()
-        tell(getApplication<Application>().resources.getQuantityString(R.plurals.redact_marked, found, found))
+    /** OCR pictures first, then find both native and recognised text in one edit. */
+    fun markRedactions(kinds: List<SensitiveKind>, words: List<String>, scanImages: Boolean = true) {
+        if (busy || loading || restricted) return
+        val mark: (List<org.mobileofficefree.engine.OcrPage>) -> Unit = { pages ->
+            var found = 0
+            edit(after = {
+                tell(getApplication<Application>().resources.getQuantityString(R.plurals.redact_marked, found, found))
+            }) { doc ->
+                found = doc.markRedactionsWithOcr(kinds, words, pages).size
+                redactionMarks = doc.redactionMarks().toInt()
+            }
+        }
+        if (scanImages) recognizePages(mark) else mark(emptyList())
     }
 
     /** Drops the marks not yet applied. */
@@ -849,6 +902,9 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         val session = documentSession
         viewModelScope.launch {
             if (session != documentSession) return@launch
+            ocrJob?.cancel()
+            ocrJob = null
+            ocrProgress = null
             edited = false
             busy = false
             added = 0
