@@ -95,8 +95,8 @@ object FileOps {
         }
     }.getOrNull()
 
-    /** [uri] as MediaStore knows it: itself, or the indexed record of the file behind it. */
-    private fun mediaFor(context: Context, uri: Uri): Uri? = when {
+    /** [uri] as MediaStore knows it: itself, or the indexed record of the file behind it (the address its trash entry keeps). */
+    internal fun mediaFor(context: Context, uri: Uri): Uri? = when {
         isMedia(uri) -> uri
         // A file picked through the system's Files app: MediaStore's record of the same file, so it can go to the trash.
         isDocument(context, uri) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> runCatching { MediaStore.getMediaUri(context, uri) }.getOrNull()
@@ -104,7 +104,7 @@ object FileOps {
     }
 
     /** Asks MediaStore to index [paths] again (a removed path drops out) and waits a little for the new addresses. */
-    private fun scan(context: Context, paths: List<String>): Map<String, Uri> {
+    internal fun scan(context: Context, paths: List<String>): Map<String, Uri> {
         if (paths.isEmpty()) return emptyMap()
         val got = ConcurrentHashMap<String, Uri>()
         val done = CountDownLatch(paths.size)
@@ -343,26 +343,26 @@ object FileOps {
      * Moves the file at [uri] to the system's trash without asking Android first, which an app with
      * "All files access" may do on Android 11+ (MediaStore renames it to ".trashed-<expiry>-<name>"
      * and removes it after about 30 days). Only after the person confirmed in the app's own dialog.
-     * False when it could not (the caller then asks Android through [trash]); the file is then left
-     * as it was.
+     * Returns MediaStore's record of the trashed file (what [FileTrash.restoreDirectly] takes back), or null
+     * when it could not (the caller then asks Android through [trash]); the file is then left as it was.
      */
-    fun trashDirectly(context: Context, uri: Uri): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+    fun trashDirectly(context: Context, uri: Uri): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         if (!canWriteFiles()) {
             log("trash directly: no all files access for $uri")
-            return false
+            return null
         }
         val media = mediaFor(context, uri)
         if (media == null) {
             log("trash directly: MediaStore has no record of $uri")
-            return false
+            return null
         }
         val before = pathOf(context, media)?.takeIf { it.isFile }
         return try {
             val changed = context.contentResolver.update(media, ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 1) }, null, null)
             val stillThere = before?.exists() == true
             log("trash directly: $uri (record $media, file ${before?.path}): $changed row(s) changed, file still at its path: $stillThere")
-            if (changed > 0 && !stillThere) return true
+            if (changed > 0 && !stillThere) return media
             if (changed > 0) {
                 // Marked as trashed but not moved: undone, so the record matches the file again.
                 val extras = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE) }
@@ -370,10 +370,10 @@ object FileOps {
                 val undone = runCatching { context.contentResolver.update(media, undo, extras) }.getOrDefault(0)
                 log("trash directly: the file did not move; trashed flag undone on $undone row(s)")
             }
-            false
+            null
         } catch (e: Exception) {
             warn("trash directly: MediaStore refused to trash $media", e)
-            false
+            null
         }
     }
 

@@ -198,5 +198,5 @@ private const val INDEX_WAIT_SECONDS = 15L
 private const val WALK_EVERY_MS = 10 * 60 * 1000L
 
 /** MediaStore's `format` column (public in the provider, hidden in the SDK) and its value for a folder (MTP "association"). */
-private const val FORMAT_COLUMN = "format"
-private const val FORMAT_FOLDER = 0x3001
+internal const val FORMAT_COLUMN = "format"
+internal const val FORMAT_FOLDER = 0x3001

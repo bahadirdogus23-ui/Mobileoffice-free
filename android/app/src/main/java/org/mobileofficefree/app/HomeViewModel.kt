@@ -19,7 +19,7 @@ import androidx.lifecycle.ViewModel
 class HomeViewModel : ViewModel() {
     /** The bottom tab (HomeTab's ordinal). */
     var tab by mutableIntStateOf(0)
-    /** 0: all documents, 1: recently opened. */
+    /** 0: all documents, 1: recently opened, 2: the trash (Android 11+). */
     var source by mutableIntStateOf(0)
     var query by mutableStateOf("")
     /** A narrower family on the home tab (ExtraFilter's name): UDF, e-invoices, drawings, archives, text. */
@@ -29,6 +29,8 @@ class HomeViewModel : ViewModel() {
     var files by mutableStateOf<List<RecentFile>?>(null)
     /** The documents found on the device; null until the first scan is done (or without access). */
     var device by mutableStateOf<List<DeviceFile>?>(null)
+    /** What Android's trash holds (the "Trash" segment, Android 11+); null until it is first read. */
+    var trash by mutableStateOf<List<TrashedFile>?>(null)
     /** Grows to ask for a new device scan (back from Settings or from another app). */
     var refresh by mutableIntStateOf(0)
 

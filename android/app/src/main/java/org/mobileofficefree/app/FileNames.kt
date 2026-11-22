@@ -64,4 +64,22 @@ internal object FileNames {
         }
         return copyName(name, word, System.currentTimeMillis().rem(100_000).toInt() + 1000)
     }
+
+    private val TRASHED_PREFIX = Regex("""^\.(?:trashed|pending)-\d+-(.+)$""")
+
+    /**
+     * The name a file had before MediaStore moved it to the trash: Android 11+ renames it to
+     * ".trashed-<expiry>-<name>" (".pending-…" while it is being written); other names are returned as they are.
+     */
+    fun untrashedName(name: String): String = TRASHED_PREFIX.matchEntire(name)?.groupValues?.get(1) ?: name
+
+    /** Whole days until [expiresAt] (ms) from [now] (ms), rounded up; 0 once it has passed, -1 when not known (≤ 0). */
+    fun daysLeft(expiresAt: Long, now: Long): Int {
+        if (expiresAt <= 0) return -1
+        val left = expiresAt - now
+        if (left <= 0) return 0
+        return ((left + DAY_MS - 1) / DAY_MS).toInt()
+    }
+
+    private const val DAY_MS = 24L * 60 * 60 * 1000
 }

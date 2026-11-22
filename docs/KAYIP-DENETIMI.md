@@ -152,7 +152,39 @@ Ana listenin ⋮ menüsü ve seçim çubuğu dosyanın kendisini değiştirir; k
   de duruyorsa, cihaz listesinden yapılan yeniden adlandırma o kaydı güncellemez; kayıt açılamazsa kişi listeden
   kaldırabilir. Android 8–9'da yazma izni istenmediği için yalnızca SAF ile verilmiş dosyalar değiştirilebilir;
   diğerlerinde neden yapılamadığı söylenir. Emülatör duman testinin "Dosya yönetimi" bölümü (kozmetik, uyarı verir)
-  bir metin dosyasını arayüzden yeniden adlandırıp siler ve cihazda denetler.
+  bir metin dosyasını arayüzden yeniden adlandırıp siler ve cihazda denetler; ardından uygulamanın Çöp kutusunda
+  listelendiğini, "Geri yükle" ile klasöre döndüğünü, yeniden silinip "Kalıcı olarak sil" ile hiçbir kopyasının
+  (`.trashed-…` dahil) kalmadığını denetler.
+
+### Uygulamanın çöp kutusu (2026-11-22)
+
+Sahibin bildirimi: Samsung "Dosyalarım" uygulaması kendi çöp kutusunu gösterir, MediaStore'un çöp kutusunu
+(`.trashed-<süre>-<ad>`) göstermez; uygulamadan silinen bir TXT orada bulunamadı. Bu yüzden ana ekranda (Android 11+)
+"Tüm belgeler / Son açılanlar"ın yanında **Çöp kutusu** bölümü var (`FileTrash`, `FileActions`):
+
+- Liste `QUERY_ARG_MATCH_TRASHED = MATCH_ONLY` ile yalnızca çöpteki kayıtları, ana listenin belge türleri için okur
+  (ad, asıl klasör, boyut, Android'in kalıcı olarak sileceği güne kalan süre). Okumak hiçbir şey yazmaz.
+- **Silme onayı** "BadoOffice'teki Çöp kutusundan 30 gün içinde geri yükleyebilirsiniz" der; Android 10 ve öncesinde
+  çöp kutusu olmadığı, silmenin kalıcı olduğu söylenir. Silmeden sonra bildirim çubuğu **Geri al** sunar (çöpe giden
+  dosyaların MediaStore kaydı saklanır; kalıcı silinenler geri alınamaz ve sunulmaz).
+- **Geri yükle** yalnızca `IS_TRASHED = 0` yazar (yalnızca hâlâ çöpte olan kayıtta): dosyanın adı ve klasörü geri
+  gelir, hiçbir dosyanın üzerine yazılmaz. Uygulama bunu yapamıyorsa Android'in kendi sorusu
+  (`createTrashRequest(…, false)`) istenir; o da yoksa kişiye Dosyalar uygulamasının çöp kutusu söylenir.
+- **Kalıcı olarak sil** ve **Çöp kutusunu boşalt** her zaman ayrı bir onaydan sonra (boşaltmada dosya sayısıyla)
+  yapılır; MediaStore silmesi yalnızca çöpteki kayıtlara uygulanır (`MATCH_ONLY`). MediaStore silmezse "Tüm dosyalara
+  erişim" ile yalnızca adı `.trashed-` ile başlayan dosya silinir, yani geri yüklenmiş bir dosya asla silinmez.
+  Uygulama silemiyorsa tek bir Android onayı (`createDeleteRequest`) istenir.
+- Her adım "BadoFiles" etiketiyle günlüğe yazılır.
+- **Kalan (düşük):** geri yüklenen dosyanın klasöründe o arada aynı adlı bir dosya oluşmuşsa adı MediaStore'un
+  kararına kalır (uygulama sonucun adını bildirir, hiçbir dosya silinmez). "Tüm dosyalara erişim" yoksa liste yalnızca
+  uygulamanın kendi çöpe taşıdıklarını gösterebilir; bölüm bunu söyler ve izni ister.
+
+### Tek eylem listesi (2026-11-22)
+
+Satırın ⋮ düğmesi, satırın TalkBack eylemleri ve seçim çubuğu aynı `FileAction` listesini (ad, simge, kullanılabilirlik,
+yıkıcı mı) kullanır: aynı eylemler, aynı sıra, aynı adlar. Tek dosyada tam liste; birden çok dosyada yalnızca çoklu
+dosyada çalışanlar (Paylaş, Birleştir (yalnızca PDF'ler, en az iki), Listeden kaldır, Sil). ⋮ ve seçim çubuğunun
+"Diğer" düğmesi listeyi alttan açılan bir sayfada gösterir (üstte dosya adı ve türü; yıkıcı eylem en sonda, kırmızı).
 
 ## Testler
 

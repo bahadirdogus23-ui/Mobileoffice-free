@@ -51,4 +51,25 @@ class FileNamesTest {
         val taken = setOf("Rapor (kopya).docx", "Rapor (kopya 2).docx")
         assertEquals("Rapor (kopya 3).docx", FileNames.uniqueCopyName("Rapor.docx", "kopya") { it in taken })
     }
+    @Test
+    fun trashedNamesLoseTheirPrefix() {
+        assertEquals("rapor.txt", FileNames.untrashedName(".trashed-1764000000-rapor.txt"))
+        assertEquals("İş - 2.docx", FileNames.untrashedName(".trashed-1-İş - 2.docx"))
+        assertEquals("a.pdf", FileNames.untrashedName(".pending-1764000000-a.pdf"))
+        // Not MediaStore's form: left as it is.
+        assertEquals("rapor.txt", FileNames.untrashedName("rapor.txt"))
+        assertEquals(".trashed-x-rapor.txt", FileNames.untrashedName(".trashed-x-rapor.txt"))
+    }
+
+    @Test
+    fun daysLeftRoundUp() {
+        val day = 24L * 60 * 60 * 1000
+        val now = 1_000_000_000_000L
+        assertEquals(30, FileNames.daysLeft(now + 30 * day, now))
+        assertEquals(30, FileNames.daysLeft(now + 29 * day + 1, now))
+        assertEquals(1, FileNames.daysLeft(now + 1, now))
+        assertEquals(0, FileNames.daysLeft(now, now))
+        assertEquals(0, FileNames.daysLeft(now - day, now))
+        assertEquals(-1, FileNames.daysLeft(0, now))
+    }
 }

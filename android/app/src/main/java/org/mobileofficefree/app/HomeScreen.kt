@@ -51,6 +51,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -70,6 +71,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -119,7 +121,7 @@ internal fun DocumentKind.badge(): String = when (this) {
     DocumentKind.OTHER -> "?"
 }
 
-private val UDF_COLOR = Color(0xFFB71C1C)
+internal val UDF_COLOR = Color(0xFFB71C1C)
 
 /** Quick filters on the home tab for the families the bottom tabs do not have. */
 private enum class ExtraFilter(val label: Int) {
@@ -179,11 +181,14 @@ private data class HomeItem(
     fun target() = FileTarget(uri, name, kind, size, date)
 }
 
-/** One entry of a row's ⋮ menu, also offered to TalkBack as a custom action of the row. */
-private class RowAction(val label: String, val destructive: Boolean = false, val run: () -> Unit)
+/** A row's file action as TalkBack offers it (a custom action of the row); the same list as the row's ⋮ sheet. */
+private class RowAction(val label: String, val run: () -> Unit)
 
-/** Families whose screen has an editing mode of its own ("Edit" opens straight into it; a sheet is always editable). */
-private val editableKinds = setOf(DocumentKind.WORD, DocumentKind.SHEET, DocumentKind.SLIDES, DocumentKind.TEXT)
+/** Actions after which the selection bar lets the selected rows go. */
+private val releasesSelection = setOf(FileAction.OPEN, FileAction.EDIT, FileAction.SHARE, FileAction.OPEN_WITH, FileAction.DUPLICATE, FileAction.MERGE, FileAction.FORGET)
+
+/** The "source" segment that shows the app's view of Android's trash (after "All documents" and "Recently opened"). */
+private const val SOURCE_TRASH = 2
 
 @Composable
 fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit, onNewSheet: () -> Unit, onDiagnostics: () -> Unit, engineVersion: String, onNeedEngineVersion: () -> Unit, reading: ReadingSettings) {
@@ -236,11 +241,47 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                 chosen = chosen.filter { it.uri !in change.uris }
             }
             FileChange.Added -> Unit
+            is FileChange.Restored -> home.trash = home.trash?.filter { it.uri !in change.uris }
+            is FileChange.Purged -> home.trash = home.trash?.filter { it.uri !in change.uris }
         }
         reloadRecents()
         home.changes++
     }
     FileActionDialogs(actions)
+    // What each file action does, whether picked from a row's ⋮ (one file), the row's TalkBack
+    // actions or the selection bar (the selected files): one place, so they all behave the same.
+    val runAction: (FileAction, List<HomeItem>) -> Unit = { action, files ->
+        val targets = files.map { it.target() }
+        val first = files.firstOrNull()
+        val selecting = chosen.isNotEmpty()
+        when (action) {
+            FileAction.OPEN -> first?.let {
+                FileInfo.rememberName(it.uri, it.name)
+                onOpen(it.uri)
+            }
+            FileAction.EDIT -> first?.let {
+                FileInfo.rememberName(it.uri, it.name)
+                onEdit(it.uri)
+            }
+            FileAction.SHARE -> actions.share(targets)
+            FileAction.OPEN_WITH -> first?.let { actions.openWith(it.target()) }
+            FileAction.RENAME -> first?.let { actions.rename(it.target()) }
+            FileAction.DUPLICATE -> first?.let { actions.duplicate(it.target()) }
+            FileAction.MERGE -> mergePdfs.with(files.map { it.uri to it.name })
+            FileAction.DETAILS -> first?.let { actions.details(it.target()) }
+            FileAction.SELECT -> chosen = chosen.filter { c -> files.none { it.uri == c.uri } } + files
+            FileAction.FORGET -> {
+                files.forEach { recents.forget(it.uri) }
+                reloadRecents()
+            }
+            FileAction.DELETE -> actions.delete(targets)
+        }
+        // The selection is let go once an action has taken the files; renaming, details and
+        // deleting keep it until they are done (the list follows) or cancelled.
+        if (selecting && action in releasesSelection) chosen = emptyList()
+    }
+    // The ⋮ sheet of one row, or the selection bar's "More" sheet of the selected rows.
+    var sheetFor by remember { mutableStateOf<List<HomeItem>?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     if (showSettings) {
         LaunchedEffect(Unit) { onNeedEngineVersion() }
@@ -305,6 +346,32 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
     }
     // With "All files access" the whole device is listed; without it, the folders the person picked.
     val listsDevice = access || folders.isNotEmpty()
+    // "Remove from list" applies to recently opened files (and to the list without device access).
+    val forgets = source == 1 || !listsDevice
+    sheetFor?.let { files ->
+        val targets = files.map { it.target() }
+        val selected = files.all { f -> chosen.any { it.uri == f.uri } }
+        FileActionSheet(
+            files = targets,
+            available = FileAction.available(targets, FileActionScope(forgets = forgets, selected = selected)),
+            onPick = { a ->
+                sheetFor = null
+                runAction(a, files)
+            },
+            onDismiss = { sheetFor = null },
+        )
+    }
+    // The trash, read when its segment is shown and again after any file change; a read that
+    // failed keeps what was shown.
+    LaunchedEffect(source, access, home.refresh, home.changes) {
+        if (source != SOURCE_TRASH) return@LaunchedEffect
+        val list = withContext(Dispatchers.IO) { runCatching { FileTrash.list(context) }.getOrNull() }
+        if (list != null) {
+            if (list != home.trash) home.trash = list
+        } else if (home.trash == null) {
+            home.trash = emptyList()
+        }
+    }
     LaunchedEffect(access, folders, home.refresh, home.changes) {
         val key = listOf(access, folders, home.refresh)
         // The same list again (back from a document): shown at once from [home], and looked at
@@ -346,6 +413,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
         mutableStateOf(HomeSort.entries.firstOrNull { it.name == prefs.getString("sort", null) } ?: HomeSort.NEWEST)
     }
     var sortMenu by remember { mutableStateOf(false) }
+    val trashShown = remember(home.trash, needle) { home.trash.orEmpty().filter { needle.isEmpty() || needle in it.name.searchFold() } }
     val shown = remember(items, current, extra, needle, sort) {
         items.filter {
             (current.kind == null || it.kind == current.kind) &&
@@ -367,6 +435,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
         }
     }
     Scaffold(
+        snackbarHost = { SnackbarHost(actions.snackbar) },
         floatingActionButton = {
             // Hidden while rows are chosen: the selection bar's actions take its place.
             if (chosen.isEmpty()) Box {
@@ -397,11 +466,11 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
         },
         bottomBar = {
             if (chosen.isNotEmpty()) {
-                // Chosen rows: share or delete them, rename, copy or look at one, combine the PDFs
-                // among them, or let them go. The tool bar keeps clear of the navigation bar
-                // (three-button navigation draws over an edge-to-edge app otherwise).
-                val pdfs = chosen.filter { it.kind == DocumentKind.PDF }
-                val one = chosen.singleOrNull()
+                // Chosen rows: the actions for them (the same list, order and names as a row's ⋮;
+                // the most used ones as buttons, every one under "More"), or let them go. The tool
+                // bar keeps clear of the navigation bar (three-button navigation draws over an
+                // edge-to-edge app otherwise).
+                val inBar = FileAction.available(chosen.map { it.target() }, FileActionScope(forgets = forgets, selected = true)).filter { it.inBar }
                 Column {
                     androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -410,25 +479,10 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                         }
                     }
                     SoftToolbar {
-                        ToolItem("⤴", stringResource(R.string.share)) {
-                            actions.share(chosen.map { it.target() })
-                            chosen = emptyList()
+                        for (a in inBar) {
+                            ToolItem(a.glyph, stringResource(a.label)) { runAction(a, chosen) }
                         }
-                        if (one != null) {
-                            ToolItem("✎", stringResource(R.string.file_rename)) { actions.rename(one.target()) }
-                            ToolItem("⧉", stringResource(R.string.file_duplicate)) {
-                                actions.duplicate(one.target())
-                                chosen = emptyList()
-                            }
-                            ToolItem("ⓘ", stringResource(R.string.file_info)) { actions.details(one.target()) }
-                        }
-                        if (pdfs.isNotEmpty()) {
-                            ToolItem("📑", stringResource(R.string.merge_selected), enabled = pdfs.size >= 2) {
-                                mergePdfs.with(pdfs.map { it.uri to it.name })
-                                chosen = emptyList()
-                            }
-                        }
-                        ToolItem("🗑", stringResource(R.string.delete)) { actions.delete(chosen.map { it.target() }) }
+                        ToolItem("⋯", stringResource(R.string.file_more)) { sheetFor = chosen }
                     }
                 }
             } else NavigationBar {
@@ -477,7 +531,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                 contentHits = ContentSearch.search(context, docs, query) { at, of -> contentProgress = at to of }
                 contentProgress = null
             }
-            if (needle.length >= 2) {
+            if (needle.length >= 2 && source != SOURCE_TRASH) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val p = contentProgress
                     if (p != null) {
@@ -494,62 +548,30 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
             val listState = remember(tab, source, extraName, sort) { home.listStateFor(listOf(tab, source, extraName, sort)) }
             val windowWidth = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
             val columns = if (windowWidth >= 720.dp) 2 else 1
-            val openLabel = stringResource(R.string.file_open)
-            val editLabel = stringResource(R.string.edit)
-            val renameLabel = stringResource(R.string.file_rename)
-            val duplicateLabel = stringResource(R.string.file_duplicate)
-            val shareLabel = stringResource(R.string.share)
-            val openWithLabel = stringResource(R.string.file_open_with)
-            val infoLabel = stringResource(R.string.file_info)
             val selectLabel = stringResource(R.string.file_select)
-            val forgetLabel = stringResource(R.string.remove_from_list)
-            val deleteLabel = stringResource(R.string.delete)
-            val forgets = source == 1 || !listsDevice
+            // Every action's name, by its ordinal (read once here, not in every row).
+            val actionLabels = FileAction.entries.map { stringResource(it.label) }
             val docRow: @Composable (HomeItem) -> Unit = { f ->
-                val open = {
-                    FileInfo.rememberName(f.uri, f.name)
-                    onOpen(f.uri)
-                }
-                val rowActions = run {
-                    val t = f.target()
-                    buildList {
-                        add(RowAction(openLabel) { open() })
-                        if (f.kind in editableKinds) {
-                            add(RowAction(editLabel) {
-                                FileInfo.rememberName(f.uri, f.name)
-                                onEdit(f.uri)
-                            })
-                        }
-                        add(RowAction(renameLabel) { actions.rename(t) })
-                        add(RowAction(duplicateLabel) { actions.duplicate(t) })
-                        add(RowAction(shareLabel) { actions.share(listOf(t)) })
-                        add(RowAction(openWithLabel) { actions.openWith(t) })
-                        add(RowAction(infoLabel) { actions.details(t) })
-                        add(RowAction(selectLabel) { chosen = chosen.filter { it.uri != f.uri } + f })
-                        if (forgets) {
-                            add(RowAction(forgetLabel) {
-                                recents.forget(f.uri)
-                                reloadRecents()
-                            })
-                        }
-                        add(RowAction(deleteLabel, destructive = true) { actions.delete(listOf(t)) })
-                    }
-                }
+                val isChosen = chosen.any { it.uri == f.uri }
+                // TalkBack's actions for the row: the same list as its ⋮ sheet.
+                val rowActions = FileAction.available(listOf(f.target()), FileActionScope(forgets = forgets, selected = isChosen))
+                    .map { a -> RowAction(actionLabels[a.ordinal]) { runAction(a, listOf(f)) } }
                 DocumentRow(
                     file = f,
                     dateFormat = shortDate,
-                    chosen = chosen.any { it.uri == f.uri },
+                    chosen = isChosen,
                     onOpen = {
                         if (chosen.isNotEmpty()) {
                             // Choosing: a tap adds or removes the row.
                             chosen = if (chosen.any { it.uri == f.uri }) chosen.filter { it.uri != f.uri } else chosen + f
                         } else {
-                            open()
+                            runAction(FileAction.OPEN, listOf(f))
                         }
                     },
                     onHold = { if (chosen.none { it.uri == f.uri }) chosen = chosen + f },
                     holdLabel = selectLabel,
                     actions = rowActions,
+                    onMore = { sheetFor = listOf(f) },
                 )
             }
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {
@@ -578,12 +600,29 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                             }
                         }
                         Segmented(
-                            listOf(stringResource(R.string.all_documents), stringResource(R.string.recently_opened)),
+                            listOfNotNull(
+                                stringResource(R.string.all_documents),
+                                stringResource(R.string.recently_opened),
+                                // Android 10 and earlier have no trash: a deleted file is gone.
+                                if (FileTrash.available()) stringResource(R.string.trash_tab) else null,
+                            ),
                             source,
-                            { home.source = it },
+                            {
+                                home.source = it
+                                // The selection belongs to the list it was made in.
+                                chosen = emptyList()
+                            },
                             Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                         )
-                        if (shown.isNotEmpty()) {
+                        if (source == SOURCE_TRASH) {
+                            TrashHeader(
+                                inTrash = home.trash.orEmpty(),
+                                access = access,
+                                busy = actions.busy,
+                                onAskAccess = askAccess,
+                                onEmpty = { actions.purge(home.trash.orEmpty(), all = true) },
+                            )
+                        } else if (shown.isNotEmpty()) {
                             Row(
                                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -648,7 +687,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                         }
                     }
                 }
-                contentHits?.let { hits ->
+                contentHits?.takeIf { source != SOURCE_TRASH }?.let { hits ->
                     item(key = "content-hits") {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                             Text(
@@ -669,7 +708,28 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                         }
                     }
                 }
-                if (shown.isEmpty()) {
+                if (source == SOURCE_TRASH) {
+                    if (trashShown.isEmpty() && home.trash != null) {
+                        item(key = "trash-empty") {
+                            Text(
+                                if (needle.isNotEmpty()) stringResource(R.string.no_search_results, query.trim()) else stringResource(R.string.trash_none),
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(32.dp),
+                            )
+                        }
+                    }
+                    this.itemsIndexed(trashShown, key = { _, t -> "trash:" + t.uri }) { i, t ->
+                        val r = 16.dp
+                        val last = trashShown.lastIndex
+                        val shape = RoundedCornerShape(topStart = if (i == 0) r else 0.dp, topEnd = if (i == 0) r else 0.dp, bottomStart = if (i == last) r else 0.dp, bottomEnd = if (i == last) r else 0.dp)
+                        Column(Modifier.padding(horizontal = 16.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                            TrashRow(t, enabled = !actions.busy, onRestore = { actions.restore(listOf(t.uri)) }, onDelete = { actions.purge(listOf(t)) })
+                            if (i < last) HorizontalDivider(Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                }
+                if (source != SOURCE_TRASH && shown.isEmpty()) {
                     item(key = "empty") {
                         if (shown.isEmpty() && needle.isNotEmpty()) {
                             Text(
@@ -685,7 +745,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                     }
                 }
                 // A wide screen (tablet, unfolded phone, landscape) shows the files in two columns.
-                this.itemsIndexed(shown.chunked(columns), key = { _, g -> g.first().uri.toString() }) { chunk, group ->
+                if (source != SOURCE_TRASH) this.itemsIndexed(shown.chunked(columns), key = { _, g -> g.first().uri.toString() }) { chunk, group ->
                     // The row's place in the list (rows are chunked by the column count).
                     val i = chunk * columns
                     if (columns == 1) {
@@ -714,9 +774,8 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Unit, actions: List<RowAction>, chosen: Boolean = false, onHold: () -> Unit = {}, holdLabel: String? = null) {
+private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Unit, actions: List<RowAction>, onMore: () -> Unit, chosen: Boolean = false, onHold: () -> Unit = {}, holdLabel: String? = null) {
     val context = LocalContext.current
-    var menu by remember { mutableStateOf(false) }
     val ext = remember(file.name) { file.name.substringAfterLast('.', "").uppercase(Locale.ROOT) }
     // Formatted once per row, not on every recomposition while the list scrolls.
     val details = remember(ext, file.size, file.date, dateFormat) {
@@ -727,7 +786,7 @@ private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Un
         Modifier.fillMaxWidth()
             .background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .combinedClickable(onClick = onOpen, onLongClick = onHold, onLongClickLabel = holdLabel)
-            // TalkBack: the ⋮ menu's entries are also the row's actions (rename, delete…).
+            // TalkBack: the ⋮ sheet's entries are also the row's actions (rename, delete…).
             .semantics { customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } } }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -753,20 +812,82 @@ private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Un
                 }
             }
         }
-        Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.described(stringResource(R.string.a11y_more))) { Text("⋮", fontSize = 22.sp) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for (a in actions) {
-                    if (a.destructive) HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text(a.label, color = if (a.destructive) MaterialTheme.colorScheme.error else Color.Unspecified) },
-                        onClick = {
-                            menu = false
-                            a.run()
-                        },
-                    )
+        // The file's actions as a sheet (FileActionSheet), the same as the selection bar's "More".
+        IconButton(onClick = onMore, modifier = Modifier.described(stringResource(R.string.a11y_more))) { Text("⋮", fontSize = 22.sp) }
+    }
+}
+
+/** Above the trash's list: what it is, access, how many files and "Empty trash". */
+@Composable
+private fun TrashHeader(inTrash: List<TrashedFile>, access: Boolean, busy: Boolean, onAskAccess: () -> Unit, onEmpty: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Text(
+            stringResource(R.string.trash_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        if (!access) {
+            Card(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(stringResource(R.string.trash_needs_access), style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = onAskAccess) { Text(stringResource(R.string.all_files_button)) }
                 }
             }
+        }
+        if (inTrash.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    pluralStringResource(R.plurals.trash_count, inTrash.size, inTrash.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                )
+                TextButton(onClick = onEmpty, enabled = !busy) {
+                    Text(stringResource(R.string.trash_empty), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+}
+
+/** One file in the trash: its name, the folder it came from, size and days left; "Restore" and "Delete permanently". */
+@Composable
+private fun TrashRow(item: TrashedFile, enabled: Boolean, onRestore: () -> Unit, onDelete: () -> Unit) {
+    val context = LocalContext.current
+    val restoreLabel = stringResource(R.string.trash_restore)
+    val deleteLabel = stringResource(R.string.delete_permanent_confirm)
+    val days = FileNames.daysLeft(item.expiresAt, System.currentTimeMillis())
+    val left = when {
+        days < 0 -> null
+        days == 0 -> stringResource(R.string.trash_last_day)
+        else -> pluralStringResource(R.plurals.trash_days_left, days, days)
+    }
+    val size = if (item.size >= 0) Formatter.formatShortFileSize(context, item.size) else null
+    val details = listOfNotNull(item.folder, size, left).joinToString(" · ")
+    val ext = FileNames.extension(item.name).uppercase(Locale.ROOT)
+    Row(
+        Modifier.fillMaxWidth()
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(restoreLabel) { onRestore(); true },
+                    CustomAccessibilityAction(deleteLabel) { onDelete(); true },
+                )
+            }
+            .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (ext == "UDF") KindBadge("UDF", UDF_COLOR) else KindBadge(item.kind.badge(), item.kind.color())
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            // The whole name, extension included: the trash is not filtered by type.
+            Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        TextButton(onClick = onRestore, enabled = enabled) { Text(restoreLabel) }
+        IconButton(onClick = onDelete, enabled = enabled, modifier = Modifier.described(deleteLabel)) {
+            Text("🗑", fontSize = 18.sp, color = MaterialTheme.colorScheme.error)
         }
     }
 }
