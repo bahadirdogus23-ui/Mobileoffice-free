@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">BadoOffice</string>
-    <string name="home_tagline">Open, edit and share your documents. Free, no ads, no account, no internet.</string>
     <string name="new_spreadsheet">New spreadsheet</string>
     <string name="privacy_note">This app has no internet permission: your files never leave your device.</string>
     <string name="engine_version">Engine %1$s</string>
@@ -809,4 +808,25 @@
     <string name="info_folder">Folder</string>
     <string name="info_modified">Modified</string>
     <string name="info_unknown">Not known</string>
+    <string name="theme_iznik">İznik</string>
+    <string name="theme_lale">Tulip</string>
+    <string name="theme_kapadokya">Cappadocia</string>
+    <string name="theme_ege">Aegean</string>
+    <string name="theme_zeytin">Olive</string>
+    <string name="theme_safran">Saffron</string>
+    <string name="theme_gece">Midnight</string>
+    <string name="theme_density">File list spacing</string>
+    <string name="theme_compact">Compact</string>
+    <string name="theme_roomy">Roomy</string>
+    <string name="theme_profiles">My themes</string>
+    <string name="theme_save_profile">Save this look</string>
+    <string name="theme_profile_name">Theme name</string>
+    <string name="theme_name_taken">This name is already in use.</string>
+    <string name="theme_remove_profile">Delete theme “%1$s”?</string>
+    <string name="theme_other_palettes">Classic palettes</string>
+    <string name="theme_sample_file">Field notes.pdf</string>
+    <string name="theme_type_size">Interface text size</string>
+    <string name="type_standard">Standard</string>
+    <string name="type_large">Large</string>
+    <string name="type_larger">Larger</string>
 </resources>

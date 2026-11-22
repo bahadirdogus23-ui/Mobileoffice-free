@@ -41,7 +41,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -64,7 +66,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.Color
@@ -84,12 +85,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Bottom tabs: all recent files, then one per document family. */
-private enum class HomeTab(val label: Int, val badge: String, val kind: DocumentKind?) {
-    ALL(R.string.tab_home, "⌂", null),
-    WORD(R.string.tab_word, "W", DocumentKind.WORD),
-    SHEET(R.string.tab_excel, "X", DocumentKind.SHEET),
-    SLIDES(R.string.tab_powerpoint, "P", DocumentKind.SLIDES),
-    PDF(R.string.tab_pdf, "PDF", DocumentKind.PDF),
+private enum class HomeTab(val label: Int, val icon: Int, val kind: DocumentKind?) {
+    ALL(R.string.tab_home, R.drawable.ic_desk_library, null),
+    WORD(R.string.tab_word, R.drawable.ic_desk_word, DocumentKind.WORD),
+    SHEET(R.string.tab_excel, R.drawable.ic_desk_sheet, DocumentKind.SHEET),
+    SLIDES(R.string.tab_powerpoint, R.drawable.ic_desk_slides, DocumentKind.SLIDES),
+    PDF(R.string.tab_pdf, R.drawable.ic_desk_pdf, DocumentKind.PDF),
 }
 
 /** One colour per document family, used for badges and tabs. */
@@ -188,6 +189,7 @@ private val editableKinds = setOf(DocumentKind.WORD, DocumentKind.SHEET, Documen
 @Composable
 fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit, onNewSheet: () -> Unit, onDiagnostics: () -> Unit, engineVersion: String, onNeedEngineVersion: () -> Unit, reading: ReadingSettings) {
     val context = LocalContext.current
+    val appearance = remember(context) { ThemeSettings.get(context) }
     val recents = remember { RecentFiles(context) }
     // The lists, tab, filter, search and scroll position live in [home]: this screen leaves
     // composition while a document is open, and coming back must show it as it was left.
@@ -241,7 +243,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
         home.changes++
     }
     FileActionDialogs(actions)
-    var showSettings by remember { mutableStateOf(false) }
+    var showSettings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (showSettings) {
         LaunchedEffect(Unit) { onNeedEngineVersion() }
         SettingsSheet(
@@ -372,23 +374,23 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
             if (chosen.isEmpty()) Box {
                 ExtendedFloatingActionButton(onClick = { newMenu = true }, text = { Text(stringResource(R.string.new_document)) }, icon = { Text("＋", fontSize = 20.sp, modifier = Modifier.decorative()) })
                 DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
-                    DropdownMenuItem(text = { Text("📝  " + stringResource(R.string.new_word)) }, onClick = {
+                    DropdownMenuItem(leadingIcon = { Icon(painterResource(R.drawable.ic_desk_word), null) }, text = { Text(stringResource(R.string.new_word)) }, onClick = {
                         newMenu = false
                         newKind = "docx"
                         newTemplate = null
                         newFile.launch(CreateFile.Request(resources.getString(R.string.new_word_name), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
                     })
-                    DropdownMenuItem(text = { Text("📊  " + stringResource(R.string.new_spreadsheet)) }, onClick = {
+                    DropdownMenuItem(leadingIcon = { Icon(painterResource(R.drawable.ic_desk_sheet), null) }, text = { Text(stringResource(R.string.new_spreadsheet)) }, onClick = {
                         newMenu = false
                         onNewSheet()
                     })
-                    DropdownMenuItem(text = { Text("📽  " + stringResource(R.string.new_slides)) }, onClick = {
+                    DropdownMenuItem(leadingIcon = { Icon(painterResource(R.drawable.ic_desk_slides), null) }, text = { Text(stringResource(R.string.new_slides)) }, onClick = {
                         newMenu = false
                         newKind = "pptx"
                         newTemplate = null
                         newFile.launch(CreateFile.Request(resources.getString(R.string.new_slides_name), "application/vnd.openxmlformats-officedocument.presentationml.presentation"))
                     })
-                    DropdownMenuItem(text = { Text("📋  " + stringResource(R.string.new_from_template)) }, onClick = {
+                    DropdownMenuItem(leadingIcon = { Icon(painterResource(R.drawable.ic_desk_library), null) }, text = { Text(stringResource(R.string.new_from_template)) }, onClick = {
                         newMenu = false
                         templatePicker = true
                     })
@@ -436,7 +438,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                     NavigationBarItem(
                         selected = i == tab,
                         onClick = { home.tab = i },
-                        icon = { KindBadge(t.badge, t.kind?.color() ?: MaterialTheme.colorScheme.primary, small = true) },
+                        icon = { Icon(painterResource(t.icon), contentDescription = null) },
                         label = { Text(stringResource(t.label), maxLines = 1) },
                     )
                 }
@@ -444,25 +446,28 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            // Large title and settings, as iPhone screens open.
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, top = 18.dp, end = 12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        stringResource(R.string.home_tagline),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                    )
+            val colors = MaterialTheme.colorScheme
+            Column(
+                Modifier.fillMaxWidth().background(colors.primaryContainer)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_bado_mark), null,
+                        Modifier.size(40.dp).clip(MaterialTheme.shapes.small).background(colors.primary).padding(7.dp),
+                        tint = colors.onPrimary)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
+                        Text(
+                            stringResource(if (current.kind == null) R.string.home_title else current.label),
+                            style = MaterialTheme.typography.headlineMedium, color = colors.onPrimaryContainer,
+                        )
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(painterResource(R.drawable.ic_desk_tune), stringResource(R.string.settings), tint = colors.onPrimaryContainer)
+                    }
                 }
-                Box(
-                    Modifier.minimumInteractiveComponentSize().size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clickable(role = Role.Button) { showSettings = true }.described(stringResource(R.string.settings)),
-                    contentAlignment = Alignment.Center,
-                ) { Text("⚙", fontSize = with(LocalDensity.current) { 20.dp.toSp() }, color = MaterialTheme.colorScheme.primary) }
+                SearchPill(query, onChange = { home.query = it }, modifier = Modifier.padding(top = 6.dp))
             }
-            // Search, as a soft pill.
-            SearchPill(query, onChange = { home.query = it }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             // A rename, copy or delete at work (each runs off the main thread).
             if (actions.busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             // Searching inside the files: started on purpose (it reads them), answered as it goes.
@@ -485,7 +490,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.search_contents_progress, p.first, p.second), style = MaterialTheme.typography.labelSmall)
                     } else {
-                        TextButton(onClick = { contentRun++ }) { Text("🔍 " + stringResource(R.string.search_contents)) }
+                        TextButton(onClick = { contentRun++ }) { Text(stringResource(R.string.search_contents)) }
                     }
                 }
             }
@@ -537,6 +542,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                 }
                 DocumentRow(
                     file = f,
+                    compact = appearance.compact,
                     dateFormat = shortDate,
                     chosen = chosen.any { it.uri == f.uri },
                     onOpen = {
@@ -555,14 +561,23 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {
                 item(key = "header") {
                     Column {
-                        // Quick actions: lively tiles.
-                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            QuickTile("📷", stringResource(R.string.scan), Color(0xFF0A84FF), Modifier.weight(1f), scan)
-                            QuickTile("🖼", stringResource(R.string.images_to_pdf), Color(0xFFFF9F0A), Modifier.weight(1f), imagesToPdf)
-                            QuickTile("📑", stringResource(R.string.merge_short), Color(0xFFFF375F), Modifier.weight(1f), mergePdfs.pick)
-                            QuickTile("📂", stringResource(R.string.open_short), Color(0xFF34C759), Modifier.weight(1f)) { pick.launch(DocumentKind.openableTypes) }
+                        val actionsInTwoRows = windowWidth < 360.dp || LocalDensity.current.fontScale * appearance.typeSize.factor > 1.3f
+                        val shortcuts = listOf(
+                            LibraryShortcut(R.drawable.ic_desk_folder, R.string.open_short) { pick.launch(DocumentKind.openableTypes) },
+                            LibraryShortcut(R.drawable.ic_desk_scan, R.string.scan, scan),
+                            LibraryShortcut(R.drawable.ic_desk_photos, R.string.images_to_pdf, imagesToPdf),
+                            LibraryShortcut(R.drawable.ic_desk_merge, R.string.merge_short, mergePdfs.pick),
+                        )
+                        Column(
+                            Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth()
+                                .clip(MaterialTheme.shapes.large).background(colors.surfaceContainerLow),
+                        ) {
+                            for (group in shortcuts.chunked(if (actionsInTwoRows) 2 else 4)) {
+                                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                                    for (action in group) QuickTile(action, Modifier.weight(1f))
+                                }
+                            }
                         }
-                        Spacer(Modifier.height(10.dp))
                         if (current.kind == null) {
                             Row(
                                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -690,9 +705,11 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                     val i = chunk * columns
                     if (columns == 1) {
                         val f = group.first()
-                        // One white rounded group, as iPhone lists: the first and last rows round it off.
-                        val r = 16.dp
-                        val shape = RoundedCornerShape(topStart = if (i == 0) r else 0.dp, topEnd = if (i == 0) r else 0.dp, bottomStart = if (i == shown.lastIndex) r else 0.dp, bottomEnd = if (i == shown.lastIndex) r else 0.dp)
+                        val r = MaterialTheme.shapes.large.topStart
+                        val flat = androidx.compose.foundation.shape.CornerSize(0.dp)
+                        val top = if (i == 0) r else flat
+                        val bottom = if (i == shown.lastIndex) r else flat
+                        val shape = RoundedCornerShape(top, top, bottom, bottom)
                         Column(Modifier.padding(horizontal = 16.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
                             docRow(f)
                             if (i < shown.lastIndex) HorizontalDivider(Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -700,7 +717,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                     } else {
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (f in group) {
-                                Box(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) { docRow(f) }
+                                Box(Modifier.weight(1f).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerLow)) { docRow(f) }
                             }
                             if (group.size < columns) Spacer(Modifier.weight(1f))
                         }
@@ -714,7 +731,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Unit, actions: List<RowAction>, chosen: Boolean = false, onHold: () -> Unit = {}, holdLabel: String? = null) {
+private fun DocumentRow(file: HomeItem, compact: Boolean, dateFormat: DateFormat, onOpen: () -> Unit, actions: List<RowAction>, chosen: Boolean = false, onHold: () -> Unit = {}, holdLabel: String? = null) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     val ext = remember(file.name) { file.name.substringAfterLast('.', "").uppercase(Locale.ROOT) }
@@ -723,64 +740,64 @@ private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Un
         val size = if (file.size >= 0) Formatter.formatShortFileSize(context, file.size) else null
         listOfNotNull(ext, size, dateFormat.format(Date(file.date))).joinToString(" · ")
     }
-    Row(
+    Column(
         Modifier.fillMaxWidth()
             .background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .combinedClickable(onClick = onOpen, onLongClick = onHold, onLongClickLabel = holdLabel)
             // TalkBack: the ⋮ menu's entries are also the row's actions (rename, delete…).
             .semantics { customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } } }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // UYAP documents read as Word files but are a family of their own to people.
-        if (ext == "UDF") KindBadge("UDF", UDF_COLOR) else KindBadge(file.kind.badge(), file.kind.color())
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(file.name.substringBeforeLast('.'), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    details,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        Row(
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = if (compact) 2.dp else 9.dp, bottom = if (compact) 2.dp else 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // UYAP documents read as Word files but are a family of their own to people.
+            if (ext == "UDF") KindBadge("UDF", UDF_COLOR, compact) else KindBadge(file.kind.badge(), file.kind.color(), compact)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(file.name.substringBeforeLast('.'), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (file.progress > 0) {
-                // How far it was read: a thin bar under the name.
-                val track = MaterialTheme.colorScheme.surfaceVariant
-                val fill = MaterialTheme.colorScheme.primary
-                Box(Modifier.padding(top = 6.dp).width(96.dp).height(3.dp).clip(RoundedCornerShape(50)).background(track)) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(file.progress.coerceIn(0, 100) / 100f).background(fill))
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.described(stringResource(R.string.a11y_more))) { Text("⋮", fontSize = 22.sp) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    for (a in actions) {
+                        if (a.destructive) HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text(a.label, color = if (a.destructive) MaterialTheme.colorScheme.error else Color.Unspecified) },
+                            onClick = {
+                                menu = false
+                                a.run()
+                            },
+                        )
+                    }
                 }
             }
         }
-        Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.described(stringResource(R.string.a11y_more))) { Text("⋮", fontSize = 22.sp) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for (a in actions) {
-                    if (a.destructive) HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text(a.label, color = if (a.destructive) MaterialTheme.colorScheme.error else Color.Unspecified) },
-                        onClick = {
-                            menu = false
-                            a.run()
-                        },
-                    )
-                }
-            }
+        if (file.progress > 0) {
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { file.progress.coerceIn(0, 100) / 100f },
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                gapSize = 0.dp, drawStopIndicator = {},
+            )
         }
     }
 }
 
 @Composable
 internal fun KindBadge(text: String, color: Color, small: Boolean = false) {
-    val side = if (small) 26.dp else 44.dp
+    val side = if (small) 30.dp else 44.dp
     Box(
-        Modifier.size(side).background(color, RoundedCornerShape(if (small) 6.dp else 10.dp)),
+        Modifier.size(width = side * 0.86f, height = side).clip(
+            androidx.compose.foundation.shape.CutCornerShape(topEnd = if (small) 5.dp else 8.dp),
+        ).background(color),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
-            color = Color.White,
+            color = remember(color) { readableInk(Color.White, color) },
             fontWeight = FontWeight.Bold,
             // A fixed-size mark: its letters keep their size at large font settings instead of spilling out
             // (the extension is also written, at the person's size, beside it).
@@ -811,8 +828,7 @@ private fun EmptyState(engineVersion: String) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(24.dp))
-        SupportCard()
+
     }
 }
 
@@ -820,31 +836,34 @@ private fun EmptyState(engineVersion: String) {
 @Composable
 private fun SearchPill(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surfaceVariant).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("🔍", fontSize = 15.sp, color = colors.onSurfaceVariant, modifier = Modifier.decorative())
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text(stringResource(R.string.search_files), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-            BasicTextField(
-                value = query,
-                onValueChange = onChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                cursorBrush = SolidColor(colors.primary),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (query.isNotEmpty()) {
-            Text(
-                "✕",
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onChange("") }.described(stringResource(R.string.a11y_clear_search)).padding(4.dp),
-            )
-        }
-    }
+    val searchLabel = stringResource(R.string.search_files)
+    BasicTextField(
+        value = query,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
+        modifier = modifier.fillMaxWidth().described(searchLabel),
+        decorationBox = { input ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+                    .background(colors.surfaceContainerLow).padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.ic_desk_search), null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text(searchLabel, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, modifier = Modifier.decorative())
+                    input()
+                }
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onChange("") }, modifier = Modifier.described(stringResource(R.string.a11y_clear_search))) {
+                        Text("×", fontSize = 22.sp, modifier = Modifier.decorative())
+                    }
+                }
+            }
+        },
+    )
 }
 
 /** The Turkish starting documents (petition, CV, budget…) to make a new file from. */
@@ -878,26 +897,19 @@ private fun TemplatePicker(onDismiss: () -> Unit, onPick: (org.mobileofficefree.
     )
 }
 
-/** A lively action tile: a glyph on a coloured circle over its name. */
+private data class LibraryShortcut(val icon: Int, val label: Int, val run: () -> Unit)
+
 @Composable
-private fun QuickTile(glyph: String, label: String, tint: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun QuickTile(action: LibraryShortcut, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
     Column(
-        modifier.fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 12.dp),
+        modifier.fillMaxHeight().clickable(role = Role.Button, onClick = action.run)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-            Text(glyph, fontSize = with(LocalDensity.current) { 20.dp.toSp() }, modifier = Modifier.decorative())
-        }
-        // Large system font sizes: the name wraps to a second, centred line rather than spilling out.
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Icon(painterResource(action.icon), null, tint = colors.primary)
+        Text(stringResource(action.label), style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center, color = colors.onSurface)
     }
 }

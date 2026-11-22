@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -75,19 +77,44 @@ fun SettingsSheet(
     val profile = remember { Profile.get(context) }
     var guide by remember { mutableStateOf(false) }
     var licenses by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    var appearanceOpen by rememberSaveable { mutableStateOf(false) }
+    val back: () -> Unit = { if (appearanceOpen) appearanceOpen = false else onDismiss() }
+    val theme = remember(context) { ThemeSettings.get(context) }
+    val settingsScroll = rememberScrollState()
+    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.settings)) },
-                    navigationIcon = { IconButton(onClick = onDismiss, modifier = Modifier.described(stringResource(R.string.back))) { Text("←", fontSize = 22.sp) } },
+                    title = { Text(stringResource(if (appearanceOpen) R.string.settings_section_look else R.string.settings)) },
+                    navigationIcon = { IconButton(onClick = back, modifier = Modifier.described(stringResource(R.string.back))) { Text("←", fontSize = 22.sp) } },
                 )
             },
         ) { padding ->
+            if (appearanceOpen) {
+                AppearanceSettings(Modifier.padding(padding))
+                return@Scaffold
+            }
             Column(
-                Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                Modifier.padding(padding).fillMaxSize().verticalScroll(settingsScroll).padding(horizontal = 16.dp),
             ) {
-                Section(stringResource(R.string.settings_section_look)) { AppearanceSettings() }
+                val lookLabel = when (theme.look) {
+                    ThemeSettings.CUSTOM -> R.string.theme_custom
+                    ThemeSettings.PHONE -> R.string.theme_phone
+                    else -> (ThemePreset.entries.firstOrNull { it.name == theme.look } ?: ThemePreset.IZNIK).label
+                }
+                Card(
+                    onClick = { appearanceOpen = true },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                ) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.settings_section_look)) },
+                        supportingContent = { Text(stringResource(lookLabel) + " · " + stringResource(theme.mode.label)) },
+                        leadingContent = { Icon(painterResource(R.drawable.ic_desk_tune), null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
                 Section(stringResource(R.string.settings_section_reading)) {
                     Toggle("☾", Color(0xFF3949AB), stringResource(R.string.night_mode), stringResource(R.string.night_mode_hint), reading.night, true, reading::updateNight)
                     if (reading.night) {
@@ -243,8 +270,8 @@ private fun Section(title: String, rows: @Composable () -> Unit) {
 /** The sign of a row: [sign] on a rounded tile of [tint]. */
 @Composable
 private fun Tile(sign: String, tint: Color) {
-    Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(tint), contentAlignment = Alignment.Center) {
-        Text(sign, color = Color.White, fontSize = with(LocalDensity.current) { 17.dp.toSp() }, modifier = Modifier.decorative())
+    Box(Modifier.size(36.dp).clip(MaterialTheme.shapes.small).background(tint), contentAlignment = Alignment.Center) {
+        Text(sign, color = remember(tint) { readableInk(Color.White, tint) }, fontSize = with(LocalDensity.current) { 17.dp.toSp() }, modifier = Modifier.decorative())
     }
 }
 

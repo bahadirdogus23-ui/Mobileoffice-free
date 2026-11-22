@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,18 +57,19 @@ fun ToolItem(glyph: String, label: String, enabled: Boolean = true, onClick: () 
     Column(
         Modifier
             .widthIn(min = 64.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(MaterialTheme.shapes.medium)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .alpha(if (enabled) 1f else 0.38f)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            Modifier.size(36.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
             // A symbol in a fixed box: kept at its size at large font settings rather than clipped.
-            Text(glyph, fontSize = with(LocalDensity.current) { 17.dp.toSp() }, color = MaterialTheme.colorScheme.primary, modifier = Modifier.decorative())
+            Text(glyph, fontSize = with(LocalDensity.current) { 17.dp.toSp() }, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.decorative())
         }
         Text(
             label,

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="home_tagline">Belgelerini aç, düzenle, paylaş. Ücretsiz, reklamsız, hesapsız, internetsiz.</string>
     <string name="new_spreadsheet">Yeni tablo</string>
     <string name="privacy_note">Bu uygulamanın internet izni yok: dosyaların cihazından hiç çıkmaz.</string>
     <string name="engine_version">Motor %1$s</string>
@@ -808,4 +807,25 @@
     <string name="info_folder">Klasör</string>
     <string name="info_modified">Değiştirilme</string>
     <string name="info_unknown">Bilinmiyor</string>
+    <string name="theme_iznik">İznik</string>
+    <string name="theme_lale">Lale</string>
+    <string name="theme_kapadokya">Kapadokya</string>
+    <string name="theme_ege">Ege</string>
+    <string name="theme_zeytin">Zeytin</string>
+    <string name="theme_safran">Safran</string>
+    <string name="theme_gece">Gece</string>
+    <string name="theme_density">Dosya listesi aralığı</string>
+    <string name="theme_compact">Sıkı</string>
+    <string name="theme_roomy">Ferah</string>
+    <string name="theme_profiles">Temalarım</string>
+    <string name="theme_save_profile">Bu görünümü kaydet</string>
+    <string name="theme_profile_name">Tema adı</string>
+    <string name="theme_name_taken">Bu ad zaten kullanılıyor.</string>
+    <string name="theme_remove_profile">“%1$s” teması silinsin mi?</string>
+    <string name="theme_other_palettes">Klasik paletler</string>
+    <string name="theme_sample_file">Saha notları.pdf</string>
+    <string name="theme_type_size">Arayüz yazı boyutu</string>
+    <string name="type_standard">Standart</string>
+    <string name="type_large">Büyük</string>
+    <string name="type_larger">Daha büyük</string>
 </resources>
