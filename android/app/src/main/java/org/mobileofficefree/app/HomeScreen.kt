@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.os.Build
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -29,6 +30,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +51,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -58,7 +63,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.Color
@@ -183,6 +188,8 @@ private data class HomeItem(
 /** One entry of a row's ⋮ menu, also offered to TalkBack as a custom action of the row. */
 private class RowAction(val label: String, val destructive: Boolean = false, val run: () -> Unit)
 
+private val searchableKinds = setOf(DocumentKind.WORD, DocumentKind.SHEET, DocumentKind.SLIDES, DocumentKind.PDF, DocumentKind.TEXT)
+
 /** Families whose screen has an editing mode of its own ("Edit" opens straight into it; a sheet is always editable). */
 private val editableKinds = setOf(DocumentKind.WORD, DocumentKind.SHEET, DocumentKind.SLIDES, DocumentKind.TEXT)
 
@@ -225,7 +232,10 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
     val imagesToPdf = rememberImagesToPdf(onOpen)
     val mergePdfs = rememberPdfMerge(onOpen)
     // Rows chosen by holding them (to share, delete or combine them), in the order chosen.
-    var chosen by remember { mutableStateOf<List<HomeItem>>(emptyList()) }
+    var chosen by remember(tab, source, extraName, query) { mutableStateOf<List<HomeItem>>(emptyList()) }
+    BackHandler(enabled = chosen.isNotEmpty() || query.isNotEmpty()) {
+        if (chosen.isNotEmpty()) chosen = emptyList() else home.query = ""
+    }
     // Rename, copy, delete, details: the list follows each change at once, then looks again quietly.
     val actions = rememberFileActions { change ->
         when (change) {
@@ -348,12 +358,14 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
         mutableStateOf(HomeSort.entries.firstOrNull { it.name == prefs.getString("sort", null) } ?: HomeSort.NEWEST)
     }
     var sortMenu by remember { mutableStateOf(false) }
-    val shown = remember(items, current, extra, needle, sort) {
+    val family = remember(items, current, extra) {
         items.filter {
             (current.kind == null || it.kind == current.kind) &&
-                (current.kind != null || extra == null || extra.matches(it)) &&
-                (needle.isEmpty() || needle in it.foldedName)
-        }.sortedBy(sort)
+                (current.kind != null || extra == null || extra.matches(it))
+        }
+    }
+    val shown = remember(family, needle, sort) {
+        (if (needle.isEmpty()) family else family.filter { needle in it.foldedName }).sortedBy(sort)
     }
     // One date format for every row (made again when the configuration, and so the language, changes).
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
@@ -368,10 +380,12 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
             newFile.launch(CreateFile.Request("${t.fileName}.${t.ext}", mime))
         }
     }
+    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Scaffold(
+        modifier = Modifier.imePadding(),
         floatingActionButton = {
             // Hidden while rows are chosen: the selection bar's actions take its place.
-            if (chosen.isEmpty()) Box {
+            if (chosen.isEmpty() && !keyboardOpen) Box {
                 ExtendedFloatingActionButton(onClick = { newMenu = true }, text = { Text(stringResource(R.string.new_document)) }, icon = { Text("＋", fontSize = 20.sp, modifier = Modifier.decorative()) })
                 DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
                     DropdownMenuItem(leadingIcon = { Icon(painterResource(R.drawable.ic_desk_word), null) }, text = { Text(stringResource(R.string.new_word)) }, onClick = {
@@ -433,7 +447,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                         ToolItem("🗑", stringResource(R.string.delete)) { actions.delete(chosen.map { it.target() }) }
                     }
                 }
-            } else NavigationBar {
+            } else if (!keyboardOpen) NavigationBar {
                 HomeTab.entries.forEachIndexed { i, t ->
                     NavigationBarItem(
                         selected = i == tab,
@@ -451,7 +465,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                 Modifier.fillMaxWidth().background(colors.primaryContainer)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (!keyboardOpen) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_bado_mark), null,
                         Modifier.size(40.dp).clip(MaterialTheme.shapes.small).background(colors.primary).padding(7.dp),
                         tint = colors.onPrimary)
@@ -471,32 +485,40 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
             // A rename, copy or delete at work (each runs off the main thread).
             if (actions.busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             // Searching inside the files: started on purpose (it reads them), answered as it goes.
-            var contentHits by remember(query, tab) { mutableStateOf<List<ContentSearch.Hit>?>(null) }
-            var contentProgress by remember(query, tab) { mutableStateOf<Pair<Int, Int>?>(null) }
-            var contentRun by remember(query, tab) { mutableIntStateOf(0) }
-            LaunchedEffect(contentRun) {
-                if (contentRun == 0) return@LaunchedEffect
-                val searchable = setOf(DocumentKind.WORD, DocumentKind.SHEET, DocumentKind.SLIDES, DocumentKind.PDF, DocumentKind.TEXT)
-                val docs = items.filter { (current.kind == null || it.kind == current.kind) && it.kind in searchable }
+            // Each search belongs to the current text, source and family. Changing any of
+            // them cancels the reader and disposes its results, including during a device rescan.
+            var contentResult by remember(query, current, source, extra, family) { mutableStateOf<ContentSearch.Result?>(null) }
+            var contentProgress by remember(query, current, source, extra, family) { mutableStateOf<Pair<Int, Int>?>(null) }
+            var searching by remember(query, current, source, extra, family) { mutableStateOf(false) }
+            LaunchedEffect(query, current, source, extra, family, searching) {
+                if (!searching) return@LaunchedEffect
+                val docs = family.filter { it.kind in searchableKinds }
                     .map { ContentSearch.Doc(it.uri, it.name, it.size, it.date) }
-                contentHits = ContentSearch.search(context, docs, query) { at, of -> contentProgress = at to of }
-                contentProgress = null
+                contentResult = ContentSearch.search(context, docs, query) { at, of -> contentProgress = at to of }
+                searching = false
             }
             if (needle.length >= 2) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val p = contentProgress
-                    if (p != null) {
-                        androidx.compose.material3.LinearProgressIndicator(progress = { p.first.toFloat() / p.second.coerceAtLeast(1) }, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.search_contents_progress, p.first, p.second), style = MaterialTheme.typography.labelSmall)
+                    if (searching) {
+                        if (p != null) {
+                            androidx.compose.material3.LinearProgressIndicator(progress = { p.first.toFloat() / p.second.coerceAtLeast(1) }, modifier = Modifier.weight(1f))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.search_contents_progress, p.first, p.second), style = MaterialTheme.typography.labelSmall)
+                        }
+                        TextButton(onClick = { searching = false }) { Text(stringResource(R.string.cancel)) }
                     } else {
-                        TextButton(onClick = { contentRun++ }) { Text(stringResource(R.string.search_contents)) }
+                        TextButton(onClick = {
+                            contentResult = null
+                            contentProgress = null
+                            searching = true
+                        }) { Text(stringResource(R.string.search_contents)) }
                     }
                 }
             }
             // Everything below the search scrolls together, so the list gets the screen; a new tab,
             // source, filter or sort starts at its top.
-            val listState = remember(tab, source, extraName, sort) { home.listStateFor(listOf(tab, source, extraName, sort)) }
+            val listState = remember(tab, source, extraName, sort, needle) { home.listStateFor(listOf(tab, source, extraName, sort, needle)) }
             val windowWidth = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
             val columns = if (windowWidth >= 720.dp) 2 else 1
             val openLabel = stringResource(R.string.file_open)
@@ -559,22 +581,24 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                 )
             }
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {
-                item(key = "header") {
+                if (!keyboardOpen) item(key = "header") {
                     Column {
-                        val actionsInTwoRows = windowWidth < 360.dp || LocalDensity.current.fontScale * appearance.typeSize.factor > 1.3f
-                        val shortcuts = listOf(
-                            LibraryShortcut(R.drawable.ic_desk_folder, R.string.open_short) { pick.launch(DocumentKind.openableTypes) },
-                            LibraryShortcut(R.drawable.ic_desk_scan, R.string.scan, scan),
-                            LibraryShortcut(R.drawable.ic_desk_photos, R.string.images_to_pdf, imagesToPdf),
-                            LibraryShortcut(R.drawable.ic_desk_merge, R.string.merge_short, mergePdfs.pick),
-                        )
-                        Column(
-                            Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth()
-                                .clip(MaterialTheme.shapes.large).background(colors.surfaceContainerLow),
-                        ) {
-                            for (group in shortcuts.chunked(if (actionsInTwoRows) 2 else 4)) {
-                                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                                    for (action in group) QuickTile(action, Modifier.weight(1f))
+                        if (needle.isEmpty()) {
+                            val actionsInTwoRows = windowWidth < 360.dp || LocalDensity.current.fontScale * appearance.typeSize.factor > 1.3f
+                            val shortcuts = listOf(
+                                LibraryShortcut(R.drawable.ic_desk_folder, R.string.open_short) { pick.launch(DocumentKind.openableTypes) },
+                                LibraryShortcut(R.drawable.ic_desk_scan, R.string.scan, scan),
+                                LibraryShortcut(R.drawable.ic_desk_photos, R.string.images_to_pdf, imagesToPdf),
+                                LibraryShortcut(R.drawable.ic_desk_merge, R.string.merge_short, mergePdfs.pick),
+                            )
+                            Column(
+                                Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.large).background(colors.surfaceContainerLow),
+                            ) {
+                                for (group in shortcuts.chunked(if (actionsInTwoRows) 2 else 4)) {
+                                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                                        for (action in group) QuickTile(action, Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
@@ -628,7 +652,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                                 }
                             }
                         }
-                        if (source == 0 && !access) {
+                        if (needle.isEmpty() && source == 0 && !access) {
                             Card(Modifier.fillMaxWidth().padding(16.dp)) {
                                 Column(Modifier.padding(16.dp)) {
                                     Text(stringResource(R.string.all_files_title), style = MaterialTheme.typography.titleMedium)
@@ -656,35 +680,41 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                                 }
                             }
                         }
-                        if (current.kind == DocumentKind.SHEET) {
+                        if (needle.isEmpty() && current.kind == DocumentKind.SHEET) {
                             OutlinedButton(onClick = onNewSheet, Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                                 Text(stringResource(R.string.new_spreadsheet))
                             }
                         }
                     }
                 }
-                contentHits?.let { hits ->
+                contentResult?.let { result ->
+                    val hits = result.hits
                     item(key = "content-hits") {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Text(
-                                if (hits.isEmpty()) stringResource(R.string.search_contents_none) else stringResource(R.string.search_contents_found, hits.size),
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            for (h in hits) {
-                                Column(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
-                                        FileInfo.rememberName(h.uri, h.name)
-                                        onOpen(h.uri)
-                                    }.padding(vertical = 8.dp, horizontal = 4.dp),
-                                ) {
-                                    Text(h.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(h.snippet, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
+                            Text(when {
+                                hits.isNotEmpty() -> stringResource(R.string.search_contents_found, hits.size)
+                                result.total == 0 -> stringResource(R.string.search_contents_no_candidates)
+                                result.skipped < result.examined -> stringResource(R.string.search_contents_none)
+                                else -> stringResource(R.string.search_contents_no_readable)
+                            }, style = MaterialTheme.typography.titleSmall)
+                            if (result.skipped > 0) Text(stringResource(R.string.search_contents_skipped, result.skipped), style = MaterialTheme.typography.bodySmall)
+                            if (result.examined < result.total) Text(stringResource(R.string.search_contents_limited, hits.size), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    items(hits, key = { "hit:" + it.uri }) { hit ->
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(MaterialTheme.shapes.medium)
+                                .clickable {
+                                    FileInfo.rememberName(hit.uri, hit.name)
+                                    onOpen(hit.uri)
+                                }.padding(8.dp),
+                        ) {
+                            Text(hit.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(hit.snippet, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-                if (shown.isEmpty()) {
+                if (shown.isEmpty() && contentResult == null && !searching) {
                     item(key = "empty") {
                         if (shown.isEmpty() && needle.isNotEmpty()) {
                             Text(
@@ -723,7 +753,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                         }
                     }
                 }
-                item(key = "support") { SupportCard(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) }
+                if (needle.isEmpty() && !keyboardOpen) item(key = "support") { SupportCard(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) }
             }
         }
     }
@@ -745,14 +775,22 @@ private fun DocumentRow(file: HomeItem, compact: Boolean, dateFormat: DateFormat
             .background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .combinedClickable(onClick = onOpen, onLongClick = onHold, onLongClickLabel = holdLabel)
             // TalkBack: the ⋮ menu's entries are also the row's actions (rename, delete…).
-            .semantics { customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } } }
+            .semantics {
+                selected = chosen
+                customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } }
+            },
     ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = if (compact) 2.dp else 9.dp, bottom = if (compact) 2.dp else 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // UYAP documents read as Word files but are a family of their own to people.
-            if (ext == "UDF") KindBadge("UDF", UDF_COLOR, compact) else KindBadge(file.kind.badge(), file.kind.color(), compact)
+            if (chosen) {
+                Box(Modifier.size(if (compact) 30.dp else 44.dp).clip(MaterialTheme.shapes.small)
+                    .background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                    Text("✓", color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.decorative())
+                }
+            } else if (ext == "UDF") KindBadge("UDF", UDF_COLOR, compact) else KindBadge(file.kind.badge(), file.kind.color(), compact)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(file.name.substringBeforeLast('.'), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)

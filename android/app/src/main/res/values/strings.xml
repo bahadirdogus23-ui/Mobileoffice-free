@@ -829,4 +829,8 @@
     <string name="type_standard">Standard</string>
     <string name="type_large">Large</string>
     <string name="type_larger">Larger</string>
+    <string name="search_contents_no_candidates">No searchable files in this view.</string>
+    <string name="search_contents_no_readable">None of these files could be searched.</string>
+    <string name="search_contents_skipped">Files skipped (too large or unreadable): %1$d</string>
+    <string name="search_contents_limited">Search stopped at the first %1$d matches.</string>
 </resources>
