@@ -782,7 +782,7 @@
     <string name="duplicate_same_file">The copy cannot be saved over the original.</string>
     <string name="delete_title">Delete?</string>
     <string name="delete_cannot_title">Cannot delete</string>
-    <string name="delete_trash_body">“%1$s” will be moved to the trash. It can be restored within 30 days (Files or Gallery app → Trash).</string>
+    <string name="delete_trash_body">“%1$s” will be moved to the trash. You can restore it from the Trash in BadoOffice within 30 days.</string>
     <string name="delete_permanent_body">“%1$s” will be deleted permanently. This cannot be undone.</string>
     <string name="delete_trash_confirm">Move to trash</string>
     <string name="delete_permanent_confirm">Delete permanently</string>
@@ -793,8 +793,8 @@
     <string name="delete_done">Deleted: %1$s</string>
     <string name="delete_failed">Could not delete “%1$s”. %2$s</string>
     <plurals name="delete_many_trash">
-        <item quantity="one">%1$d file will be moved to the trash; it can be restored within 30 days.</item>
-        <item quantity="other">%1$d files will be moved to the trash; they can be restored within 30 days.</item>
+        <item quantity="one">%1$d file will be moved to the trash. You can restore it from the Trash in BadoOffice within 30 days.</item>
+        <item quantity="other">%1$d files will be moved to the trash. You can restore them from the Trash in BadoOffice within 30 days.</item>
     </plurals>
     <plurals name="delete_many_permanent">
         <item quantity="one">%1$d file will be deleted permanently; this cannot be undone.</item>
@@ -820,4 +820,42 @@
     <string name="info_folder">Folder</string>
     <string name="info_modified">Modified</string>
     <string name="info_unknown">Not known</string>
+    <!-- Home screen: the app's view of Android's trash (MediaStore, Android 11+). -->
+    <string name="trash_tab">Trash</string>
+    <string name="trash_restore">Restore</string>
+    <string name="trash_empty">Empty trash</string>
+    <string name="trash_empty_title">Empty the trash?</string>
+    <string name="trash_purge_title">Delete permanently?</string>
+    <plurals name="trash_empty_body">
+        <item quantity="one">%1$d file in the trash will be deleted permanently. This cannot be undone.</item>
+        <item quantity="other">%1$d files in the trash will be deleted permanently. This cannot be undone.</item>
+    </plurals>
+    <string name="trash_note">Files you delete in BadoOffice stay here for 30 days; then Android deletes them permanently. Only the document types this app lists are shown.</string>
+    <string name="trash_none">The trash is empty.</string>
+    <string name="trash_needs_access">To see what is in the trash, turn on “All files access” for BadoOffice.</string>
+    <plurals name="trash_days_left">
+        <item quantity="one">%1$d day left</item>
+        <item quantity="other">%1$d days left</item>
+    </plurals>
+    <string name="trash_last_day">Deleted today</string>
+    <plurals name="trash_count">
+        <item quantity="one">%1$d file in the trash</item>
+        <item quantity="other">%1$d files in the trash</item>
+    </plurals>
+    <string name="trash_restore_done">Restored: %1$s</string>
+    <plurals name="trash_restore_many_done">
+        <item quantity="one">%1$d file restored</item>
+        <item quantity="other">%1$d files restored</item>
+    </plurals>
+    <string name="trash_restore_failed">Android would not restore this file from here. Restore it from the Files app\'s trash.</string>
+    <plurals name="trash_purge_done">
+        <item quantity="one">%1$d file deleted permanently</item>
+        <item quantity="other">%1$d files deleted permanently</item>
+    </plurals>
+    <plurals name="trash_purge_failed">
+        <item quantity="one">%1$d file could not be deleted permanently from here.</item>
+        <item quantity="other">%1$d files could not be deleted permanently from here.</item>
+    </plurals>
+    <string name="trash_unavailable_old">Android 10 and earlier have no trash: a deleted file cannot be restored.</string>
+    <string name="file_more">More</string>
 </resources>

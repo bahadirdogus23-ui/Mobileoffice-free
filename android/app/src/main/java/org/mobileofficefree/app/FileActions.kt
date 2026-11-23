@@ -14,18 +14,30 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,19 +49,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
@@ -68,16 +86,23 @@ sealed interface FileChange {
     data class Renamed(val old: Uri, val new: Uri, val name: String) : FileChange
     data class Deleted(val uris: List<Uri>) : FileChange
     data object Added : FileChange
+    /** Taken out of the trash (MediaStore addresses, as the trash lists them). */
+    data class Restored(val uris: List<Uri>) : FileChange
+    /** Deleted for good from the trash. */
+    data class Purged(val uris: List<Uri>) : FileChange
 }
 
 /** The delete confirmation: each file and how it would go (to the trash, for good, or not from here). */
 class DeletePlan(val items: List<Pair<FileTarget, DeleteWay>>)
 
+/** The confirmation for deleting [items] from the trash for good; [all]: "Empty trash". */
+class PurgePlan(val items: List<TrashedFile>, val all: Boolean)
+
 /**
- * Rename, copy, delete, details, "Open with" and sharing for the home list's files: the dialogs,
+ * Rename, copy, delete (with "Undo"), the trash (restore, delete for good), details, "Open with" and sharing for the home list's files: the dialogs,
  * the system's questions (write, trash and delete confirmations, the "Save" picker for a copy that
  * cannot go next to its file), and the bookkeeping afterwards (recent files, recovery copies). The
- * file work itself is in [FileOps], always off the main thread.
+ * file work itself is in [FileOps] and [FileTrash], always off the main thread.
  */
 @Stable
 class FileActions internal constructor(
@@ -99,6 +124,12 @@ class FileActions internal constructor(
     /** A file action is running (the list shows a thin progress bar; dialogs disable their buttons). */
     var busy by mutableStateOf(false)
         private set
+    /** Deleting from the trash for good: asked first. */
+    var purging by mutableStateOf<PurgePlan?>(null)
+        private set
+
+    /** The home screen's snackbar: what a delete did, with "Undo" while the files are in the trash. */
+    val snackbar = SnackbarHostState()
 
     internal var consentLauncher: ActivityResultLauncher<IntentSenderRequest>? = null
     internal var placeLauncher: ActivityResultLauncher<CreateFile.Request>? = null
@@ -265,19 +296,21 @@ class FileActions internal constructor(
                 val trash = plan.items.filter { it.second == DeleteWay.TRASH }.map { it.first }
                 val permanent = plan.items.filter { it.second == DeleteWay.PERMANENT }.map { it.first }
                 Log.i(FILES_LOG_TAG, "delete confirmed: ${trash.size} to the trash, ${permanent.size} for good")
-                val trashed = ArrayList<FileTarget>()
+                // Each trashed file with MediaStore's record of it, which "Undo" restores.
+                val trashed = ArrayList<Pair<FileTarget, Uri?>>()
                 var trashRefused = emptyList<FileTarget>()
                 if (trash.isNotEmpty()) {
                     // With "All files access" the app moves them to the trash itself (no system dialog);
                     // Android is asked only for what that did not take.
-                    val direct = withContext(Dispatchers.IO) { trash.filter { FileOps.trashDirectly(context, it.uri) } }
+                    val direct = withContext(Dispatchers.IO) { trash.mapNotNull { t -> FileOps.trashDirectly(context, t.uri)?.let { t to it } } }
                     trashed += direct
-                    val rest = trash.filter { it !in direct }
+                    val rest = trash.filter { t -> direct.none { it.first == t } }
                     if (rest.isNotEmpty()) {
+                        val records = withContext(Dispatchers.IO) { rest.map { FileOps.mediaFor(context, it.uri) } }
                         val outcome = perform { FileOps.trash(context, rest.map { it.uri }) }
                         Log.i(FILES_LOG_TAG, "trash request for ${rest.size} file(s): ${outcome.javaClass.simpleName}")
                         when (outcome) {
-                            is FileOutcome.Done -> trashed += rest
+                            is FileOutcome.Done -> trashed += rest.zip(records)
                             is FileOutcome.Failed -> trashRefused = rest
                             else -> {
                                 // The person said no to the system: nothing else is deleted either.
@@ -327,8 +360,8 @@ class FileActions internal constructor(
         return deleted
     }
 
-    private suspend fun finish(trashed: List<FileTarget>, deleted: List<FileTarget>) {
-        val gone = trashed + deleted
+    private suspend fun finish(trashed: List<Pair<FileTarget, Uri?>>, deleted: List<FileTarget>) {
+        val gone = trashed.map { it.first } + deleted
         if (gone.isEmpty()) return
         withContext(Dispatchers.IO) {
             val recents = RecentFiles(context)
@@ -339,15 +372,118 @@ class FileActions internal constructor(
             }
         }
         val res = context.resources
-        toast(
-            when {
-                gone.size == 1 && trashed.size == 1 -> res.getString(R.string.delete_done_trash, gone[0].name)
-                gone.size == 1 -> res.getString(R.string.delete_done, gone[0].name)
-                deleted.isEmpty() -> res.getQuantityString(R.plurals.delete_many_done_trash, gone.size, gone.size)
-                else -> res.getQuantityString(R.plurals.delete_many_done, gone.size, gone.size)
-            },
-        )
+        val message = when {
+            gone.size == 1 && trashed.size == 1 -> res.getString(R.string.delete_done_trash, gone[0].name)
+            gone.size == 1 -> res.getString(R.string.delete_done, gone[0].name)
+            deleted.isEmpty() -> res.getQuantityString(R.plurals.delete_many_done_trash, gone.size, gone.size)
+            else -> res.getQuantityString(R.plurals.delete_many_done, gone.size, gone.size)
+        }
         changed(FileChange.Deleted(gone.map { it.uri }))
+        // "Undo" takes back what went to the trash (what was deleted for good cannot come back).
+        val restorable = trashed.mapNotNull { it.second }
+        Log.i(FILES_LOG_TAG, "delete done: ${trashed.size} to the trash (${restorable.size} restorable), ${deleted.size} for good")
+        notify(message, restorable.ifEmpty { null })
+    }
+
+    /** Shows [message] in the snackbar; with [undo], its "Undo" restores those trashed files. */
+    private fun notify(message: String, undo: List<Uri>?) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(
+                message = message,
+                actionLabel = if (undo != null) context.getString(R.string.undo) else null,
+                withDismissAction = undo == null,
+                duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed && undo != null) {
+                Log.i(FILES_LOG_TAG, "undo: restoring ${undo.size} file(s)")
+                restore(undo)
+            }
+        }
+    }
+
+    // --- Trash -------------------------------------------------------------------------------
+
+    /**
+     * Takes [uris] (MediaStore records of trashed files) out of the trash: by the app itself where
+     * it may, Android asked for the rest in one question. Nothing is deleted or written over:
+     * MediaStore gives each file its name and folder back.
+     */
+    fun restore(uris: List<Uri>) {
+        if (busy || uris.isEmpty()) return
+        scope.launch {
+            busy = true
+            try {
+                val direct = withContext(Dispatchers.IO) { uris.filter { FileTrash.restoreDirectly(context, it) } }
+                val rest = uris.filter { it !in direct }
+                var back = direct
+                var refused = false
+                if (rest.isNotEmpty()) {
+                    val ask = withContext(Dispatchers.IO) { FileTrash.restoreRequest(context, rest) }
+                    when {
+                        ask == null -> refused = true
+                        askConsent(ask) -> back = back + rest
+                        else -> Unit
+                    }
+                }
+                Log.i(FILES_LOG_TAG, "restore: ${back.size} of ${uris.size} restored (${direct.size} directly), refused: $refused")
+                if (back.isNotEmpty()) {
+                    val names = withContext(Dispatchers.IO) { back.map { FileTrash.nameOf(context, it) } }
+                    val name = names.singleOrNull()
+                    toast(
+                        if (back.size == 1 && name != null) {
+                            context.getString(R.string.trash_restore_done, name)
+                        } else {
+                            context.resources.getQuantityString(R.plurals.trash_restore_many_done, back.size, back.size)
+                        },
+                    )
+                    changed(FileChange.Restored(back))
+                }
+                if (refused) toast(context.getString(R.string.trash_restore_failed))
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    /** Asks before deleting [items] from the trash for good; [all]: the whole trash ("Empty trash"). */
+    fun purge(items: List<TrashedFile>, all: Boolean = false) {
+        if (busy || items.isEmpty()) return
+        purging = PurgePlan(items, all)
+    }
+
+    fun dismissPurge() {
+        purging = null
+    }
+
+    internal fun confirmPurge(plan: PurgePlan) {
+        purging = null
+        if (busy) return
+        scope.launch {
+            busy = true
+            try {
+                val direct = withContext(Dispatchers.IO) { plan.items.filter { FileTrash.deleteDirectly(context, it) } }
+                val rest = plan.items.filter { it !in direct }
+                var gone = direct
+                var failed = emptyList<TrashedFile>()
+                if (rest.isNotEmpty()) {
+                    val ask = withContext(Dispatchers.IO) { FileTrash.deleteRequest(context, rest.map { it.uri }) }
+                    when {
+                        ask == null -> failed = rest
+                        askConsent(ask) -> gone = gone + rest
+                        else -> Unit
+                    }
+                }
+                Log.i(FILES_LOG_TAG, "delete from trash: ${gone.size} of ${plan.items.size} deleted for good (${direct.size} directly), ${failed.size} refused")
+                if (gone.isNotEmpty()) {
+                    toast(context.resources.getQuantityString(R.plurals.trash_purge_done, gone.size, gone.size))
+                    changed(FileChange.Purged(gone.map { it.uri }))
+                }
+                if (failed.isNotEmpty()) toast(context.resources.getQuantityString(R.plurals.trash_purge_failed, failed.size, failed.size))
+            } finally {
+                busy = false
+            }
+        }
     }
 
     // --- Details, Open with, Share -------------------------------------------------------------
@@ -440,6 +576,95 @@ fun FileActionDialogs(actions: FileActions) {
         )
     }
     actions.showing?.let { (target, details) -> DetailsDialog(target, details, actions::dismissDetails) }
+    actions.purging?.let { PurgeDialog(it, actions) }
+}
+
+/** Deleting from the trash for good, or emptying it: says how many and that it cannot be undone. */
+@Composable
+private fun PurgeDialog(plan: PurgePlan, actions: FileActions) {
+    val single = plan.items.singleOrNull()?.takeIf { !plan.all }
+    AlertDialog(
+        onDismissRequest = actions::dismissPurge,
+        title = { Text(stringResource(if (plan.all) R.string.trash_empty_title else R.string.trash_purge_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (single != null) {
+                    Text(single.name, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.delete_permanent_body, single.name))
+                } else {
+                    Text(pluralStringResource(R.plurals.trash_empty_body, plan.items.size, plan.items.size))
+                    if (!plan.all) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(plan.items.joinToString("\n") { "• " + it.name }, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { actions.confirmPurge(plan) }) {
+                Text(stringResource(if (plan.all) R.string.trash_empty else R.string.delete_permanent_confirm), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = actions::dismissPurge) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/**
+ * The actions for [files] as a modal bottom sheet: the file's name and type at the top (or how many
+ * are selected), then [available] in their order, destructive ones last and in red. Used by the
+ * row's ⋮ and by the selection bar's "More", so both offer the same. The sheet closes before
+ * [onPick] runs.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FileActionSheet(files: List<FileTarget>, available: List<FileAction>, onPick: (FileAction) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val one = files.singleOrNull()
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (one != null) {
+                val ext = FileNames.extension(one.name).uppercase(Locale.ROOT)
+                if (ext == "UDF") KindBadge("UDF", UDF_COLOR) else KindBadge(one.kind.badge(), one.kind.color())
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(one.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+                    val size = one.size.takeIf { it >= 0 }?.let { Formatter.formatShortFileSize(context, it) }
+                    Text(
+                        listOfNotNull(ext.ifEmpty { null }, size).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Text(
+                    stringResource(R.string.selected_count, files.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            available.forEachIndexed { i, a ->
+                if (a.destructive && i > 0 && !available[i - 1].destructive) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                val tint = if (a.destructive) MaterialTheme.colorScheme.error else Color.Unspecified
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(a) }.padding(horizontal = 24.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                        // A symbol in a fixed box (it keeps its size at large font settings); the label is what is read.
+                        Text(a.glyph, fontSize = with(LocalDensity.current) { 18.dp.toSp() }, color = tint, modifier = Modifier.decorative())
+                    }
+                    Spacer(Modifier.width(20.dp))
+                    Text(stringResource(a.label), style = MaterialTheme.typography.bodyLarge, color = tint)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
 }
 
 @Composable
@@ -538,6 +763,10 @@ private fun DeleteDialog(plan: DeletePlan, actions: FileActions) {
                             DeleteWay.NONE -> stringResource(R.string.file_not_here)
                         },
                     )
+                    if (single.second == DeleteWay.PERMANENT && !FileTrash.available()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(stringResource(R.string.trash_unavailable_old), style = MaterialTheme.typography.bodySmall)
+                    }
                 } else {
                     if (trash > 0) Text(pluralStringResource(R.plurals.delete_many_trash, trash, trash))
                     if (permanent > 0) Text(pluralStringResource(R.plurals.delete_many_permanent, permanent, permanent), color = MaterialTheme.colorScheme.error)
@@ -545,6 +774,7 @@ private fun DeleteDialog(plan: DeletePlan, actions: FileActions) {
                         Text(pluralStringResource(R.plurals.delete_many_skipped, none.size, none.size))
                         Text(none.joinToString("\n") { "• " + it.name }, style = MaterialTheme.typography.bodySmall)
                     }
+                    if (permanent > 0 && !FileTrash.available()) Text(stringResource(R.string.trash_unavailable_old), style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
                     Text(items.filter { it.second != DeleteWay.NONE }.joinToString("\n") { "• " + it.first.name }, style = MaterialTheme.typography.bodySmall)
                 }

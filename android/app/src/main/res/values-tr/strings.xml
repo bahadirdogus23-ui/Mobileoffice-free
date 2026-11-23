@@ -781,7 +781,7 @@
     <string name="duplicate_same_file">Kopya, asıl dosyanın üzerine kaydedilemez.</string>
     <string name="delete_title">Silinsin mi?</string>
     <string name="delete_cannot_title">Silinemiyor</string>
-    <string name="delete_trash_body">“%1$s” çöp kutusuna taşınacak, 30 gün içinde geri alınabilir (Dosyalar veya Galeri uygulaması → Çöp kutusu).</string>
+    <string name="delete_trash_body">“%1$s” çöp kutusuna taşınacak. BadoOffice\'teki Çöp kutusundan 30 gün içinde geri yükleyebilirsiniz.</string>
     <string name="delete_permanent_body">“%1$s” kalıcı olarak silinecek. Bu işlem geri alınamaz.</string>
     <string name="delete_trash_confirm">Çöp kutusuna taşı</string>
     <string name="delete_permanent_confirm">Kalıcı olarak sil</string>
@@ -792,8 +792,8 @@
     <string name="delete_done">Silindi: %1$s</string>
     <string name="delete_failed">“%1$s” silinemedi. %2$s</string>
     <plurals name="delete_many_trash">
-        <item quantity="one">%1$d dosya çöp kutusuna taşınacak, 30 gün içinde geri alınabilir.</item>
-        <item quantity="other">%1$d dosya çöp kutusuna taşınacak, 30 gün içinde geri alınabilir.</item>
+        <item quantity="one">%1$d dosya çöp kutusuna taşınacak. BadoOffice\'teki Çöp kutusundan 30 gün içinde geri yükleyebilirsiniz.</item>
+        <item quantity="other">%1$d dosya çöp kutusuna taşınacak. BadoOffice\'teki Çöp kutusundan 30 gün içinde geri yükleyebilirsiniz.</item>
     </plurals>
     <plurals name="delete_many_permanent">
         <item quantity="one">%1$d dosya kalıcı olarak silinecek; bu işlem geri alınamaz.</item>
@@ -819,4 +819,42 @@
     <string name="info_folder">Klasör</string>
     <string name="info_modified">Değiştirilme</string>
     <string name="info_unknown">Bilinmiyor</string>
+    <!-- Ana ekran: Android'in çöp kutusu (MediaStore, Android 11+). -->
+    <string name="trash_tab">Çöp kutusu</string>
+    <string name="trash_restore">Geri yükle</string>
+    <string name="trash_empty">Çöp kutusunu boşalt</string>
+    <string name="trash_empty_title">Çöp kutusu boşaltılsın mı?</string>
+    <string name="trash_purge_title">Kalıcı olarak silinsin mi?</string>
+    <plurals name="trash_empty_body">
+        <item quantity="one">Çöp kutusundaki %1$d dosya kalıcı olarak silinecek. Bu işlem geri alınamaz.</item>
+        <item quantity="other">Çöp kutusundaki %1$d dosya kalıcı olarak silinecek. Bu işlem geri alınamaz.</item>
+    </plurals>
+    <string name="trash_note">BadoOffice\'te sildiğiniz dosyalar 30 gün burada kalır, sonra Android onları kalıcı olarak siler. Yalnızca uygulamanın listelediği belge türleri gösterilir.</string>
+    <string name="trash_none">Çöp kutusu boş.</string>
+    <string name="trash_needs_access">Çöp kutusundakileri görmek için BadoOffice\'e “Tüm dosyalara erişim” izni verin.</string>
+    <plurals name="trash_days_left">
+        <item quantity="one">%1$d gün kaldı</item>
+        <item quantity="other">%1$d gün kaldı</item>
+    </plurals>
+    <string name="trash_last_day">Bugün silinecek</string>
+    <plurals name="trash_count">
+        <item quantity="one">Çöp kutusunda %1$d dosya</item>
+        <item quantity="other">Çöp kutusunda %1$d dosya</item>
+    </plurals>
+    <string name="trash_restore_done">Geri yüklendi: %1$s</string>
+    <plurals name="trash_restore_many_done">
+        <item quantity="one">%1$d dosya geri yüklendi</item>
+        <item quantity="other">%1$d dosya geri yüklendi</item>
+    </plurals>
+    <string name="trash_restore_failed">Android bu dosyayı buradan geri yüklemedi. Dosyalar uygulamasının çöp kutusundan geri yükleyin.</string>
+    <plurals name="trash_purge_done">
+        <item quantity="one">%1$d dosya kalıcı olarak silindi</item>
+        <item quantity="other">%1$d dosya kalıcı olarak silindi</item>
+    </plurals>
+    <plurals name="trash_purge_failed">
+        <item quantity="one">%1$d dosya buradan kalıcı olarak silinemedi.</item>
+        <item quantity="other">%1$d dosya buradan kalıcı olarak silinemedi.</item>
+    </plurals>
+    <string name="trash_unavailable_old">Android 10 ve öncesinde çöp kutusu yoktur: silinen dosya geri getirilemez.</string>
+    <string name="file_more">Diğer</string>
 </resources>

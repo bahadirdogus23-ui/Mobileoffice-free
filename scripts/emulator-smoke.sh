@@ -123,15 +123,19 @@
 # Before it, "Dosya yönetimi" (file management; cosmetic, never fails the run, a problem is a warning;
 # SMOKE_FILES_PASS=0 leaves it out): a small text file is pushed to Documents as mo-files-test.txt
 # and the home screen is started cold (its first scan indexes the file). The row's "More options"
-# (⋮, the one beside the name) → "Rename": the dialog's field must show the whole name with the base
-# selected, so typing "mo-files-renamed" gives "mo-files-renamed.txt"; its "Rename" button, then the
-# device's folder must have the new name and not the old one. Then ⋮ → "Delete": the confirmation
-# must come up with the file still there; "Move to trash" (or "Delete permanently") and Android's own
-# "Allow" if it asks; the file must be gone from the folder (moved to ".trashed-…" by the trash; with
-# "All files access" the app trashes it itself, without a system dialog). If the app instead says
-# the trash is not available, its "Delete permanently" is tapped and the step is a warning. When a
-# step does not happen, the app's "BadoFiles" log lines, the labels on screen and the folder are
-# printed into the job log. Notes in OUT_DIR/file-actions.tsv and its summary section; the files
+# (⋮, the one beside the name) opens its action sheet → "Rename": the dialog's field must show the
+# whole name with the base selected, so typing "mo-files-renamed" gives "mo-files-renamed.txt"; its
+# "Rename" button, then the device's folder must have the new name and not the old one. Then ⋮ →
+# "Delete": the confirmation must come up with the file still there; "Move to trash" (or "Delete
+# permanently") and Android's own "Allow" if it asks; the file must be gone from the folder (moved to
+# ".trashed-…" by the trash; with "All files access" the app trashes it itself, without a system
+# dialog). If the app instead says the trash is not available, its "Delete permanently" is tapped and
+# the step is a warning. When the file went to the trash: the home screen's "Trash" segment must list
+# "mo-files-renamed.txt"; its "Restore" must bring the file back to the folder under its name
+# ("restore"). Then it is deleted again the same way, and in "Trash" its "Delete permanently" and the
+# confirmation's "Delete permanently" must leave neither the file nor a ".trashed-…" copy ("purge").
+# When a step does not happen, the app's "BadoFiles" log lines, the labels on screen and the folder
+# are printed into the job log. Notes in OUT_DIR/file-actions.tsv and its summary section; the files
 # are removed afterwards.
 #
 # Last pass, "Mağaza ekran görüntüleri" (Google Play phone screenshots; cosmetic, never fails the
@@ -2381,6 +2385,12 @@ SYSTEM_ALLOW_LABELS=("Allow" "ALLOW" "İzin ver")
 # (delete_trash_failed_title, delete_permanent_confirm).
 TRASH_REFUSED_TITLES=("Trash not available" "Çöp kutusu kullanılamıyor")
 PERMANENT_LABELS=("Delete permanently" "Kalıcı olarak sil")
+# The home screen's segments (trash_tab, all_documents), a trashed row's "Restore" (trash_restore) and
+# the trash's "Delete permanently" confirmation title (trash_purge_title).
+TRASH_TAB_LABELS=("Trash" "Çöp kutusu")
+ALL_DOCUMENTS_LABELS=("All documents" "Tüm belgeler")
+RESTORE_LABELS=("Restore" "Geri yükle")
+PURGE_TITLES=("Delete permanently?" "Kalıcı olarak silinsin mi?")
 # The app's logcat tag for file actions (FILES_LOG_TAG in FileOps.kt).
 FILES_LOG_TAG=BadoFiles
 
@@ -2393,8 +2403,12 @@ files_note() {
 
 # files_more_near FILE NAME: "x y" of the "More options" button on the row that shows NAME (the
 # one nearest to it vertically); status 1 if either is not on screen.
-files_more_near() {
-    python3 - "$1" "$2" "${MORE_LABELS[@]}" << 'PY'
+files_more_near() { files_near "$1" "$2" "${MORE_LABELS[@]}"; }
+
+# files_near FILE NAME LABEL...: "x y" of the control (text or description LABEL) on the row that
+# shows NAME (the one nearest to it vertically); status 1 if either is not on screen.
+files_near() {
+    python3 - "$@" << 'PY'
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -2411,7 +2425,7 @@ def box(node):
 
 
 rows = [box(n) for n in nodes if (n.get("text") or "") == name]
-buttons = [box(n) for n in nodes if (n.get("content-desc") or "") in more]
+buttons = [box(n) for n in nodes if (n.get("content-desc") or "") in more or (n.get("text") or "") in more]
 if not rows or not buttons:
     sys.exit(1)
 y = (rows[0][1] + rows[0][3]) // 2
@@ -2438,6 +2452,117 @@ files_diag() {
 
 files_exists() { [ -n "$(sh_adb "ls $(device_quote "$FILES_DEVICE_DIR/$1") 2> /dev/null" 2> /dev/null | tr -d '\r')" ]; }
 
+# How many ".trashed-…" copies of $FILES_NEW the folder holds.
+files_trashed_count() { sh_adb "ls -a $FILES_DEVICE_DIR" 2> /dev/null | tr -d '\r' | grep -c "^\.trashed-.*$FILES_NEW" || true; }
+
+# files_text_center FILE LABEL...: "x y" of a node whose text (not its description) is LABEL: a
+# dialog's button rather than an icon with the same description behind it.
+files_text_center() {
+    python3 - "$@" << 'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+try:
+    nodes = list(ET.parse(sys.argv[1]).getroot().iter("node"))
+except (ET.ParseError, OSError):
+    sys.exit(1)
+for n in nodes:
+    if (n.get("text") or "") in sys.argv[2:]:
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds", "[0,0][0,0]")))
+        print(f"{(x1 + x2) // 2} {(y1 + y2) // 2}")
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# files_segment STEP LABEL...: taps one of the home screen's segments (All documents / Trash).
+files_segment() {
+    local step=$1
+    shift
+    wait_label "$step" 15 exact "$@" && tap_label "$step" center-exact "$@"
+}
+
+# files_delete NOTE PREFIX: deletes $FILES_NEW.txt through its row's ⋮ sheet ("Delete", the
+# confirmation, then Android's "Allow" or the app's second question if one comes up). Status 0 once
+# the file has left the folder; FILES_HOW then says how (empty: the app moved it to the trash itself).
+# Otherwise a SKIP or WARN is noted under NOTE and the status is 1. PREFIX names the window dumps.
+files_delete() {
+    local note=$1 pre=$2 at deadline sys
+    FILES_HOW=""
+    if ! wait_label "$pre-list" 20 exact "$FILES_NEW"; then
+        files_note "$note" SKIP "the home list did not show $FILES_NEW within 20 s"
+        return 1
+    fi
+    at=$(files_more_near "$OUT/$pre-list.window.xml" "$FILES_NEW") || { files_note "$note" SKIP "no \"More options\" button next to $FILES_NEW"; return 1; }
+    tap_at "$at"
+    if ! wait_label "$pre-menu" 10 exact "${DELETE_LABELS[@]}" || ! tap_label "$pre-menu" center-exact "${DELETE_LABELS[@]}"; then
+        files_note "$note" SKIP "the row's action sheet has no \"Delete\""
+        return 1
+    fi
+    if ! wait_label "$pre-confirm" 10 exact "${DELETE_CONFIRM_LABELS[@]}"; then
+        files_note "$note" WARN "no delete confirmation came up"
+        return 1
+    fi
+    screenshot "$pre-dialog"
+    # Nothing may be deleted before the confirmation: the file is still there.
+    if ! files_exists "$FILES_NEW.txt"; then
+        files_note "$note" WARN "the file was gone before the confirmation was answered"
+        return 1
+    fi
+    if ! tap_label "$pre-confirm" center-exact "${DELETE_CONFIRM_LABELS[@]}"; then
+        files_diag "$pre-confirm"
+        files_note "$note" WARN "could not tap the confirmation's button; on screen: $(ui_labels "$OUT/$pre-confirm.diag.window.xml")"
+        return 1
+    fi
+    # With "All files access" the app moves the file to the trash itself. Otherwise Android may ask
+    # ("Allow"), or the app may ask once more when Android would not take the file into its trash
+    # (then "Delete permanently": it is the test file, and the note says the trash was not used).
+    sleep 3
+    sys="$OUT/$pre-system.window.xml"
+    if ui_dump "$sys"; then
+        if at=$(ui_query "$sys" center-exact "${SYSTEM_ALLOW_LABELS[@]}"); then
+            tap_at "$at"
+            FILES_HOW="Android asked first (\"Allow\" tapped)"
+        elif ui_query "$sys" exact "${TRASH_REFUSED_TITLES[@]}" > /dev/null; then
+            files_diag "$pre-trash-refused"
+            FILES_HOW="the trash was refused, deleted for good after the app's second confirmation"
+            if ! tap_label "$pre-system" center-exact "${PERMANENT_LABELS[@]}"; then
+                files_note "$note" WARN "the app said the trash was not available and its \"Delete permanently\" could not be tapped"
+                return 1
+            fi
+        fi
+    fi
+    deadline=$(($(date +%s) + 20))
+    while files_exists "$FILES_NEW.txt"; do
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            files_diag "$pre-stuck"
+            files_note "$note" WARN "after 20 s $FILES_NEW.txt is still in the folder${FILES_HOW:+ ($FILES_HOW)}; on screen: $(ui_labels "$OUT/$pre-stuck.diag.window.xml"); app log: $(tail -n 3 "$OUT/$pre-stuck.files-log.txt" 2> /dev/null | tr '\n' ' ' || true)"
+            return 1
+        fi
+        sleep 1
+    done
+    return 0
+}
+
+# files_open_trash NOTE: the home screen's "Trash" segment, until it lists $FILES_NEW.txt (its rows show
+# the whole name). Status 1 (and a WARN under NOTE) if it does not within 20 s.
+files_open_trash() {
+    local note=$1
+    if ! files_segment "files-$note-tab" "${TRASH_TAB_LABELS[@]}"; then
+        files_diag "files-$note-tab"
+        files_note "$note" WARN "no \"Trash\" segment on the home screen"
+        return 1
+    fi
+    if ! wait_label "files-$note-trash" 20 exact "$FILES_NEW.txt"; then
+        files_diag "files-$note-trash"
+        files_note "$note" WARN "the app's trash did not list $FILES_NEW.txt within 20 s; on screen: $(ui_labels "$OUT/files-$note-trash.diag.window.xml")"
+        return 1
+    fi
+    screenshot "files-$note-trash"
+    return 0
+}
+
 files_cleanup() {
     sh_adb "rm -f $FILES_DEVICE_DIR/mo-files-* $FILES_DEVICE_DIR/.trashed-*mo-files-*" > /dev/null 2>&1 || true
     sh_adb content delete --uri content://media/external/file --where "\"_display_name LIKE '%mo-files-%'\"" > /dev/null 2>&1 || true
@@ -2448,6 +2573,7 @@ files_cleanup() {
 # ".trashed-…"). The app indexes the pushed file itself on its first scan ("All files access").
 files_pass() {
     local xml at deadline trashed how sys
+    FILES_HOW=""
     : > "$FILES_LOG"
     files_cleanup
     printf 'BadoOffice dosya yönetimi denemesi\r\n' > "$OUT/$FILES_OLD.txt"
@@ -2501,68 +2627,84 @@ files_pass() {
     done
     files_note rename OK "$FILES_OLD.txt renamed to $FILES_NEW.txt on the device"
 
-    if ! wait_label files-list2 20 exact "$FILES_NEW"; then
-        files_note delete SKIP "the home list did not show $FILES_NEW within 20 s"
+    files_delete delete files-delete || return 0
+    trashed=$(files_trashed_count)
+    if [ "${trashed:-0}" -gt 0 ]; then
+        files_note delete OK "$FILES_NEW.txt moved to the system trash${FILES_HOW:+ ($FILES_HOW)}"
+    elif [ -n "$FILES_HOW" ] && [ "${FILES_HOW#the trash was refused}" != "$FILES_HOW" ]; then
+        files_note delete WARN "$FILES_NEW.txt gone, but $FILES_HOW"
+        files_note trash SKIP "the file did not go to the trash: nothing to restore"
+        return 0
+    else
+        files_diag files-delete-done
+        files_note delete OK "$FILES_NEW.txt deleted (no .trashed- copy in the folder)${FILES_HOW:+ ($FILES_HOW)}"
+        files_note trash SKIP "no .trashed- copy in the folder: nothing to restore"
         return 0
     fi
-    at=$(files_more_near "$OUT/files-list2.window.xml" "$FILES_NEW") || { files_note delete SKIP "no \"More options\" button next to $FILES_NEW"; return 0; }
+
+    # The app's own trash lists it; "Restore" brings it back under its name.
+    files_open_trash restore || return 0
+    at=$(files_near "$OUT/files-restore-trash.window.xml" "$FILES_NEW.txt" "${RESTORE_LABELS[@]}") || {
+        files_note restore WARN "no \"Restore\" button next to $FILES_NEW.txt in the trash"
+        return 0
+    }
     tap_at "$at"
-    if ! wait_label files-menu2 10 exact "${DELETE_LABELS[@]}" || ! tap_label files-menu2 center-exact "${DELETE_LABELS[@]}"; then
-        files_note delete SKIP "the row menu has no \"Delete\""
-        return 0
-    fi
-    if ! wait_label files-delete 10 exact "${DELETE_CONFIRM_LABELS[@]}"; then
-        files_note delete WARN "no delete confirmation came up"
-        return 0
-    fi
-    screenshot files-delete-dialog
-    # Nothing may be deleted before the confirmation: the file is still there.
-    if ! files_exists "$FILES_NEW.txt"; then
-        files_note delete WARN "the file was gone before the confirmation was answered"
-        return 0
-    fi
-    if ! tap_label files-delete center-exact "${DELETE_CONFIRM_LABELS[@]}"; then
-        files_diag files-delete
-        files_note delete WARN "could not tap the confirmation's button; on screen: $(ui_labels "$OUT/files-delete.diag.window.xml")"
-        return 0
-    fi
-    # With "All files access" the app moves the file to the trash itself. Otherwise Android may ask
-    # ("Allow"), or the app may ask once more when Android would not take the file into its trash
-    # (then "Delete permanently": it is the test file, and the note says the trash was not used).
-    sleep 3
-    how=""
-    sys="$OUT/files-system.window.xml"
-    if ui_dump "$sys"; then
-        if at=$(ui_query "$sys" center-exact "${SYSTEM_ALLOW_LABELS[@]}"); then
-            tap_at "$at"
-            how="Android asked first (\"Allow\" tapped)"
-        elif ui_query "$sys" exact "${TRASH_REFUSED_TITLES[@]}" > /dev/null; then
-            files_diag files-trash-refused
-            how="the trash was refused, deleted for good after the app's second confirmation"
-            if ! tap_label files-system center-exact "${PERMANENT_LABELS[@]}"; then
-                files_note delete WARN "the app said the trash was not available and its \"Delete permanently\" could not be tapped"
-                return 0
-            fi
-        fi
-    fi
     deadline=$(($(date +%s) + 20))
-    while files_exists "$FILES_NEW.txt"; do
+    until files_exists "$FILES_NEW.txt"; do
         if [ "$(date +%s)" -ge "$deadline" ]; then
-            files_diag files-delete-stuck
-            files_note delete WARN "after 20 s $FILES_NEW.txt is still in the folder${how:+ ($how)}; on screen: $(ui_labels "$OUT/files-delete-stuck.diag.window.xml"); app log: $(tail -n 3 "$OUT/files-delete-stuck.files-log.txt" 2> /dev/null | tr '\n' ' ' || true)"
+            files_diag files-restore-stuck
+            files_note restore WARN "after 20 s $FILES_NEW.txt is not back in the folder; on screen: $(ui_labels "$OUT/files-restore-stuck.diag.window.xml"); app log: $(tail -n 3 "$OUT/files-restore-stuck.files-log.txt" 2> /dev/null | tr '\n' ' ' || true)"
             return 0
         fi
         sleep 1
     done
-    trashed=$(sh_adb "ls -a $FILES_DEVICE_DIR" 2> /dev/null | tr -d '\r' | grep -c "^\.trashed-.*$FILES_NEW" || true)
-    if [ "${trashed:-0}" -gt 0 ]; then
-        files_note delete OK "$FILES_NEW.txt moved to the system trash${how:+ ($how)}"
-    elif [ -n "$how" ] && [ "${how#the trash was refused}" != "$how" ]; then
-        files_note delete WARN "$FILES_NEW.txt gone, but $how"
-    else
-        files_diag files-delete-done
-        files_note delete OK "$FILES_NEW.txt deleted (no .trashed- copy in the folder)${how:+ ($how)}"
+    files_note restore OK "$FILES_NEW.txt listed in the app's trash and restored to $FILES_DEVICE_DIR"
+
+    # Deleted again, then deleted for good from the trash.
+    if ! files_segment files-all-tab "${ALL_DOCUMENTS_LABELS[@]}"; then
+        files_note purge SKIP "could not go back to \"All documents\""
+        return 0
     fi
+    files_delete purge files-delete2 || return 0
+    if [ "$(files_trashed_count)" -eq 0 ]; then
+        files_note purge SKIP "the second delete did not use the trash${FILES_HOW:+ ($FILES_HOW)}"
+        return 0
+    fi
+    files_open_trash purge || return 0
+    at=$(files_near "$OUT/files-purge-trash.window.xml" "$FILES_NEW.txt" "${PERMANENT_LABELS[@]}") || {
+        files_note purge WARN "no \"Delete permanently\" button next to $FILES_NEW.txt in the trash"
+        return 0
+    }
+    tap_at "$at"
+    if ! wait_label files-purge-dialog 10 exact "${PURGE_TITLES[@]}" || ! at=$(files_text_center "$OUT/files-purge-dialog.window.xml" "${PERMANENT_LABELS[@]}"); then
+        files_diag files-purge-dialog
+        files_note purge WARN "no \"Delete permanently?\" confirmation came up"
+        return 0
+    fi
+    screenshot files-purge-dialog
+    # Nothing is deleted before the confirmation: the trashed copy is still there.
+    if [ "$(files_trashed_count)" -eq 0 ]; then
+        files_note purge WARN "the trashed copy was gone before the confirmation was answered"
+        return 0
+    fi
+    tap_at "$at"
+    sleep 3
+    sys="$OUT/files-purge-system.window.xml"
+    how=""
+    if ui_dump "$sys" && at=$(ui_query "$sys" center-exact "${SYSTEM_ALLOW_LABELS[@]}"); then
+        tap_at "$at"
+        how="Android asked first (\"Allow\" tapped)"
+    fi
+    deadline=$(($(date +%s) + 20))
+    while [ "$(files_trashed_count)" -gt 0 ] || files_exists "$FILES_NEW.txt"; do
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            files_diag files-purge-stuck
+            files_note purge WARN "after 20 s the folder still has: $(sh_adb "ls -a $FILES_DEVICE_DIR" 2> /dev/null | tr -d '\r' | grep mo-files | tr '\n' ' ')${how:+ ($how)}"
+            return 0
+        fi
+        sleep 1
+    done
+    files_note purge OK "$FILES_NEW.txt deleted for good from the app's trash${how:+ ($how)}"
 }
 
 finish() {
