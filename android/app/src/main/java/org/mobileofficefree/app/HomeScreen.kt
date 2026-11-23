@@ -55,6 +55,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -97,10 +98,10 @@ private enum class HomeTab(val label: Int, val badge: String, val kind: Document
 /** One colour per document family, used for badges and tabs. */
 fun DocumentKind.color(): Color = when (this) {
     DocumentKind.WORD -> Color(0xFF2B6CD4)
-    DocumentKind.SHEET -> Color(0xFF1E8E4E)
-    DocumentKind.SLIDES -> Color(0xFFD0581F)
+    DocumentKind.SHEET -> Color(0xFF1A7F45)
+    DocumentKind.SLIDES -> Color(0xFFBF4E17)
     DocumentKind.PDF -> Color(0xFFD03A35)
-    DocumentKind.CAD -> Color(0xFF0E8FA8)
+    DocumentKind.CAD -> Color(0xFF0B7A90)
     DocumentKind.IMAGE -> Color(0xFF8E44AD)
     DocumentKind.TEXT -> Color(0xFF546E7A)
     DocumentKind.ARCHIVE -> Color(0xFF8D6E63)
@@ -439,25 +440,25 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
         floatingActionButton = {
             // Hidden while rows are chosen: the selection bar's actions take its place.
             if (chosen.isEmpty()) Box {
-                ExtendedFloatingActionButton(onClick = { newMenu = true }, text = { Text(stringResource(R.string.new_document)) }, icon = { Text("＋", fontSize = 20.sp, modifier = Modifier.decorative()) })
+                BadoFab(stringResource(R.string.new_document), BadoIcons.Plus, onClick = { newMenu = true })
                 DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
-                    DropdownMenuItem(text = { Text("📝  " + stringResource(R.string.new_word)) }, onClick = {
+                    BadoMenuItem(stringResource(R.string.new_word), icon = BadoIcons.Document, onClick = {
                         newMenu = false
                         newKind = "docx"
                         newTemplate = null
                         newFile.launch(CreateFile.Request(resources.getString(R.string.new_word_name), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
                     })
-                    DropdownMenuItem(text = { Text("📊  " + stringResource(R.string.new_spreadsheet)) }, onClick = {
+                    BadoMenuItem(stringResource(R.string.new_spreadsheet), icon = BadoIcons.Sheet, onClick = {
                         newMenu = false
                         onNewSheet()
                     })
-                    DropdownMenuItem(text = { Text("📽  " + stringResource(R.string.new_slides)) }, onClick = {
+                    BadoMenuItem(stringResource(R.string.new_slides), icon = BadoIcons.Slides, onClick = {
                         newMenu = false
                         newKind = "pptx"
                         newTemplate = null
                         newFile.launch(CreateFile.Request(resources.getString(R.string.new_slides_name), "application/vnd.openxmlformats-officedocument.presentationml.presentation"))
                     })
-                    DropdownMenuItem(text = { Text("📋  " + stringResource(R.string.new_from_template)) }, onClick = {
+                    BadoMenuItem(stringResource(R.string.new_from_template), icon = BadoIcons.Template, onClick = {
                         newMenu = false
                         templatePicker = true
                     })
@@ -480,9 +481,9 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                     }
                     SoftToolbar {
                         for (a in inBar) {
-                            ToolItem(a.glyph, stringResource(a.label)) { runAction(a, chosen) }
+                            ToolItem(a.icon, stringResource(a.label)) { runAction(a, chosen) }
                         }
-                        ToolItem("⋯", stringResource(R.string.file_more)) { sheetFor = chosen }
+                        ToolItem(BadoIcons.More, stringResource(R.string.file_more)) { sheetFor = chosen }
                     }
                 }
             } else NavigationBar {
@@ -490,7 +491,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                     NavigationBarItem(
                         selected = i == tab,
                         onClick = { home.tab = i },
-                        icon = { KindBadge(t.badge, t.kind?.color() ?: MaterialTheme.colorScheme.primary, small = true) },
+                        icon = { if (t.kind == null) androidx.compose.material3.Icon(BadoIcons.Home, null) else KindBadge(t.badge, t.kind.color(), small = true) },
                         label = { Text(stringResource(t.label), maxLines = 1) },
                     )
                 }
@@ -509,11 +510,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                         maxLines = 2,
                     )
                 }
-                Box(
-                    Modifier.minimumInteractiveComponentSize().size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clickable(role = Role.Button) { showSettings = true }.described(stringResource(R.string.settings)),
-                    contentAlignment = Alignment.Center,
-                ) { Text("⚙", fontSize = with(LocalDensity.current) { 20.dp.toSp() }, color = MaterialTheme.colorScheme.primary) }
+                BadoIconButton(BadoIcons.Settings, stringResource(R.string.settings), onClick = { showSettings = true }, tonal = true)
             }
             // Search, as a soft pill.
             SearchPill(query, onChange = { home.query = it }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
@@ -539,7 +536,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.search_contents_progress, p.first, p.second), style = MaterialTheme.typography.labelSmall)
                     } else {
-                        TextButton(onClick = { contentRun++ }) { Text("🔍 " + stringResource(R.string.search_contents)) }
+                        BadoToolButton(stringResource(R.string.search_contents), onClick = { contentRun++ }, icon = BadoIcons.SearchText)
                     }
                 }
             }
@@ -547,7 +544,13 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
             // source, filter or sort starts at its top.
             val listState = remember(tab, source, extraName, sort) { home.listStateFor(listOf(tab, source, extraName, sort)) }
             val windowWidth = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
-            val columns = if (windowWidth >= 720.dp) 2 else 1
+            val grid = Bado.options.homeGrid
+            val columns = when {
+                grid && windowWidth >= 720.dp -> 4
+                grid -> 2
+                windowWidth >= 720.dp -> 2
+                else -> 1
+            }
             val selectLabel = stringResource(R.string.file_select)
             // Every action's name, by its ordinal (read once here, not in every row).
             val actionLabels = FileAction.entries.map { stringResource(it.label) }
@@ -579,10 +582,10 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                     Column {
                         // Quick actions: lively tiles.
                         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            QuickTile("📷", stringResource(R.string.scan), Color(0xFF0A84FF), Modifier.weight(1f), scan)
-                            QuickTile("🖼", stringResource(R.string.images_to_pdf), Color(0xFFFF9F0A), Modifier.weight(1f), imagesToPdf)
-                            QuickTile("📑", stringResource(R.string.merge_short), Color(0xFFFF375F), Modifier.weight(1f), mergePdfs.pick)
-                            QuickTile("📂", stringResource(R.string.open_short), Color(0xFF34C759), Modifier.weight(1f)) { pick.launch(DocumentKind.openableTypes) }
+                            QuickTile(BadoIcons.Camera, stringResource(R.string.scan), TileTone.PRIMARY, Modifier.weight(1f), scan)
+                            QuickTile(BadoIcons.Image, stringResource(R.string.images_to_pdf), TileTone.TERTIARY, Modifier.weight(1f), imagesToPdf)
+                            QuickTile(BadoIcons.Merge, stringResource(R.string.merge_short), TileTone.SECONDARY, Modifier.weight(1f), mergePdfs.pick)
+                            QuickTile(BadoIcons.Folder, stringResource(R.string.open_short), TileTone.PRIMARY, Modifier.weight(1f)) { pick.launch(DocumentKind.openableTypes) }
                         }
                         Spacer(Modifier.height(10.dp))
                         if (current.kind == null) {
@@ -591,10 +594,10 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 for (f in ExtraFilter.entries) {
-                                    FilterChip(
+                                    BadoChip(
+                                        stringResource(f.label),
                                         selected = extra == f,
                                         onClick = { home.extraName = if (extra == f) null else f.name },
-                                        label = { Text(stringResource(f.label)) },
                                     )
                                 }
                             }
@@ -634,13 +637,12 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                                     modifier = Modifier.weight(1f),
                                 )
                                 Box {
-                                    TextButton(onClick = { sortMenu = true }) {
-                                        Text(stringResource(R.string.sort_by, stringResource(sort.label)) + " ▾")
-                                    }
+                                    BadoToolButton(stringResource(R.string.sort_by, stringResource(sort.label)), onClick = { sortMenu = true }, icon = BadoIcons.Sort)
                                     DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                                         for (s in HomeSort.entries) {
-                                            DropdownMenuItem(
-                                                text = { Text((if (s == sort) "✓ " else "") + stringResource(s.label)) },
+                                            BadoMenuItem(
+                                                stringResource(s.label),
+                                                checked = s == sort,
                                                 onClick = {
                                                     sortMenu = false
                                                     sort = s
@@ -674,7 +676,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                                             IconButton(onClick = {
                                                 folderAccess.remove(tree)
                                                 folders = folderAccess.all()
-                                            }, modifier = Modifier.described(stringResource(R.string.a11y_remove))) { Text("✕") }
+                                            }, modifier = Modifier.described(stringResource(R.string.a11y_remove))) { androidx.compose.material3.Icon(BadoIcons.Close, null) }
                                         }
                                     }
                                 }
@@ -751,7 +753,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                     if (columns == 1) {
                         val f = group.first()
                         // One white rounded group, as iPhone lists: the first and last rows round it off.
-                        val r = 16.dp
+                        val r = Bado.shapes.cardRadius
                         val shape = RoundedCornerShape(topStart = if (i == 0) r else 0.dp, topEnd = if (i == 0) r else 0.dp, bottomStart = if (i == shown.lastIndex) r else 0.dp, bottomEnd = if (i == shown.lastIndex) r else 0.dp)
                         Column(Modifier.padding(horizontal = 16.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
                             docRow(f)
@@ -760,7 +762,9 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                     } else {
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (f in group) {
-                                Box(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) { docRow(f) }
+                                Box(Modifier.weight(1f).clip(Bado.shapes.card).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                                    if (grid) CompositionLocalProvider(LocalDocumentTile provides true) { docRow(f) } else docRow(f)
+                                }
                             }
                             if (group.size < columns) Spacer(Modifier.weight(1f))
                         }
@@ -775,6 +779,10 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Unit, actions: List<RowAction>, onMore: () -> Unit, chosen: Boolean = false, onHold: () -> Unit = {}, holdLabel: String? = null) {
+    if (LocalDocumentTile.current) {
+        DocumentTile(file, dateFormat, onOpen, actions, onMore, chosen, onHold, holdLabel)
+        return
+    }
     val context = LocalContext.current
     val ext = remember(file.name) { file.name.substringAfterLast('.', "").uppercase(Locale.ROOT) }
     // Formatted once per row, not on every recomposition while the list scrolls.
@@ -788,7 +796,7 @@ private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Un
             .combinedClickable(onClick = onOpen, onLongClick = onHold, onLongClickLabel = holdLabel)
             // TalkBack: the ⋮ sheet's entries are also the row's actions (rename, delete…).
             .semantics { customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } } }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = Bado.spacing.rowPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // UYAP documents read as Word files but are a family of their own to people.
@@ -813,7 +821,7 @@ private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Un
             }
         }
         // The file's actions as a sheet (FileActionSheet), the same as the selection bar's "More".
-        IconButton(onClick = onMore, modifier = Modifier.described(stringResource(R.string.a11y_more))) { Text("⋮", fontSize = 22.sp) }
+        BadoMoreButton(onClick = onMore)
     }
 }
 
@@ -887,7 +895,7 @@ private fun TrashRow(item: TrashedFile, enabled: Boolean, onRestore: () -> Unit,
         }
         TextButton(onClick = onRestore, enabled = enabled) { Text(restoreLabel) }
         IconButton(onClick = onDelete, enabled = enabled, modifier = Modifier.described(deleteLabel)) {
-            Text("🗑", fontSize = 18.sp, color = MaterialTheme.colorScheme.error)
+            androidx.compose.material3.Icon(BadoIcons.Trash, null, tint = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -896,7 +904,7 @@ private fun TrashRow(item: TrashedFile, enabled: Boolean, onRestore: () -> Unit,
 internal fun KindBadge(text: String, color: Color, small: Boolean = false) {
     val side = if (small) 26.dp else 44.dp
     Box(
-        Modifier.size(side).background(color, RoundedCornerShape(if (small) 6.dp else 10.dp)),
+        Modifier.size(side).background(color, if (small) Bado.shapes.small else Bado.shapes.leaf),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -942,10 +950,10 @@ private fun EmptyState(engineVersion: String) {
 private fun SearchPill(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surfaceVariant).padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().clip(Bado.shapes.control).background(colors.surfaceVariant).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("🔍", fontSize = 15.sp, color = colors.onSurfaceVariant, modifier = Modifier.decorative())
+        androidx.compose.material3.Icon(BadoIcons.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
             if (query.isEmpty()) Text(stringResource(R.string.search_files), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
@@ -999,17 +1007,15 @@ private fun TemplatePicker(onDismiss: () -> Unit, onPick: (org.mobileofficefree.
     )
 }
 
-/** A lively action tile: a glyph on a coloured circle over its name. */
+/** A quick action: a Bado icon on a leaf tile over its name, on a card. */
 @Composable
-private fun QuickTile(glyph: String, label: String, tint: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun QuickTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tone: TileTone, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
-        modifier.fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 12.dp),
+        modifier.fillMaxHeight().clip(Bado.shapes.card).background(MaterialTheme.colorScheme.surfaceContainerLow).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-            Text(glyph, fontSize = with(LocalDensity.current) { 20.dp.toSp() }, modifier = Modifier.decorative())
-        }
+        BadoTile(icon, tone, size = 40.dp)
         // Large system font sizes: the name wraps to a second, centred line rather than spilling out.
         Text(
             label,
@@ -1020,5 +1026,43 @@ private fun QuickTile(glyph: String, label: String, tint: Color, modifier: Modif
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.fillMaxWidth(),
         )
+    }
+}
+
+/** Set where a document is drawn as a grid tile rather than a list row. */
+private val LocalDocumentTile = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** A document in the home grid: its badge and ⋮ on top, the name on two lines, the details below. */
+@Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun DocumentTile(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Unit, actions: List<RowAction>, onMore: () -> Unit, chosen: Boolean, onHold: () -> Unit, holdLabel: String?) {
+    val context = LocalContext.current
+    val ext = remember(file.name) { file.name.substringAfterLast('.', "").uppercase(Locale.ROOT) }
+    val details = remember(ext, file.size, file.date, dateFormat) {
+        val size = if (file.size >= 0) Formatter.formatShortFileSize(context, file.size) else null
+        listOfNotNull(size, dateFormat.format(Date(file.date))).joinToString(" · ")
+    }
+    Column(
+        Modifier.fillMaxWidth()
+            .background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .combinedClickable(onClick = onOpen, onLongClick = onHold, onLongClickLabel = holdLabel)
+            .semantics { customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } } }
+            .padding(start = 14.dp, top = 12.dp, bottom = 14.dp, end = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            if (ext == "UDF") KindBadge("UDF", UDF_COLOR) else KindBadge(file.kind.badge(), file.kind.color())
+            Spacer(Modifier.weight(1f))
+            BadoMoreButton(onClick = onMore)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(file.name.substringBeforeLast('.'), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 10.dp))
+        Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, modifier = Modifier.padding(end = 10.dp))
+        if (file.progress > 0) {
+            val track = MaterialTheme.colorScheme.surfaceVariant
+            val fill = MaterialTheme.colorScheme.primary
+            Box(Modifier.padding(top = 8.dp, end = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)).background(track)) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(file.progress.coerceIn(0, 100) / 100f).background(fill))
+            }
+        }
     }
 }

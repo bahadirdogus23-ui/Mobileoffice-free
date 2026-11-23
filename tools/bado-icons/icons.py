@@ -136,6 +136,8 @@ icon('Rows', 'Liste görünümü', rr(4, 4.5, 16, 6, 1.6) + rr(4, 13.5, 16, 6, 1
 icon('Corners', 'Köşe biçimi', 'M5 19V11a6 6 0 0 1 6-6h8')
 icon('Density', 'Yoğunluk', 'M4 6h16M4 10h16M4 14h16M4 18h16')
 icon('Sparkle', 'Özgün: a four-pointed star (Bado\'s sign)', 'M12 3.5c.6 4.6 3.9 7.9 8.5 8.5-4.6.6-7.9 3.9-8.5 8.5-.6-4.6-3.9-7.9-8.5-8.5 4.6-.6 7.9-3.9 8.5-8.5z')
+icon('OpenWith', 'Birlikte aç: an arrow out of a box', 'M13.5 4.5h6v6M19.5 4.5L11 13M10 5.5H6.5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V14')
+icon('Select', 'Seç: a ticked circle', circ(12, 12, 8.5) + pl((8, 12.2), (10.8, 15), (16, 9.5)))
 icon('Archive', 'Arşiv', rr(3.5, 4.5, 17, 4.5, 1.2) + 'M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4')
 
 # ---------------------------------------------------------------------------- path flattening

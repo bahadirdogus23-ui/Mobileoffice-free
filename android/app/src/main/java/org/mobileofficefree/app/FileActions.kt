@@ -621,7 +621,9 @@ private fun PurgeDialog(plan: PurgePlan, actions: FileActions) {
 fun FileActionSheet(files: List<FileTarget>, available: List<FileAction>, onPick: (FileAction) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val one = files.singleOrNull()
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    // Opened all the way: a half-open sheet left the lower actions (Rename, Delete) below the screen's
+    // edge, where neither a glance nor TalkBack nor the device tests found them.
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (one != null) {
                 val ext = FileNames.extension(one.name).uppercase(Locale.ROOT)
@@ -651,13 +653,16 @@ fun FileActionSheet(files: List<FileTarget>, available: List<FileAction>, onPick
                 if (a.destructive && i > 0 && !available[i - 1].destructive) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 val tint = if (a.destructive) MaterialTheme.colorScheme.error else Color.Unspecified
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(a) }.padding(horizontal = 24.dp, vertical = 14.dp),
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(a) }.padding(horizontal = 24.dp, vertical = Bado.spacing.rowPadding + 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                        // A symbol in a fixed box (it keeps its size at large font settings); the label is what is read.
-                        Text(a.glyph, fontSize = with(LocalDensity.current) { 18.dp.toSp() }, color = tint, modifier = Modifier.decorative())
-                    }
+                    // The action's Bado icon, fixed in size at large font settings; the label is what is read.
+                    androidx.compose.material3.Icon(
+                        a.icon,
+                        null,
+                        Modifier.size(22.dp),
+                        tint = if (a.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    )
                     Spacer(Modifier.width(20.dp))
                     Text(stringResource(a.label), style = MaterialTheme.typography.bodyLarge, color = tint)
                 }

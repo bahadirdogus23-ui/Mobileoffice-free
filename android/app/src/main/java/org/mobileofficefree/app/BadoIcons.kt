@@ -148,6 +148,8 @@ object BadoIcons {
     val Rows get() = named("Rows")
     val Sparkle get() = named("Sparkle")
     val Archive get() = named("Archive")
+    val OpenWith get() = named("OpenWith")
+    val Select get() = named("Select")
 
     /**
      * The icon that replaces a symbol character older code passes to [ToolItem] and the editing
@@ -169,6 +171,22 @@ object BadoIcons {
         "⊞" to "MergeCells", "⊟" to "SplitCells", "📊" to "Chart", "🗒" to "Note", "📷" to "Camera",
         "🖼" to "Image", "📂" to "Folder", "⚙" to "Settings", "⋮" to "More", "✕" to "Close",
         "←" to "Back", "▲" to "ArrowUp", "▼" to "ArrowDown", "◀" to "ChevronLeft", "⌂" to "Home",
-        "🖍" to "Highlighter", "•" to "List",
+        "🖍" to "Highlighter", "•" to "List", "↗" to "OpenWith",
     )
 }
+
+/** The Bado icon of a home-list file action (the ⋮ sheet and the selection bar). */
+val FileAction.icon: ImageVector
+    get() = when (this) {
+        FileAction.OPEN -> BadoIcons.Document
+        FileAction.EDIT -> BadoIcons.Edit
+        FileAction.SHARE -> BadoIcons.Share
+        FileAction.OPEN_WITH -> BadoIcons.OpenWith
+        FileAction.RENAME -> BadoIcons.Rename
+        FileAction.DUPLICATE -> BadoIcons.Duplicate
+        FileAction.MERGE -> BadoIcons.Merge
+        FileAction.DETAILS -> BadoIcons.Info
+        FileAction.SELECT -> BadoIcons.Select
+        FileAction.FORGET -> BadoIcons.Close
+        FileAction.DELETE -> BadoIcons.Trash
+    }

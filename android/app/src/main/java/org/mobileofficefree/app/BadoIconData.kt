@@ -112,6 +112,8 @@ object BadoIconData {
         IconSpec("Corners", "Köşe biçimi", "M5 19V11a6 6 0 0 1 6-6h8"),
         IconSpec("Density", "Yoğunluk", "M4 6h16M4 10h16M4 14h16M4 18h16"),
         IconSpec("Sparkle", "Özgün: a four-pointed star (Bado's sign)", "M12 3.5c.6 4.6 3.9 7.9 8.5 8.5-4.6.6-7.9 3.9-8.5 8.5-.6-4.6-3.9-7.9-8.5-8.5 4.6-.6 7.9-3.9 8.5-8.5z"),
+        IconSpec("OpenWith", "Birlikte aç: an arrow out of a box", "M13.5 4.5h6v6M19.5 4.5L11 13M10 5.5H6.5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V14"),
+        IconSpec("Select", "Seç: a ticked circle", "M3.5 12A8.5 8.5 0 1 0 20.5 12A8.5 8.5 0 1 0 3.5 12ZM8 12.2 L10.8 15 L16 9.5"),
         IconSpec("Archive", "Arşiv", "M4.7 4.5H19.3A1.2 1.2 0 0 1 20.5 5.7V7.8A1.2 1.2 0 0 1 19.3 9H4.7A1.2 1.2 0 0 1 3.5 7.8V5.7A1.2 1.2 0 0 1 4.7 4.5ZM5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"),
     )
 
