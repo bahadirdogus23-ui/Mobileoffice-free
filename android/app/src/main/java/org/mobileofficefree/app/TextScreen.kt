@@ -157,23 +157,23 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
                 // text (and Turkish's longer words) they took the bar and squeezed the file name out.
                 var more by remember { mutableStateOf(false) }
                 Box {
-                    IconButton(onClick = { more = true }, modifier = Modifier.described(stringResource(R.string.a11y_more))) {
-                        Text("⋮", style = MaterialTheme.typography.titleLarge)
-                    }
+                    BadoMoreButton(onClick = { more = true })
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.save_as)) }, enabled = !vm.busy, onClick = {
+                        BadoMenuItem(stringResource(R.string.save_as), icon = BadoIcons.Save, enabled = !vm.busy, onClick = {
                             more = false
                             startSaveAs()
                         })
                         if (!vm.editing) {
                             // The menu stays open so the size can be stepped several times.
-                            DropdownMenuItem(
-                                text = { Text("A−  " + stringResource(R.string.a11y_text_smaller)) },
+                            BadoMenuItem(
+                                stringResource(R.string.a11y_text_smaller),
+                                icon = BadoIcons.Minus,
                                 enabled = fontSize > 8f,
                                 onClick = { fontSize = (fontSize - 2f).coerceAtLeast(8f) },
                             )
-                            DropdownMenuItem(
-                                text = { Text("A+  " + stringResource(R.string.a11y_text_larger)) },
+                            BadoMenuItem(
+                                stringResource(R.string.a11y_text_larger),
+                                icon = BadoIcons.Plus,
                                 enabled = fontSize < 32f,
                                 onClick = { fontSize = (fontSize + 2f).coerceAtMost(32f) },
                             )
@@ -219,8 +219,8 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
                     textAlign = TextAlign.Center,
                     modifier = Modifier.widthIn(min = 56.dp).padding(horizontal = 4.dp),
                 )
-                TextButton(onClick = { vm.nextMatch(-1) }, enabled = vm.matches.isNotEmpty(), modifier = Modifier.described(stringResource(R.string.a11y_previous_match))) { Text("▲") }
-                TextButton(onClick = { vm.nextMatch(1) }, enabled = vm.matches.isNotEmpty(), modifier = Modifier.described(stringResource(R.string.a11y_next_match))) { Text("▼") }
+                BadoIconButton(BadoIcons.ChevronUp, stringResource(R.string.a11y_previous_match), onClick = { vm.nextMatch(-1) }, enabled = vm.matches.isNotEmpty())
+                BadoIconButton(BadoIcons.ChevronDown, stringResource(R.string.a11y_next_match), onClick = { vm.nextMatch(1) }, enabled = vm.matches.isNotEmpty())
             }
         }
         val gutterWidth = with(LocalDensity.current) {

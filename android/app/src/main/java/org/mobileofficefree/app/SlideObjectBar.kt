@@ -47,7 +47,7 @@ fun SlideObjectBar(vm: SlidesViewModel) {
     var fontMenu by remember { mutableStateOf(false) }
     var tableStyleMenu by remember { mutableStateOf(false) }
     Row(Modifier.horizontalScroll(rememberScrollState())) {
-        TextButton(onClick = vm::undo, enabled = vm.canUndo, modifier = Modifier.described(stringResource(R.string.undo))) { Text("↶") }
+        BadoIconButton(BadoIcons.Undo, stringResource(R.string.undo), onClick = vm::undo, enabled = vm.canUndo)
         if (vm.pickedHasText) TextButton(onClick = vm::editPickedText) { Text(stringResource(R.string.slide_edit_text)) }
         if (text) {
             Box {
@@ -115,7 +115,7 @@ fun SlideObjectBar(vm: SlidesViewModel) {
                 }
             }
         }
-        TextButton(onClick = { vm.placePicked(0.0, 0.0, 1.0, 90.0) }) { Text("⟳ 90°") }
+        BadoToolButton("90°", onClick = { vm.placePicked(0.0, 0.0, 1.0, 90.0) }, icon = BadoIcons.Rotate)
         if (o.rotation != 0f) TextButton(onClick = { vm.placePicked(0.0, 0.0, 1.0, -o.rotation.toDouble()) }) { Text(stringResource(R.string.slide_upright)) }
         TextButton(onClick = vm::duplicatePicked) { Text(stringResource(R.string.slide_duplicate_object)) }
         Box {

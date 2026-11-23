@@ -140,9 +140,9 @@ fun PresentScreen(vm: SlidesViewModel, state: PagedUiState, start: Int, onClose:
             if (bar) {
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xCC000000)).padding(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { go(-1) }, enabled = slide > 0, modifier = Modifier.described(stringResource(R.string.a11y_previous))) { Text("◀", color = Color.White) }
+                        BadoIconButton(BadoIcons.ChevronLeft, stringResource(R.string.a11y_previous), onClick = { go(-1) }, enabled = slide > 0, tint = Color.White)
                         Text(stringResource(R.string.page_counter, slide + 1, last + 1), color = Color.White)
-                        TextButton(onClick = { go(1) }, enabled = slide < last, modifier = Modifier.described(stringResource(R.string.a11y_next))) { Text("▶", color = Color.White) }
+                        BadoIconButton(BadoIcons.ChevronRight, stringResource(R.string.a11y_next), onClick = { go(1) }, enabled = slide < last, tint = Color.White)
                         val secs = (now - started) / 1000
                         Text("%d:%02d".format(Locale.ROOT, secs / 60, secs % 60), color = Color.White, modifier = Modifier.padding(horizontal = 12.dp))
                         Box(Modifier.weight(1f))

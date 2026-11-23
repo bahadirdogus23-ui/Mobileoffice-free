@@ -199,20 +199,20 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                 // says why and opens "Save as": another format (.xls, .csv…) in a short dialog
                 // first, not read whole or a cache copy in a snackbar, a new workbook straight away.
                 if (vm.hasUnsaved) {
-                    TextButton(onClick = save) { Text(stringResource(R.string.save)) }
+                    BadoButton(stringResource(R.string.save), onClick = save, icon = BadoIcons.Save)
                 }
-                TextButton(onClick = { finding = !finding }, modifier = Modifier.described(stringResource(R.string.a11y_find))) { Text("🔍") }
+                BadoIconButton(BadoIcons.Search, stringResource(R.string.a11y_find), onClick = { finding = !finding }, selected = finding)
                 // PDF and "Save as" sit behind ⋮: with large text (and Turkish's longer words) they
                 // used to take the whole bar and squeeze the file name out of sight.
                 var more by remember { mutableStateOf(false) }
                 Box {
-                    IconButton(onClick = { more = true }, modifier = Modifier.described(stringResource(R.string.a11y_more))) { Text("⋮", fontSize = 22.sp) }
+                    BadoMoreButton(onClick = { more = true })
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.save_as)) }, onClick = {
+                        BadoMenuItem(stringResource(R.string.save_as), icon = BadoIcons.Save, onClick = {
                             more = false
                             saveAs(saveName(state.fileName))
                         })
-                        DropdownMenuItem(text = { Text("PDF") }, onClick = {
+                        BadoMenuItem("PDF", icon = BadoIcons.Download, onClick = {
                             more = false
                             showPdf = true
                         })
@@ -238,9 +238,9 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("▾", color = MaterialTheme.colorScheme.primary, modifier = Modifier.decorative())
+                androidx.compose.material3.Icon(BadoIcons.ChevronDown, null, tint = MaterialTheme.colorScheme.primary)
                 for (choice in state.choices.take(100)) {
-                    FilterChip(selected = choice == state.editText, onClick = { vm.commitCell(choice) }, label = { Text(choice, maxLines = 1) })
+                    BadoChip(choice, selected = choice == state.editText, onClick = { vm.commitCell(choice) })
                 }
             }
         }
@@ -473,10 +473,10 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = vm::undo, modifier = Modifier.described(stringResource(R.string.undo))) { Text("↶", fontSize = 18.sp) }
-            IconButton(onClick = vm::redo, modifier = Modifier.described(stringResource(R.string.redo))) { Text("↷", fontSize = 18.sp) }
+            BadoIconButton(BadoIcons.Undo, stringResource(R.string.undo), onClick = vm::undo)
+            BadoIconButton(BadoIcons.Redo, stringResource(R.string.redo), onClick = vm::redo)
             for ((i, label) in listOf(R.string.sheet_tab_format, R.string.sheet_tab_insert, R.string.sheet_tab_edit, R.string.sheet_tab_data, R.string.sheet_tab_lines).withIndex()) {
-                FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(stringResource(label)) })
+                BadoChip(stringResource(label), selected = tab == i, onClick = { tab = i })
             }
         }
         Row(
@@ -501,7 +501,7 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?) {
                         }
                     }
                     Box {
-                        Tool("▦", R.string.tool_borders) { borderMenu = true }
+                        Tool("⊡", R.string.tool_borders) { borderMenu = true }
                         DropdownMenu(expanded = borderMenu, onDismissRequest = { borderMenu = false }) {
                             for ((label, preset) in BORDERS) {
                                 DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
@@ -583,7 +583,7 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?) {
                     // Insert: a table over the selection, a chart, a note, a drop-down list.
                     Box {
                         var tableMenu by remember { mutableStateOf(false) }
-                        TextButton(onClick = { tableMenu = true }) { Text("▦ " + stringResource(R.string.insert_table_sheet)) }
+                        BadoToolButton(stringResource(R.string.insert_table_sheet), onClick = { tableMenu = true }, icon = BadoIcons.Table)
                         DropdownMenu(expanded = tableMenu, onDismissRequest = { tableMenu = false }) {
                             Text(stringResource(R.string.table_style_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp))
                             for ((style, color) in TABLE_STYLES) {
@@ -599,7 +599,7 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?) {
                     }
                     Box {
                         var chartMenu by remember { mutableStateOf(false) }
-                        TextButton(onClick = { chartMenu = true }) { Text("📊 " + stringResource(R.string.chart_insert)) }
+                        BadoToolButton(stringResource(R.string.chart_insert), onClick = { chartMenu = true }, icon = BadoIcons.Chart)
                         DropdownMenu(expanded = chartMenu, onDismissRequest = { chartMenu = false }) {
                             for ((type, label) in listOf("column" to R.string.chart_column, "bar" to R.string.chart_bar, "line" to R.string.chart_line, "pie" to R.string.chart_pie, "area" to R.string.chart_area)) {
                                 DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
@@ -611,7 +611,7 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?) {
                     }
                     Box {
                         var noteDialog by remember { mutableStateOf(false) }
-                        TextButton(onClick = { noteDialog = true }) { Text("🗒 " + stringResource(R.string.sheet_note)) }
+                        BadoToolButton(stringResource(R.string.sheet_note), onClick = { noteDialog = true }, icon = BadoIcons.Note)
                         if (noteDialog) {
                             val existing = vm.sheetState?.let { st -> st.notes.firstOrNull { it.row.toInt() == st.selectedRow && it.col.toInt() == st.selectedCol }?.text }.orEmpty()
                             var text by remember { mutableStateOf(existing) }
@@ -631,7 +631,7 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?) {
                     }
                     Box {
                         var listDialog by remember { mutableStateOf(false) }
-                        TextButton(onClick = { listDialog = true }) { Text("☰ " + stringResource(R.string.dropdown_list)) }
+                        BadoToolButton(stringResource(R.string.dropdown_list), onClick = { listDialog = true }, icon = BadoIcons.List)
                         if (listDialog) {
                             var items by remember { mutableStateOf(vm.sheetState?.choices?.joinToString(", ").orEmpty()) }
                             AlertDialog(
@@ -663,15 +663,15 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?) {
                 2 -> {
                     val clipboardContext = androidx.compose.ui.platform.LocalContext.current
                     val clipboard = remember { clipboardContext.getSystemService(android.content.ClipboardManager::class.java) }
-                    TextButton(onClick = {
+                    BadoToolButton(stringResource(R.string.copy), onClick = {
                         vm.copySelection(cut = false) { clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("cells", it)) }
-                    }) { Text(stringResource(R.string.copy)) }
-                    TextButton(onClick = {
+                    }, icon = BadoIcons.Duplicate)
+                    BadoToolButton(stringResource(R.string.cut), onClick = {
                         vm.copySelection(cut = true) { clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("cells", it)) }
-                    }) { Text(stringResource(R.string.cut)) }
-                    TextButton(onClick = {
+                    }, icon = BadoIcons.Cut)
+                    BadoToolButton(stringResource(R.string.paste), onClick = {
                         vm.paste(clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(clipboardContext)?.toString())
-                    }) { Text(stringResource(R.string.paste)) }
+                    }, icon = BadoIcons.Paste)
                     TextButton(onClick = vm::clearSelection) { Text(stringResource(R.string.sheet_clear)) }
                     TextButton(onClick = vm::fillDown) { Text(stringResource(R.string.sheet_fill_down)) }
                 }
@@ -688,9 +688,9 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?) {
                             }
                         }
                     }
-                    TextButton(onClick = { vm.sort(true) }) { Text("A→Z") }
-                    TextButton(onClick = { vm.sort(false) }) { Text("Z→A") }
-                    TextButton(onClick = vm::openFilter) { Text((if (vm.hasFilter) "▼● " else "▼ ") + stringResource(R.string.filter)) }
+                    BadoToolButton("A→Z", onClick = { vm.sort(true) }, icon = BadoIcons.Sort)
+                    BadoToolButton("Z→A", onClick = { vm.sort(false) }, icon = BadoIcons.Sort)
+                    BadoToolButton(stringResource(R.string.filter), onClick = vm::openFilter, icon = BadoIcons.Filter, selected = vm.hasFilter)
                     TextButton(onClick = { vm.format("data.removeDuplicates") }) { Text(stringResource(R.string.remove_duplicates)) }
                 }
                 else -> {
@@ -1006,8 +1006,8 @@ private fun CellFormatSheet(vm: SheetViewModel, look: CellLook?, onDismiss: () -
             }
             Text(stringResource(R.string.font_size_label), style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { vm.format("home.decreaseFontSize") }, modifier = Modifier.described(stringResource(R.string.a11y_text_smaller))) { Text("A−") }
-                OutlinedButton(onClick = { vm.format("home.increaseFontSize") }, modifier = Modifier.described(stringResource(R.string.a11y_text_larger))) { Text("A+") }
+                BadoIconButton(BadoIcons.Minus, stringResource(R.string.a11y_text_smaller), onClick = { vm.format("home.decreaseFontSize") }, tonal = true)
+                BadoIconButton(BadoIcons.Plus, stringResource(R.string.a11y_text_larger), onClick = { vm.format("home.increaseFontSize") }, tonal = true)
                 for (size in listOf(10, 11, 12, 14, 16, 20)) {
                     TextButton(onClick = { vm.format("home.fontSize", JSONObject().put("size", size)) }, contentPadding = PaddingValues(6.dp)) { Text(size.toString()) }
                 }
@@ -1129,9 +1129,9 @@ private fun FindBar(vm: SheetViewModel, onClose: () -> Unit) {
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.padding(horizontal = 6.dp),
             )
-            TextButton(onClick = { if (vm.findHits.isEmpty()) vm.find(query) else vm.nextHit(-1) }, enabled = query.isNotBlank(), modifier = Modifier.described(stringResource(R.string.a11y_previous_match))) { Text("▲") }
-            TextButton(onClick = { if (vm.findHits.isEmpty()) vm.find(query) else vm.nextHit(1) }, enabled = query.isNotBlank(), modifier = Modifier.described(stringResource(R.string.a11y_next_match))) { Text("▼") }
-            TextButton(onClick = onClose, modifier = Modifier.described(stringResource(R.string.close))) { Text("✕") }
+            BadoIconButton(BadoIcons.ChevronUp, stringResource(R.string.a11y_previous_match), onClick = { if (vm.findHits.isEmpty()) vm.find(query) else vm.nextHit(-1) }, enabled = query.isNotBlank())
+            BadoIconButton(BadoIcons.ChevronDown, stringResource(R.string.a11y_next_match), onClick = { if (vm.findHits.isEmpty()) vm.find(query) else vm.nextHit(1) }, enabled = query.isNotBlank())
+            BadoIconButton(BadoIcons.Close, stringResource(R.string.close), onClick = onClose)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (replacing) {
@@ -1167,7 +1167,7 @@ private fun ChartMenu(vm: SheetViewModel) {
                 OutlinedButton(onClick = {
                     vm.movingChart = true
                     vm.hint(moveHint)
-                }, modifier = Modifier.fillMaxWidth()) { Text("✥ " + stringResource(R.string.chart_move)) }
+                }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.chart_move)) }
                 Text(stringResource(R.string.chart_type), style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((type, label) in listOf("column" to R.string.chart_column, "bar" to R.string.chart_bar, "line" to R.string.chart_line, "pie" to R.string.chart_pie, "area" to R.string.chart_area)) {

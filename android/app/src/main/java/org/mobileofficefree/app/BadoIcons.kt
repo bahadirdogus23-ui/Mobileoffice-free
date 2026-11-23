@@ -171,7 +171,7 @@ object BadoIcons {
         "⊞" to "MergeCells", "⊟" to "SplitCells", "📊" to "Chart", "🗒" to "Note", "📷" to "Camera",
         "🖼" to "Image", "📂" to "Folder", "⚙" to "Settings", "⋮" to "More", "✕" to "Close",
         "←" to "Back", "▲" to "ArrowUp", "▼" to "ArrowDown", "◀" to "ChevronLeft", "⌂" to "Home",
-        "🖍" to "Highlighter", "•" to "List", "↗" to "OpenWith",
+        "🖍" to "Highlighter", "•" to "List", "↗" to "OpenWith", "▦" to "Table", "⊡" to "Borders",
     )
 }
 

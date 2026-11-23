@@ -90,9 +90,9 @@ fun SupportDialog(onDismiss: () -> Unit) {
         text = {
             Column {
                 Text(stringResource(R.string.support_thanks), style = MaterialTheme.typography.bodyMedium)
-                SupportChoice("☕", stringResource(R.string.buy_coffee)) { Coffee.open() }
-                SupportChoice("📣", stringResource(R.string.support_share_app)) { Support.shareApp(context) }
-                SupportChoice("⭐", stringResource(R.string.support_star)) { Support.open(context, Support.PROJECT_URL) }
+                SupportChoice(BadoIcons.Coffee, stringResource(R.string.buy_coffee)) { Coffee.open() }
+                SupportChoice(BadoIcons.Megaphone, stringResource(R.string.support_share_app)) { Support.shareApp(context) }
+                SupportChoice(BadoIcons.Star, stringResource(R.string.support_star)) { Support.open(context, Support.PROJECT_URL) }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
@@ -100,9 +100,9 @@ fun SupportDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SupportChoice(sign: String, label: String, onClick: () -> Unit) {
+private fun SupportChoice(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     ListItem(
-        leadingContent = { Text(sign, fontSize = 20.sp, modifier = Modifier.decorative()) },
+        leadingContent = { BadoTile(icon, TileTone.TERTIARY) },
         headlineContent = { Text(label) },
         modifier = Modifier.clickable(onClick = onClick),
     )
@@ -124,7 +124,7 @@ fun CoffeeDialog() {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = { Coffee.choosing = false },
-        icon = { Text("☕", fontSize = 34.sp) },
+        icon = { BadoTile(BadoIcons.Coffee, TileTone.TERTIARY, size = 48.dp) },
         title = { Text(stringResource(R.string.buy_coffee)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -146,16 +146,16 @@ fun CoffeeDialog() {
 @Composable
 private fun CoffeeChoice(title: String, hint: String, tint: Color, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(tint.copy(alpha = 0.12f)).clickable(onClick = onClick).padding(12.dp),
+        Modifier.fillMaxWidth().clip(Bado.shapes.card).background(tint.copy(alpha = 0.12f)).clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("☕", fontSize = 22.sp, modifier = Modifier.decorative())
+        androidx.compose.material3.Icon(BadoIcons.Coffee, null, tint = MaterialTheme.colorScheme.onSurface)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text("›", fontSize = 22.sp, color = tint, modifier = Modifier.decorative())
+        androidx.compose.material3.Icon(BadoIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -168,13 +168,14 @@ fun SupportCard(modifier: Modifier = Modifier) {
     CoffeeDialog()
     Card(
         modifier = modifier.fillMaxWidth(),
+        shape = Bado.shapes.card,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.support_developer_hint), style = MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilledTonalButton(onClick = { dialog = true }) { Text("♥ " + stringResource(R.string.support_developer)) }
-                Button(onClick = { Coffee.open() }) { Text("☕ " + stringResource(R.string.buy_coffee)) }
+                BadoButton(stringResource(R.string.support_developer), onClick = { dialog = true }, icon = BadoIcons.Heart)
+                BadoButton(stringResource(R.string.buy_coffee), onClick = { Coffee.open() }, icon = BadoIcons.Coffee, kind = BadoButtonKind.PRIMARY)
             }
         }
     }

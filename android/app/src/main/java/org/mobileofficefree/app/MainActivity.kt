@@ -153,7 +153,7 @@ private fun LockScreen(onUnlock: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("🔒", style = MaterialTheme.typography.displayMedium)
+            BadoTile(BadoIcons.Lock, TileTone.PRIMARY, size = 72.dp)
             Text(stringResource(R.string.lock_body), style = MaterialTheme.typography.bodyLarge)
             Button(onClick = onUnlock) { Text(stringResource(R.string.lock_unlock)) }
         }

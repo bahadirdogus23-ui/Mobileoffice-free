@@ -224,7 +224,7 @@ private fun PageThumb(uri: Uri, number: Int, onRemove: () -> Unit) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(number.toString(), style = MaterialTheme.typography.labelLarge)
-            TextButton(onClick = onRemove, contentPadding = PaddingValues(4.dp), modifier = Modifier.described(stringResource(R.string.a11y_remove))) { Text("✕") }
+            BadoIconButton(BadoIcons.Close, stringResource(R.string.a11y_remove), onClick = onRemove)
         }
     }
 }
