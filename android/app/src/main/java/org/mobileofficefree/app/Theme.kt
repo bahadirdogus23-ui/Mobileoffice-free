@@ -82,7 +82,13 @@ class ThemeSettings private constructor(context: Context) {
     var mode by mutableStateOf(ThemeMode.entries.firstOrNull { it.name == prefs.getString(MODE, null) } ?: ThemeMode.SYSTEM)
         private set
     /** A [BadoPalette] name, [PHONE] (the phone's own colours, Android 12+) or [CUSTOM]. */
-    var look by mutableStateOf(prefs.getString(LOOK, null).let { saved -> if (saved == PHONE || saved == CUSTOM) saved else (BadoPalette.fromSaved(saved) ?: BadoPalette.DEFAULT).name })
+    var look by mutableStateOf<String>(
+        when (val saved = prefs.getString(LOOK, null)) {
+            PHONE -> PHONE
+            CUSTOM -> CUSTOM
+            else -> (BadoPalette.fromSaved(saved) ?: BadoPalette.DEFAULT).name
+        },
+    )
         private set
     /** The colour of "Kendi rengin", ARGB. */
     var customAccent by mutableIntStateOf(prefs.getInt(CUSTOM_ACCENT, 0xFF1D4E9E.toInt()))
@@ -237,10 +243,14 @@ fun badoShapes(style: CornerStyle): BadoShapes = when (style) {
 }
 
 /** Material's shapes for the same style, so dialogs, menus, cards and fields follow it. */
-private fun BadoShapes.material(style: CornerStyle): Shapes = when (style) {
-    CornerStyle.ROUND -> Shapes(extraSmall = RoundedCornerShape(10.dp), small = RoundedCornerShape(14.dp), medium = RoundedCornerShape(18.dp), large = card, extraLarge = sheet)
-    CornerStyle.MEDIUM -> Shapes(extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp), large = card, extraLarge = sheet)
-    CornerStyle.SHARP -> Shapes(extraSmall = RoundedCornerShape(2.dp), small = RoundedCornerShape(3.dp), medium = RoundedCornerShape(4.dp), large = card, extraLarge = sheet)
+private fun BadoShapes.material(style: CornerStyle): Shapes {
+    val sheetRadius = when (style) { CornerStyle.ROUND -> 30.dp; CornerStyle.MEDIUM -> 24.dp; CornerStyle.SHARP -> 6.dp }
+    // Material's shapes must be corner-based: made again from the same radii.
+    return when (style) {
+        CornerStyle.ROUND -> Shapes(extraSmall = RoundedCornerShape(10.dp), small = RoundedCornerShape(14.dp), medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(cardRadius), extraLarge = RoundedCornerShape(sheetRadius))
+        CornerStyle.MEDIUM -> Shapes(extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(cardRadius), extraLarge = RoundedCornerShape(sheetRadius))
+        CornerStyle.SHARP -> Shapes(extraSmall = RoundedCornerShape(2.dp), small = RoundedCornerShape(3.dp), medium = RoundedCornerShape(4.dp), large = RoundedCornerShape(cardRadius), extraLarge = RoundedCornerShape(sheetRadius))
+    }
 }
 
 /** Sizes that change with the density. Touch targets stay at least 48 dp in both. */
