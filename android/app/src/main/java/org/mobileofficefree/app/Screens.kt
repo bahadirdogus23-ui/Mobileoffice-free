@@ -191,7 +191,7 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
             title = { Text(state.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = {
                 IconButton(onClick = vm::requestClose) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back))
+                    Icon(BadoIcons.Back, contentDescription = stringResource(R.string.back))
                 }
             },
             actions = {

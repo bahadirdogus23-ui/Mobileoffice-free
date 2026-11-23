@@ -68,6 +68,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -237,10 +238,10 @@ fun WordEditBar(vm: WordViewModel, onSave: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(stringResource(R.string.picture_selected), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    FilledTonalButton(onClick = { vm.sizePicture(scale = 80) }) { Text("− " + stringResource(R.string.picture_smaller)) }
-                    FilledTonalButton(onClick = { vm.sizePicture(scale = 125) }) { Text("+ " + stringResource(R.string.picture_larger)) }
-                    OutlinedButton(onClick = { vm.sizePicture(width = PAGE_TEXT_WIDTH_PT) }) { Text(stringResource(R.string.picture_page_width)) }
-                    OutlinedButton(onClick = { vm.sizePicture(original = true) }) { Text(stringResource(R.string.picture_original)) }
+                    BadoButton(stringResource(R.string.picture_smaller), onClick = { vm.sizePicture(scale = 80) }, icon = BadoIcons.Minus)
+                    BadoButton(stringResource(R.string.picture_larger), onClick = { vm.sizePicture(scale = 125) }, icon = BadoIcons.Plus)
+                    BadoButton(stringResource(R.string.picture_page_width), onClick = { vm.sizePicture(width = PAGE_TEXT_WIDTH_PT) }, kind = BadoButtonKind.QUIET)
+                    BadoButton(stringResource(R.string.picture_original), onClick = { vm.sizePicture(original = true) }, kind = BadoButtonKind.QUIET)
                 }
             }
             Row(
@@ -403,31 +404,44 @@ internal fun Tool(
     bar: Color? = null,
     onClick: () -> Unit,
 ) {
+    // Bado design language: symbols that have a Bado icon draw it; letters (K, İ, A, A−, ¶, a font's
+    // name) stay typography in Inter. A format in force fills the tool in the soft second colour.
     val colors = MaterialTheme.colorScheme
     val content = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)
+    val name = stringResource(label)
+    val labels = Bado.options.toolLabels
+    val icon = BadoIcons.forGlyph(glyph)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .padding(horizontal = 1.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(Bado.shapes.tool)
             .background(if (on) colors.secondaryContainer else Color.Transparent)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { selected = on }
-            .widthIn(min = 52.dp)
+            .semantics {
+                selected = on
+                if (!labels) contentDescription = name
+            }
+            .widthIn(min = if (Bado.spacing.compact) 46.dp else 52.dp)
             .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
-        Text(
-            glyph,
-            fontSize = glyphSize.sp,
-            fontWeight = weight,
-            fontStyle = style,
-            textDecoration = decoration,
-            color = if (enabled) glyphColor ?: content else content,
-            maxLines = 1,
-            modifier = Modifier.decorative(),
-        )
-        if (bar != null) Box(Modifier.size(width = 20.dp, height = 3.dp).background(bar))
-        Text(stringResource(label), fontSize = 11.sp, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (icon != null) {
+            androidx.compose.material3.Icon(icon, null, Modifier.size(22.dp).decorative(), tint = if (enabled) colors.primary else content)
+        } else {
+            Text(
+                glyph,
+                fontSize = glyphSize.sp,
+                fontFamily = InterFamily,
+                fontWeight = weight,
+                fontStyle = style,
+                textDecoration = decoration,
+                color = if (enabled) glyphColor ?: content else content,
+                maxLines = 1,
+                modifier = Modifier.decorative(),
+            )
+        }
+        if (bar != null) Box(Modifier.size(width = 20.dp, height = 3.dp).clip(Bado.shapes.small).background(bar))
+        if (labels) Text(name, style = MaterialTheme.typography.labelSmall, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

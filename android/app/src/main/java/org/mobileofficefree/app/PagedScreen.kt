@@ -402,21 +402,19 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                         vm.requestClose()
                     }
                 }) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back))
+                    Icon(BadoIcons.Back, contentDescription = stringResource(R.string.back))
                 }
             },
             actions = {
                 if (slides?.dirty == true) {
-                    TextButton(onClick = { startSlidesSave(false) }) { Text(stringResource(R.string.save)) }
+                    BadoButton(stringResource(R.string.save), onClick = { startSlidesSave(false) }, icon = BadoIcons.Save)
                 }
                 // After any change, also while editing (the edit bar keeps its own 💾 as well).
                 if (word?.dirty == true) {
-                    TextButton(onClick = { startWordSave(false) }) { Text(stringResource(R.string.save)) }
+                    BadoButton(stringResource(R.string.save), onClick = { startWordSave(false) }, icon = BadoIcons.Save)
                 }
                 if (pdf?.edited == true) {
-                    TextButton(onClick = { startSave() }, enabled = !pdf.busy && pending.isEmpty()) {
-                        Text(stringResource(R.string.save))
-                    }
+                    BadoButton(stringResource(R.string.save), onClick = { startSave() }, icon = BadoIcons.Save, enabled = !pdf.busy && pending.isEmpty())
                 }
                 if (vm.searchable) {
                     TextButton(onClick = {
@@ -434,9 +432,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                 if (word != null || slides != null) {
                     var more by remember { mutableStateOf(false) }
                     Box {
-                        IconButton(onClick = { more = true }, modifier = Modifier.described(stringResource(R.string.a11y_more))) {
-                            Text("⋮", style = MaterialTheme.typography.titleLarge)
-                        }
+                        BadoMoreButton(onClick = { more = true })
                         DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_as)) }, onClick = {
                                 more = false
@@ -468,8 +464,8 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     textAlign = TextAlign.Center,
                     modifier = Modifier.widthIn(min = 56.dp).padding(horizontal = 4.dp),
                 )
-                TextButton(onClick = { vm.nextMatch(-1) }, enabled = vm.matchCount > 0, modifier = Modifier.described(stringResource(R.string.a11y_previous_match))) { Text("▲") }
-                TextButton(onClick = { vm.nextMatch(1) }, enabled = vm.matchCount > 0, modifier = Modifier.described(stringResource(R.string.a11y_next_match))) { Text("▼") }
+                BadoIconButton(BadoIcons.ChevronUp, stringResource(R.string.a11y_previous_match), onClick = { vm.nextMatch(-1) }, enabled = vm.matchCount > 0)
+                BadoIconButton(BadoIcons.ChevronDown, stringResource(R.string.a11y_next_match), onClick = { vm.nextMatch(1) }, enabled = vm.matchCount > 0)
             }
         }
         pdf?.textSelection?.takeIf { it.second.text.isNotBlank() }?.let { (_, sel) ->
@@ -482,9 +478,9 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                         android.widget.Toast.makeText(context, R.string.copied, android.widget.Toast.LENGTH_SHORT).show()
                         pdf.clearSelection()
                     }) { Text(stringResource(R.string.copy)) }
-                    TextButton(onClick = { shareText(context, sel.text) }) { Text(stringResource(R.string.share)) }
+                    BadoToolButton(stringResource(R.string.share), onClick = { shareText(context, sel.text) }, icon = BadoIcons.Share)
                     if (!pdf.restricted) {
-                        TextButton(onClick = { pdf.markSelection(0) }, enabled = !pdf.busy) { Text("🖍 " + stringResource(R.string.mark_highlight)) }
+                        BadoToolButton(stringResource(R.string.mark_highlight), onClick = { pdf.markSelection(0) }, icon = BadoIcons.Highlighter, enabled = !pdf.busy)
                         TextButton(onClick = { pdf.markSelection(1) }, enabled = !pdf.busy) { Text(stringResource(R.string.mark_underline), textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) }
                         TextButton(onClick = { pdf.markSelection(2) }, enabled = !pdf.busy) { Text(stringResource(R.string.mark_strike), textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough) }
                     }
@@ -516,11 +512,11 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                         Text(stringResource(R.string.text_drag_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.text_picked) + " " + t.text.take(18), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 8.dp))
-                            TextButton(onClick = { pdf.resizePicked(-1) }, enabled = !pdf.busy, modifier = Modifier.described(stringResource(R.string.a11y_text_smaller))) { Text("A−") }
-                            TextButton(onClick = { pdf.resizePicked(1) }, enabled = !pdf.busy, modifier = Modifier.described(stringResource(R.string.a11y_text_larger))) { Text("A+") }
-                            TextButton(onClick = { editingPicked = true }, enabled = !pdf.busy) { Text(stringResource(R.string.text_edit)) }
-                            TextButton(onClick = pdf::deletePicked, enabled = !pdf.busy) { Text(stringResource(R.string.delete)) }
-                            TextButton(onClick = pdf::dropPick) { Text(stringResource(R.string.done)) }
+                            BadoIconButton(BadoIcons.Minus, stringResource(R.string.a11y_text_smaller), onClick = { pdf.resizePicked(-1) }, enabled = !pdf.busy)
+                            BadoIconButton(BadoIcons.Plus, stringResource(R.string.a11y_text_larger), onClick = { pdf.resizePicked(1) }, enabled = !pdf.busy)
+                            BadoToolButton(stringResource(R.string.text_edit), onClick = { editingPicked = true }, icon = BadoIcons.Edit, enabled = !pdf.busy)
+                            BadoToolButton(stringResource(R.string.delete), onClick = pdf::deletePicked, icon = BadoIcons.Trash, enabled = !pdf.busy, destructive = true)
+                            BadoButton(stringResource(R.string.done), onClick = pdf::dropPick, icon = BadoIcons.Check, kind = BadoButtonKind.PRIMARY)
                         }
                     }
                 }
@@ -860,19 +856,19 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     )
                     if (slides.picked != null) {
                         SlideObjectBar(slides)
-                    } else Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    } else Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         val at = current - 1
-                        TextButton(onClick = slides::undo, enabled = slides.canUndo, modifier = Modifier.described(stringResource(R.string.undo))) { Text("↶") }
-                        TextButton(onClick = slides::redo, enabled = slides.canRedo, modifier = Modifier.described(stringResource(R.string.redo))) { Text("↷") }
-                        TextButton(onClick = { notesFor = at }) { Text(stringResource(R.string.slide_notes)) }
-                        TextButton(onClick = { newTextBoxOn = at }) { Text(stringResource(R.string.slide_add_text)) }
-                        TextButton(onClick = {
+                        BadoIconButton(BadoIcons.Undo, stringResource(R.string.undo), onClick = slides::undo, enabled = slides.canUndo)
+                        BadoIconButton(BadoIcons.Redo, stringResource(R.string.redo), onClick = slides::redo, enabled = slides.canRedo)
+                        BadoToolButton(stringResource(R.string.slide_notes), onClick = { notesFor = at }, icon = BadoIcons.Note)
+                        BadoToolButton(stringResource(R.string.slide_add_text), onClick = { newTextBoxOn = at }, icon = BadoIcons.Text)
+                        BadoToolButton(stringResource(R.string.slide_add_picture), onClick = {
                             pictureFor = at
                             pickSlidePicture.launch(arrayOf("image/*"))
-                        }) { Text(stringResource(R.string.slide_add_picture)) }
+                        }, icon = BadoIcons.Image)
                         Box {
                             var shapeMenu by remember { mutableStateOf(false) }
-                            TextButton(onClick = { shapeMenu = true }) { Text(stringResource(R.string.slide_add_shape)) }
+                            BadoToolButton(stringResource(R.string.slide_add_shape), onClick = { shapeMenu = true }, icon = BadoIcons.Shapes)
                             DropdownMenu(expanded = shapeMenu, onDismissRequest = { shapeMenu = false }) {
                                 for ((glyph, preset, label) in SLIDE_SHAPES) {
                                     DropdownMenuItem(text = { Text("$glyph  " + stringResource(label)) }, onClick = {
@@ -882,16 +878,16 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                                 }
                             }
                         }
-                        TextButton(onClick = { slides.newSlide(at) }) { Text(stringResource(R.string.slide_new)) }
-                        TextButton(onClick = { slides.duplicateSlide(at) }) { Text(stringResource(R.string.slide_duplicate)) }
-                        TextButton(onClick = { slides.moveSlide(at, at - 1) }, enabled = at > 0, modifier = Modifier.described(stringResource(R.string.a11y_move_up))) { Text("▲") }
-                        TextButton(onClick = { slides.moveSlide(at, at + 1) }, enabled = at < state.pages.lastIndex, modifier = Modifier.described(stringResource(R.string.a11y_move_down))) { Text("▼") }
-                        TextButton(onClick = { slides.deleteSlide(at) }, enabled = state.pages.size > 1) { Text(stringResource(R.string.delete)) }
-                        TextButton(onClick = { startSlidesSave(false) }, enabled = slides.dirty) { Text(stringResource(R.string.save)) }
-                        TextButton(onClick = {
+                        BadoToolButton(stringResource(R.string.slide_new), onClick = { slides.newSlide(at) }, icon = BadoIcons.Plus)
+                        BadoToolButton(stringResource(R.string.slide_duplicate), onClick = { slides.duplicateSlide(at) }, icon = BadoIcons.Duplicate)
+                        BadoIconButton(BadoIcons.ArrowUp, stringResource(R.string.a11y_move_up), onClick = { slides.moveSlide(at, at - 1) }, enabled = at > 0)
+                        BadoIconButton(BadoIcons.ArrowDown, stringResource(R.string.a11y_move_down), onClick = { slides.moveSlide(at, at + 1) }, enabled = at < state.pages.lastIndex)
+                        BadoToolButton(stringResource(R.string.delete), onClick = { slides.deleteSlide(at) }, icon = BadoIcons.Trash, enabled = state.pages.size > 1, destructive = true)
+                        BadoToolButton(stringResource(R.string.save), onClick = { startSlidesSave(false) }, icon = BadoIcons.Save, enabled = slides.dirty)
+                        BadoButton(stringResource(R.string.done), onClick = {
                             slides.dropPick()
                             slides.editing = false
-                        }) { Text(stringResource(R.string.done)) }
+                        }, icon = BadoIcons.Check, kind = BadoButtonKind.PRIMARY, modifier = Modifier.padding(end = 8.dp))
                     }
                 }
             }
@@ -901,17 +897,17 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                 if (word != null && word.attachments.isNotEmpty()) ToolItem("📎", stringResource(R.string.attachments), onClick = { showAttachments = true })
                 if (slides != null) ToolItem("▶", stringResource(R.string.present), onClick = { presenting = true })
                 if (slides != null) ToolItem("✎", stringResource(R.string.edit), onClick = { slides.editing = true })
-                ToolItem("Aa", stringResource(R.string.reading), onClick = { showReading = true })
-                ToolItem("▦", stringResource(R.string.pages), onClick = { showPages = true })
+                ToolItem(BadoIcons.Reading, stringResource(R.string.reading), onClick = { showReading = true })
+                ToolItem(BadoIcons.Pages, stringResource(R.string.pages), onClick = { showPages = true })
                 if (pdf != null) {
-                    ToolItem("✏", stringResource(R.string.annotate), enabled = !pdf.busy && !pdf.restricted && !annotating, onClick = { annotating = true })
+                    ToolItem(BadoIcons.Draw, stringResource(R.string.annotate), enabled = !pdf.busy && !pdf.restricted && !annotating, selected = annotating, onClick = { annotating = true })
                     ToolItem("✍", stringResource(R.string.sign), enabled = !pdf.busy && !pdf.restricted, onClick = { drawSignature = true })
                     ToolItem("🔒", stringResource(R.string.password), enabled = !pdf.busy && !pdf.restricted, onClick = { showPassword = true })
                     ToolItem("▬", stringResource(R.string.redact), enabled = !pdf.busy && !pdf.restricted, onClick = { showRedact = true })
                     ToolItem("⇲", stringResource(R.string.compress), enabled = !pdf.busy, onClick = { showCompress = true })
                     ToolItem("☑", stringResource(R.string.form_fill), enabled = !pdf.busy, onClick = pdf::loadForm)
-                    ToolItem("🔍", stringResource(R.string.ocr), enabled = !pdf.busy, onClick = { ocrPage = current - 1 })
-                    ToolItem("⌕", stringResource(R.string.ocr_searchable), enabled = !pdf.busy && pdf.ocrProgress == null && !pdf.restricted, onClick = pdf::makeSearchable)
+                    ToolItem(BadoIcons.Scan, stringResource(R.string.ocr), enabled = !pdf.busy, onClick = { ocrPage = current - 1 })
+                    ToolItem(BadoIcons.SearchText, stringResource(R.string.ocr_searchable), enabled = !pdf.busy && pdf.ocrProgress == null && !pdf.restricted, onClick = pdf::makeSearchable)
                 }
                 if (vm.exportFormats.isNotEmpty()) {
                     ToolItem("⇄", stringResource(R.string.convert), onClick = { showConvert = true })
@@ -1220,8 +1216,8 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             if (selecting && pdf != null) {
                 val picked = selected.sorted()
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                    TextButton(onClick = { pdf.rotatePages(picked, -90) }, enabled = picked.isNotEmpty()) { Text("⟲ " + stringResource(R.string.rotate_left)) }
-                    TextButton(onClick = { pdf.rotatePages(picked, 90) }, enabled = picked.isNotEmpty()) { Text("⟳ " + stringResource(R.string.rotate_right)) }
+                    BadoToolButton(stringResource(R.string.rotate_left), onClick = { pdf.rotatePages(picked, -90) }, icon = BadoIcons.RotateLeft, enabled = picked.isNotEmpty())
+                    BadoToolButton(stringResource(R.string.rotate_right), onClick = { pdf.rotatePages(picked, 90) }, icon = BadoIcons.Rotate, enabled = picked.isNotEmpty())
                     TextButton(onClick = {
                         pdf.deletePages(picked)
                         selected.clear()
@@ -1372,5 +1368,5 @@ private val SLIDE_SHAPES = listOf(
     Triple("➜", "rightArrow", R.string.shape_arrow),
     Triple("★", "star5", R.string.shape_star),
     Triple("♥", "heart", R.string.shape_heart),
-    Triple("💬", "wedgeRoundRectCallout", R.string.shape_callout),
+    Triple("❝", "wedgeRoundRectCallout", R.string.shape_callout),
 )

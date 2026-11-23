@@ -54,7 +54,7 @@ fun InvoiceScreen(vm: InvoiceViewModel, state: InvoiceUiState) {
             },
             navigationIcon = {
                 IconButton(onClick = vm::close) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back))
+                    Icon(BadoIcons.Back, contentDescription = stringResource(R.string.back))
                 }
             },
         )

@@ -60,7 +60,7 @@ fun ImageScreen(vm: ImageViewModel, state: ImageUiState) {
             },
             navigationIcon = {
                 IconButton(onClick = vm::close) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back))
+                    Icon(BadoIcons.Back, contentDescription = stringResource(R.string.back))
                 }
             },
         )

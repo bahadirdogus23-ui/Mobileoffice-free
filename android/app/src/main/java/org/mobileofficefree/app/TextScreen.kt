@@ -143,7 +143,7 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
             },
             navigationIcon = {
                 IconButton(onClick = vm::requestClose) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back))
+                    Icon(BadoIcons.Back, contentDescription = stringResource(R.string.back))
                 }
             },
             actions = {

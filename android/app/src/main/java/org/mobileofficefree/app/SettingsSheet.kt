@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -75,29 +76,38 @@ fun SettingsSheet(
     val profile = remember { Profile.get(context) }
     var guide by remember { mutableStateOf(false) }
     var licenses by remember { mutableStateOf(false) }
+    var appearance by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(
             topBar = {
                 TopAppBar(
                     title = { Text(stringResource(R.string.settings)) },
-                    navigationIcon = { IconButton(onClick = onDismiss, modifier = Modifier.described(stringResource(R.string.back))) { Text("←", fontSize = 22.sp) } },
+                    navigationIcon = { BadoBackButton(onDismiss) },
                 )
             },
         ) { padding ->
             Column(
                 Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             ) {
-                Section(stringResource(R.string.settings_section_look)) { AppearanceSettings() }
-                Section(stringResource(R.string.settings_section_reading)) {
-                    Toggle("☾", Color(0xFF3949AB), stringResource(R.string.night_mode), stringResource(R.string.night_mode_hint), reading.night, true, reading::updateNight)
-                    if (reading.night) {
-                        Toggle("◑", Color(0xFF283593), stringResource(R.string.dark_pages), stringResource(R.string.dark_pages_hint), reading.darkPages, true, reading::updateDarkPages)
+                Section(stringResource(R.string.settings_section_look)) {
+                    val theme = remember { ThemeSettings.get(context) }
+                    val look = when (theme.look) {
+                        ThemeSettings.PHONE -> stringResource(R.string.theme_phone)
+                        ThemeSettings.CUSTOM -> stringResource(R.string.theme_custom)
+                        else -> stringResource(theme.palette.label)
                     }
-                    Toggle("☀", Color(0xFFF9A825), stringResource(R.string.keep_screen_on), null, reading.keepScreenOn, true, reading::updateKeepScreenOn)
-                    Toggle("⇅", Color(0xFF00897B), stringResource(R.string.volume_keys), stringResource(R.string.volume_keys_hint), reading.volumeKeys, true, reading::updateVolumeKeys)
+                    Item(BadoIcons.Palette, TileTone.PRIMARY, stringResource(R.string.settings_section_look), look + " · " + stringResource(theme.mode.label)) { appearance = true }
+                }
+                Section(stringResource(R.string.settings_section_reading)) {
+                    Toggle(BadoIcons.Moon, TileTone.PRIMARY, stringResource(R.string.night_mode), stringResource(R.string.night_mode_hint), reading.night, true, reading::updateNight)
+                    if (reading.night) {
+                        Toggle(BadoIcons.Contrast, TileTone.PRIMARY, stringResource(R.string.dark_pages), stringResource(R.string.dark_pages_hint), reading.darkPages, true, reading::updateDarkPages)
+                    }
+                    Toggle(BadoIcons.Sun, TileTone.PRIMARY, stringResource(R.string.keep_screen_on), null, reading.keepScreenOn, true, reading::updateKeepScreenOn)
+                    Toggle(BadoIcons.VolumeKeys, TileTone.PRIMARY, stringResource(R.string.volume_keys), stringResource(R.string.volume_keys_hint), reading.volumeKeys, true, reading::updateVolumeKeys)
                     Item(
-                        "Aa",
-                        Color(0xFF6D4C41),
+                        BadoIcons.TextSize,
+                        TileTone.PRIMARY,
                         stringResource(R.string.settings_text_size, reading.textSize.roundToInt()),
                         support = {
                             Slider(value = reading.textSize, onValueChange = reading::updateTextSize, valueRange = 12f..40f, steps = 13)
@@ -106,43 +116,43 @@ fun SettingsSheet(
                 }
                 Section(stringResource(R.string.settings_section_privacy)) {
                     Toggle(
-                        "🔒",
-                        Color(0xFF455A64),
+                        BadoIcons.Lock,
+                        TileTone.SECONDARY,
                         stringResource(R.string.settings_lock),
                         stringResource(if (canLock) R.string.settings_lock_hint else R.string.settings_lock_unavailable),
                         privacy.lockApp,
                         canLock || privacy.lockApp,
                         privacy::updateLockApp,
                     )
-                    Toggle("⛶", Color(0xFF5E35B1), stringResource(R.string.settings_secure), stringResource(R.string.settings_secure_hint), privacy.blockScreenshots, true, privacy::updateBlockScreenshots)
-                    Toggle("◐", Color(0xFF546E7A), stringResource(R.string.settings_incognito), stringResource(R.string.settings_incognito_hint), privacy.incognito, true, privacy::updateIncognito)
+                    Toggle(BadoIcons.ScreenBlock, TileTone.SECONDARY, stringResource(R.string.settings_secure), stringResource(R.string.settings_secure_hint), privacy.blockScreenshots, true, privacy::updateBlockScreenshots)
+                    Toggle(BadoIcons.Incognito, TileTone.SECONDARY, stringResource(R.string.settings_incognito), stringResource(R.string.settings_incognito_hint), privacy.incognito, true, privacy::updateIncognito)
                     val cleared = stringResource(R.string.settings_recents_cleared)
-                    Item("⌫", Color(0xFFC62828), stringResource(R.string.settings_clear_recents), stringResource(R.string.settings_clear_recents_hint)) {
+                    Item(BadoIcons.History, TileTone.ERROR, stringResource(R.string.settings_clear_recents), stringResource(R.string.settings_clear_recents_hint)) {
                         RecentFiles(context).clear()
                         onRecentsCleared()
                         Toast.makeText(context, cleared, Toast.LENGTH_SHORT).show()
                     }
                 }
                 Section(stringResource(R.string.settings_profile)) {
-                    Item("👤", Color(0xFF0A84FF), profile.name.ifBlank { stringResource(R.string.profile_unset) }, stringResource(R.string.settings_profile_hint)) { editProfile = true }
+                    Item(BadoIcons.Person, TileTone.SECONDARY, profile.name.ifBlank { stringResource(R.string.profile_unset) }, stringResource(R.string.settings_profile_hint)) { editProfile = true }
                 }
                 Section(stringResource(R.string.settings_section_support)) {
-                    Item("♥", Color(0xFFD81B60), stringResource(R.string.support_developer), stringResource(R.string.support_developer_hint)) { support = true }
-                    Item("☕", Color(0xFF795548), stringResource(R.string.buy_coffee), stringResource(R.string.buy_coffee_hint)) { Coffee.open() }
-                    Item("📣", Color(0xFF1E88E5), stringResource(R.string.support_share_app), null) { Support.shareApp(context) }
+                    Item(BadoIcons.Heart, TileTone.TERTIARY, stringResource(R.string.support_developer), stringResource(R.string.support_developer_hint)) { support = true }
+                    Item(BadoIcons.Coffee, TileTone.TERTIARY, stringResource(R.string.buy_coffee), stringResource(R.string.buy_coffee_hint)) { Coffee.open() }
+                    Item(BadoIcons.Megaphone, TileTone.TERTIARY, stringResource(R.string.support_share_app), null) { Support.shareApp(context) }
                     // One place to report a problem or suggest something: by email or on GitHub.
-                    Item("🐞", Color(0xFFE53935), stringResource(R.string.support_report), stringResource(R.string.report_problem_hint)) { report = true }
+                    Item(BadoIcons.Bug, TileTone.TERTIARY, stringResource(R.string.support_report), stringResource(R.string.report_problem_hint)) { report = true }
                     val reports = remember { ReportSettings.get(context) }
-                    Toggle("📷", Color(0xFF6D4C41), stringResource(R.string.report_screenshots), stringResource(R.string.report_screenshots_hint), reports.screenshots, true, reports::updateScreenshots)
+                    Toggle(BadoIcons.Camera, TileTone.TERTIARY, stringResource(R.string.report_screenshots), stringResource(R.string.report_screenshots_hint), reports.screenshots, true, reports::updateScreenshots)
                 }
                 Section(stringResource(R.string.settings_section_about)) {
-                    Item("?", Color(0xFF00897B), stringResource(R.string.guide), stringResource(R.string.guide_hint)) { guide = true }
-                    Item("👤", Color(0xFF5856D6), stringResource(R.string.about_developer), Support.DEVELOPER)
-                    Item("✉", Color(0xFF0A84FF), stringResource(R.string.about_contact), Support.EMAIL) { Support.mail(context) }
-                    Item("ℹ", Color(0xFF757575), stringResource(R.string.about_version), version)
-                    Item("⚙", Color(0xFF757575), stringResource(R.string.about_engines), engineVersion)
-                    Item("§", Color(0xFF757575), stringResource(R.string.about_licenses), stringResource(R.string.about_licenses_hint)) { licenses = true }
-                    Item("⏱", Color(0xFF757575), stringResource(R.string.diagnostics), stringResource(R.string.about_diagnostics_hint)) {
+                    Item(BadoIcons.Help, TileTone.NEUTRAL, stringResource(R.string.guide), stringResource(R.string.guide_hint)) { guide = true }
+                    Item(BadoIcons.Person, TileTone.NEUTRAL, stringResource(R.string.about_developer), Support.DEVELOPER)
+                    Item(BadoIcons.Mail, TileTone.NEUTRAL, stringResource(R.string.about_contact), Support.EMAIL) { Support.mail(context) }
+                    Item(BadoIcons.Info, TileTone.NEUTRAL, stringResource(R.string.about_version), version)
+                    Item(BadoIcons.Layers, TileTone.NEUTRAL, stringResource(R.string.about_engines), engineVersion)
+                    Item(BadoIcons.Seal, TileTone.NEUTRAL, stringResource(R.string.about_licenses), stringResource(R.string.about_licenses_hint)) { licenses = true }
+                    Item(BadoIcons.Pulse, TileTone.NEUTRAL, stringResource(R.string.diagnostics), stringResource(R.string.about_diagnostics_hint)) {
                         onDismiss()
                         onDiagnostics()
                     }
@@ -195,7 +205,7 @@ fun SettingsSheet(
             text = {
                 Column {
                     ListItem(
-                        leadingContent = { Text("✉", fontSize = 20.sp, modifier = Modifier.decorative()) },
+                        leadingContent = { androidx.compose.material3.Icon(BadoIcons.Mail, null, tint = MaterialTheme.colorScheme.primary) },
                         headlineContent = { Text(stringResource(R.string.report_by_email)) },
                         modifier = Modifier.clickable {
                             report = false
@@ -203,7 +213,7 @@ fun SettingsSheet(
                         },
                     )
                     ListItem(
-                        leadingContent = { Text("🐙", fontSize = 20.sp, modifier = Modifier.decorative()) },
+                        leadingContent = { androidx.compose.material3.Icon(BadoIcons.Code, null, tint = MaterialTheme.colorScheme.primary) },
                         headlineContent = { Text(stringResource(R.string.report_on_github)) },
                         modifier = Modifier.clickable {
                             report = false
@@ -217,6 +227,7 @@ fun SettingsSheet(
     }
     if (guide) GuideScreen { guide = false }
     if (licenses) LicensesDialog { licenses = false }
+    if (appearance) AppearanceScreen { appearance = false }
     CoffeeDialog()
 }
 
@@ -233,25 +244,17 @@ private fun Section(title: String, rows: @Composable () -> Unit) {
         modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 6.dp),
     )
     Card(
-        shape = MaterialTheme.shapes.large,
+        shape = Bado.shapes.card,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column { rows() }
     }
 }
 
-/** The sign of a row: [sign] on a rounded tile of [tint]. */
 @Composable
-private fun Tile(sign: String, tint: Color) {
-    Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(tint), contentAlignment = Alignment.Center) {
-        Text(sign, color = Color.White, fontSize = with(LocalDensity.current) { 17.dp.toSp() }, modifier = Modifier.decorative())
-    }
-}
-
-@Composable
-private fun Item(sign: String, tint: Color, title: String, hint: String? = null, support: (@Composable () -> Unit)? = null, onClick: (() -> Unit)? = null) {
+private fun Item(icon: ImageVector, tone: TileTone, title: String, hint: String? = null, support: (@Composable () -> Unit)? = null, onClick: (() -> Unit)? = null) {
     ListItem(
-        leadingContent = { Tile(sign, tint) },
+        leadingContent = { BadoTile(icon, tone) },
         headlineContent = { Text(title) },
         supportingContent = support ?: hint?.let { { Text(it) } },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -260,9 +263,9 @@ private fun Item(sign: String, tint: Color, title: String, hint: String? = null,
 }
 
 @Composable
-private fun Toggle(sign: String, tint: Color, title: String, hint: String?, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+private fun Toggle(icon: ImageVector, tone: TileTone, title: String, hint: String?, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     ListItem(
-        leadingContent = { Tile(sign, tint) },
+        leadingContent = { BadoTile(icon, tone) },
         headlineContent = { Text(title) },
         supportingContent = hint?.let { { Text(it) } },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },

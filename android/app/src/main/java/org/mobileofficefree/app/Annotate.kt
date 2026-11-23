@@ -82,7 +82,7 @@ class PenStroke(val page: Int, val points: List<Offset>, val pen: Pen) {
 @Composable
 fun AnnotationBar(tool: AnnotTool, onTool: (AnnotTool) -> Unit, canUndo: Boolean, onUndo: () -> Unit, onDone: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column {
+        Column(Modifier.padding(vertical = Bado.spacing.barPadding)) {
             if (tool == AnnotTool.TEXT) {
                 Text(
                     stringResource(R.string.pdf_text_hint),
@@ -98,25 +98,34 @@ fun AnnotationBar(tool: AnnotTool, onTool: (AnnotTool) -> Unit, canUndo: Boolean
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     for (t in AnnotTool.entries) {
-                        FilterChip(
+                        // Pens show their ink as a swatch; typed text its own icon.
+                        val pen = t.pen
+                        BadoChip(
+                            stringResource(t.label),
                             selected = t == tool,
                             onClick = { onTool(t) },
-                            label = { Text(stringResource(t.label)) },
+                            swatch = pen?.let { Color(it.red.toFloat(), it.green.toFloat(), it.blue.toFloat()) },
+                            icon = if (pen == null) BadoIcons.Text else null,
                             modifier = Modifier.padding(end = 6.dp),
                         )
                     }
                 }
-                FilledTonalButton(
+                // Undo and Done in the same shape as the chips: a soft tonal Undo, Done in the main colour.
+                BadoButton(
+                    stringResource(R.string.undo),
                     onClick = onUndo,
+                    icon = BadoIcons.Undo,
+                    kind = BadoButtonKind.TONAL,
                     enabled = canUndo,
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    modifier = Modifier.padding(start = 4.dp).heightIn(min = 48.dp),
-                ) {
-                    Text("↶", fontSize = 20.sp, modifier = Modifier.decorative())
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.undo))
-                }
-                TextButton(onClick = onDone, modifier = Modifier.padding(end = 4.dp).heightIn(min = 48.dp)) { Text(stringResource(R.string.done)) }
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+                BadoButton(
+                    stringResource(R.string.done),
+                    onClick = onDone,
+                    icon = BadoIcons.Check,
+                    kind = BadoButtonKind.PRIMARY,
+                    modifier = Modifier.padding(start = 6.dp, end = 8.dp),
+                )
             }
         }
     }
@@ -242,8 +251,8 @@ fun TextStampDialog(onDismiss: () -> Unit, initialText: String = "", initialLook
                 }
                 val bold = memory.font == PdfTextFont.SANS_BOLD || memory.font == PdfTextFont.SERIF_BOLD
                 Box(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp)).background(Color.White)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)).padding(10.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Bado.shapes.tool).background(Color.White)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, Bado.shapes.tool).padding(10.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Text(
@@ -258,17 +267,17 @@ fun TextStampDialog(onDismiss: () -> Unit, initialText: String = "", initialLook
                 // Size: steps, a few common sizes, Office's range.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.text_point_size, memory.size.roundToInt()), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                    androidx.compose.material3.FilledTonalIconButton(onClick = { memory.size = stepSize(memory.size, -1) }, modifier = Modifier.described(stringResource(R.string.a11y_size_down))) { Text("−") }
-                    androidx.compose.material3.FilledTonalIconButton(onClick = { memory.size = stepSize(memory.size, 1) }, modifier = Modifier.described(stringResource(R.string.a11y_size_up))) { Text("+") }
+                    BadoIconButton(BadoIcons.Minus, stringResource(R.string.a11y_size_down), onClick = { memory.size = stepSize(memory.size, -1) }, tonal = true)
+                    BadoIconButton(BadoIcons.Plus, stringResource(R.string.a11y_size_up), onClick = { memory.size = stepSize(memory.size, 1) }, tonal = true)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (pt in COMMON_SIZES) {
-                        FilterChip(selected = memory.size.roundToInt() == pt, onClick = { memory.size = pt.toFloat() }, label = { Text("$pt") })
+                        BadoChip("$pt", selected = memory.size.roundToInt() == pt, onClick = { memory.size = pt.toFloat() })
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((font, label) in TEXT_FONTS) {
-                        FilterChip(selected = memory.font == font, onClick = { memory.font = font }, label = { Text(stringResource(label)) })
+                        BadoChip(stringResource(label), selected = memory.font == font, onClick = { memory.font = font })
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -57,7 +57,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
             title = { Text(stringResource(R.string.diagnostics)) },
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back))
+                    Icon(BadoIcons.Back, contentDescription = stringResource(R.string.back))
                 }
             },
         )
