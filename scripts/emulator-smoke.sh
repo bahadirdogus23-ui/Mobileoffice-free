@@ -2401,6 +2401,32 @@ files_note() {
     [ "$2" = OK ] || echo "::warning title=File actions $1::$3"
 }
 
+# files_sheet_tap STEP LABEL...: taps LABEL in the file's action sheet (FileActionSheet, a bottom
+# sheet the row's ⋮ opens). Android leaves rows below the screen's edge out of the window dump, so
+# when LABEL is not there the sheet is dragged up and the screen read again (at 2× text or on a
+# short screen the lower actions, Rename and Delete, may need it). Status 1 if it never shows; the
+# labels on screen go to $OUT/STEP.diag.window.xml.
+files_sheet_tap() {
+    local step=$1 xml="$OUT/$1.window.xml" at w h try
+    shift
+    sleep 1
+    for try in 1 2 3 4; do
+        if ui_dump "$xml" && at=$(ui_query "$xml" center-exact "$@"); then
+            tap_at "$at"
+            return 0
+        fi
+        [ "$try" -lt 4 ] || break
+        w=$(screen_width)
+        h=$(sh_adb wm size 2> /dev/null | tr -d '\r' | tail -n 1 | sed -n 's/.*: *[0-9][0-9]*x\([0-9][0-9]*\).*/\1/p')
+        h=${h:-1920}
+        # A slow drag from low in the sheet upward: expands it, then scrolls its list.
+        sh_adb input touchscreen swipe $((w / 2)) $((h * 85 / 100)) $((w / 2)) $((h * 35 / 100)) 700 || true
+        sleep 1
+    done
+    files_diag "$step"
+    return 1
+}
+
 # files_more_near FILE NAME: "x y" of the "More options" button on the row that shows NAME (the
 # one nearest to it vertically); status 1 if either is not on screen.
 files_more_near() { files_near "$1" "$2" "${MORE_LABELS[@]}"; }
@@ -2496,7 +2522,7 @@ files_delete() {
     fi
     at=$(files_more_near "$OUT/$pre-list.window.xml" "$FILES_NEW") || { files_note "$note" SKIP "no \"More options\" button next to $FILES_NEW"; return 1; }
     tap_at "$at"
-    if ! wait_label "$pre-menu" 10 exact "${DELETE_LABELS[@]}" || ! tap_label "$pre-menu" center-exact "${DELETE_LABELS[@]}"; then
+    if ! files_sheet_tap "$pre-menu" "${DELETE_LABELS[@]}"; then
         files_note "$note" SKIP "the row's action sheet has no \"Delete\""
         return 1
     fi
@@ -2591,8 +2617,8 @@ files_pass() {
     xml="$OUT/files-list.window.xml"
     at=$(files_more_near "$xml" "$FILES_OLD") || { files_note rename SKIP "no \"More options\" button next to $FILES_OLD"; return 0; }
     tap_at "$at"
-    if ! wait_label files-menu 10 exact "${RENAME_LABELS[@]}" || ! tap_label files-menu center-exact "${RENAME_LABELS[@]}"; then
-        files_note rename SKIP "the row menu has no \"Rename\""
+    if ! files_sheet_tap files-menu "${RENAME_LABELS[@]}"; then
+        files_note rename SKIP "the row's action sheet has no \"Rename\"; on screen: $(ui_labels "$OUT/files-menu.diag.window.xml")"
         return 0
     fi
     sleep 2
