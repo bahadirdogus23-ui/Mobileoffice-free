@@ -149,6 +149,7 @@ object BadoIcons {
     val Sparkle get() = named("Sparkle")
     val Archive get() = named("Archive")
     val OpenWith get() = named("OpenWith")
+    val Conditional get() = named("Conditional")
     val Select get() = named("Select")
 
     /**
@@ -171,7 +172,7 @@ object BadoIcons {
         "⊞" to "MergeCells", "⊟" to "SplitCells", "📊" to "Chart", "🗒" to "Note", "📷" to "Camera",
         "🖼" to "Image", "📂" to "Folder", "⚙" to "Settings", "⋮" to "More", "✕" to "Close",
         "←" to "Back", "▲" to "ArrowUp", "▼" to "ArrowDown", "◀" to "ChevronLeft", "⌂" to "Home",
-        "🖍" to "Highlighter", "•" to "List", "↗" to "OpenWith", "▦" to "Table", "⊡" to "Borders",
+        "🖍" to "Highlighter", "•" to "List", "↗" to "OpenWith", "▦" to "Table", "⊡" to "Borders", "◧" to "Conditional",
     )
 }
 

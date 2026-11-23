@@ -967,10 +967,11 @@ private fun SearchPill(query: String, onChange: (String) -> Unit, modifier: Modi
             )
         }
         if (query.isNotEmpty()) {
-            Text(
-                "✕",
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onChange("") }.described(stringResource(R.string.a11y_clear_search)).padding(4.dp),
+            androidx.compose.material3.Icon(
+                BadoIcons.Close,
+                null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onChange("") }.described(stringResource(R.string.a11y_clear_search)).padding(4.dp).size(18.dp),
             )
         }
     }

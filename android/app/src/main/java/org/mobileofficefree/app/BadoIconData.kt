@@ -112,6 +112,7 @@ object BadoIconData {
         IconSpec("Corners", "Köşe biçimi", "M5 19V11a6 6 0 0 1 6-6h8"),
         IconSpec("Density", "Yoğunluk", "M4 6h16M4 10h16M4 14h16M4 18h16"),
         IconSpec("Sparkle", "Özgün: a four-pointed star (Bado's sign)", "M12 3.5c.6 4.6 3.9 7.9 8.5 8.5-4.6.6-7.9 3.9-8.5 8.5-.6-4.6-3.9-7.9-8.5-8.5 4.6-.6 7.9-3.9 8.5-8.5z"),
+        IconSpec("Conditional", "Koşullu biçim: cells with data bars", "M5.5 4.5H18.5A2 2 0 0 1 20.5 6.5V17.5A2 2 0 0 1 18.5 19.5H5.5A2 2 0 0 1 3.5 17.5V6.5A2 2 0 0 1 5.5 4.5ZM3.5 9.5h17M3.5 14.5h17", "M6.6 6H14.4A0.6 0.6 0 0 1 15 6.6V7.4A0.6 0.6 0 0 1 14.4 8H6.6A0.6 0.6 0 0 1 6 7.4V6.6A0.6 0.6 0 0 1 6.6 6ZM6.6 11H10.4A0.6 0.6 0 0 1 11 11.6V12.4A0.6 0.6 0 0 1 10.4 13H6.6A0.6 0.6 0 0 1 6 12.4V11.6A0.6 0.6 0 0 1 6.6 11ZM6.6 16H16.4A0.6 0.6 0 0 1 17 16.6V17.4A0.6 0.6 0 0 1 16.4 18H6.6A0.6 0.6 0 0 1 6 17.4V16.6A0.6 0.6 0 0 1 6.6 16Z"),
         IconSpec("OpenWith", "Birlikte aç: an arrow out of a box", "M13.5 4.5h6v6M19.5 4.5L11 13M10 5.5H6.5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V14"),
         IconSpec("Select", "Seç: a ticked circle", "M3.5 12A8.5 8.5 0 1 0 20.5 12A8.5 8.5 0 1 0 3.5 12ZM8 12.2 L10.8 15 L16 9.5"),
         IconSpec("Archive", "Arşiv", "M4.7 4.5H19.3A1.2 1.2 0 0 1 20.5 5.7V7.8A1.2 1.2 0 0 1 19.3 9H4.7A1.2 1.2 0 0 1 3.5 7.8V5.7A1.2 1.2 0 0 1 4.7 4.5ZM5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"),
