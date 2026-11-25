@@ -256,3 +256,10 @@ and report package sizes"; CI ondalık MB yazar) iki derleme için:
 - Karar sahibinde: ana indirme bağlantısını yayın APK'sına çevirmek telefona ~11,5 MB daha küçük ve
   daha hızlı bir uygulama kurar (emülatör testi zaten yayın APK'sını sınıyor); yükleme anahtarı
   eklenince yayın APK'sı farklı imzalanacağından o gün hata ayıklama kurulumunun üzerine kurulamaz.
+
+## Arayüz yazı tipi Inter: APK'ya ~0,6 MB (25 Kasım 2026)
+
+Bado tasarım dili ([TASARIM-DILI.md](TASARIM-DILI.md)) arayüzü Inter ile yazar. Inter `.so` içinde zaten var, ama
+motorun gömdüğü kopyaya Kotlin'den erişim yok ve ona ulaşmak için açılışta motor kitaplığını yüklemek açılışı
+yavaşlatırdı. Üç kesim (Regular, Medium, SemiBold; 1,25 MB) değiştirilmeden `res/font`'a kondu: APK içinde
+sıkıştırılmış ~0,6 MB. Yalnız kullanılan kesim, ilk çizimde okunur.
