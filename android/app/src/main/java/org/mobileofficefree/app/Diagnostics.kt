@@ -345,7 +345,7 @@ object Diagnostics {
         appendLine("Dil: ${java.util.Locale.getDefault().toLanguageTag()} · Saat dilimi: ${java.util.TimeZone.getDefault().id}")
         val theme = ThemeSettings.get(context)
         val reading = runCatching { ReadingSettings(context) }.getOrNull()
-        appendLine("Tema: ${theme.look} / ${theme.mode} · Gece modu: ${reading?.night} · Koyu sayfalar: ${reading?.darkPages}")
+        appendLine("Tema: ${theme.look} / ${theme.mode} · köşe ${theme.corners} · yoğunluk ${theme.density} · yazı ×${theme.textScale} · araç adları ${theme.toolLabels} · ana sayfa ${theme.homeLayout} · Gece modu: ${reading?.night} · Koyu sayfalar: ${reading?.darkPages}")
         val privacy = PrivacySettings.get(context)
         appendLine("Kilit: ${privacy.lockApp} · Ekran görüntüsü engeli: ${privacy.blockScreenshots} · Gizli mod: ${privacy.incognito}")
         appendLine("Tüm dosyalara erişim: ${DeviceFiles.hasAccess(context)}")
