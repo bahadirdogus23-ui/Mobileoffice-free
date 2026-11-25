@@ -96,18 +96,7 @@ private enum class HomeTab(val label: Int, val badge: String, val kind: Document
 }
 
 /** One colour per document family, used for badges and tabs. */
-fun DocumentKind.color(): Color = when (this) {
-    DocumentKind.WORD -> Color(0xFF2B6CD4)
-    DocumentKind.SHEET -> Color(0xFF1A7F45)
-    DocumentKind.SLIDES -> Color(0xFFBF4E17)
-    DocumentKind.PDF -> Color(0xFFD03A35)
-    DocumentKind.CAD -> Color(0xFF0B7A90)
-    DocumentKind.IMAGE -> Color(0xFF8E44AD)
-    DocumentKind.TEXT -> Color(0xFF546E7A)
-    DocumentKind.ARCHIVE -> Color(0xFF8D6E63)
-    DocumentKind.INVOICE -> Color(0xFF3949AB)
-    DocumentKind.OTHER -> Color(0xFF6B7280)
-}
+fun DocumentKind.color(): Color = ActiveLook.kindColor(this)
 
 internal fun DocumentKind.badge(): String = when (this) {
     DocumentKind.WORD -> "W"
@@ -122,7 +111,7 @@ internal fun DocumentKind.badge(): String = when (this) {
     DocumentKind.OTHER -> "?"
 }
 
-internal val UDF_COLOR = Color(0xFFB71C1C)
+internal val UDF_COLOR: Color get() = ActiveLook.udfColor
 
 /** Quick filters on the home tab for the families the bottom tabs do not have. */
 private enum class ExtraFilter(val label: Int) {

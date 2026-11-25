@@ -78,7 +78,7 @@ fun ToolItem(glyph: String, label: String, enabled: Boolean = true, onClick: () 
     } else {
         ToolItemFrame(label, enabled, false, onClick) { tint ->
             // A symbol in a fixed box: kept at its size at large font settings rather than clipped.
-            Text(glyph, fontSize = with(LocalDensity.current) { 17.dp.toSp() }, color = tint, fontFamily = InterFamily, maxLines = 1)
+            Text(glyph, fontSize = with(LocalDensity.current) { 17.dp.toSp() }, color = tint, fontFamily = ActiveLook.fontFamily, maxLines = 1)
         }
     }
 }

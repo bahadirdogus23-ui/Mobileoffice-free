@@ -431,7 +431,7 @@ internal fun Tool(
             Text(
                 glyph,
                 fontSize = glyphSize.sp,
-                fontFamily = InterFamily,
+                fontFamily = ActiveLook.fontFamily,
                 fontWeight = weight,
                 fontStyle = style,
                 textDecoration = decoration,

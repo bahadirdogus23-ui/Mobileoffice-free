@@ -4,9 +4,27 @@ BadoOffice'in kendine ait görünümü: renkler, biçimler, yoğunluk, yazı, si
 Vizyondaki 5. ilke ("Kendine ait bir görünüm", [VIZYON.md](VIZYON.md)) bu belgeyle uygulanır. Yeni bir ekran ya da
 düğme bu kurallara uyar; uymayan bir şey görürseniz bu belgeye göre düzeltin.
 
-Kod: `Theme.kt` (ayarlar, renk şeması, biçim ölçeği, yoğunluk, yazı), `BadoPalettes.kt` (paletler, saf Kotlin),
-`BadoComponents.kt` (ortak bileşenler), `SoftToolbar.kt` (alt araç çubuğu), `BadoIcons.kt` + `BadoIconData.kt`
-(simgeler), `ThemePicker.kt` ("Görünüm" ekranı). Testler: `BadoPaletteContrastTest`, `BadoIconDataTest`.
+## Tek tema tanımı (görünümü değiştirmek için tek yer)
+
+Bütün renkler, biçimler (köşe ölçeği), boyutlar (yoğunluk) ve yazı tipi **tek bir tanımdan** gelir:
+`android/app/src/main/java/org/mobileofficefree/app/BadoLook.kt`.
+
+- `interface BadoLook`: bir görünümün sağlaması gerekenler (`fontFamily`, `typography(scale)`,
+  `colorScheme(context, look, customAccent, darkness)`, `shapes(style)`, `materialShapes(style)`, `spacing(density)`,
+  `kindColor(kind)`, `udfColor`).
+- `object DefaultBadoLook`: bugünkü Bado görünümü (Inter, Türk paletleri, yaprak biçimi). Paletlerin renk değerleri
+  `BadoPalettes.kt`'de (saf veri, karşıtlık testli); yalnız bu nesne kullanır.
+- `val ActiveLook: BadoLook = DefaultBadoLook`: uygulamanın çizdiği görünüm. **Başka bir görünümü takmak için**
+  `BadoLook`'u uygulayan yeni bir nesne yazıp bu satırı ona çevirmek yeter; ekranlara dokunulmaz.
+
+Ekranlar renk ya da köşe yarıçapı yazmaz: `MaterialTheme.colorScheme/typography/shapes` ve `Bado.shapes`,
+`Bado.spacing`, `Bado.options` (Theme.kt) okur; `MobileOfficeTheme` bunları `ActiveLook`'tan doldurur. Kişinin
+seçimleri (palet, açık/koyu/Gece, köşe, yoğunluk, yazı boyutu, araç adları, liste/ızgara) `ThemeSettings`'te
+(Theme.kt) durur ve görünüme parametre olarak verilir; yeni bir görünüm de bunlara uyar.
+
+Öteki dosyalar: `BadoComponents.kt` (ortak bileşenler), `SoftToolbar.kt` (alt araç çubuğu), `BadoIcons.kt` +
+`BadoIconData.kt` (simgeler), `ThemePicker.kt` ("Görünüm" ekranı). Testler: `BadoPaletteContrastTest`,
+`BadoIconDataTest`.
 
 ## 1. Denetim: neler tutarsızdı (22 Kasım 2026)
 
@@ -185,3 +203,6 @@ Varsayılanlar: İznik, Otomatik, Orta, Rahat, adlar açık, Liste, %100. Ölç�
   sürdüğü için birleşmeden sonra taşınacak.
 - Slayt şekil menüsündeki ▭ ● ▲ ★ ♥ karakterleri şeklin kendisini gösterdiği için bilerek bırakıldı.
 - Uygulama simgesi (launcher) henüz yeni dile göre yeniden çizilmedi.
+- Sahibin beğendiği yeni tema (başka bir araçla tasarlandı) gelince `BadoLook` uygulayan yeni bir nesne olarak
+  takılacak ve `ActiveLook` ona çevrilecek; Türk paletleri "Renk paleti" seçenekleri olarak kalır, daha fazla
+  cilalanmadı.
