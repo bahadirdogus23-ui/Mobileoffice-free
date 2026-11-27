@@ -11,6 +11,7 @@ use pdfcraft_organize as organize;
 
 mod create;
 mod form;
+mod ocr_marks;
 mod redact_images;
 mod stamp;
 mod standin;
@@ -734,25 +735,77 @@ impl PdfDoc {
             merged
         })?;
         for hit in &hits {
-            let quads: Vec<[f64; 8]> = hit
-                .rects
-                .iter()
-                .map(|r| {
-                    let mut q = [0.0; 8];
-                    for (i, p) in [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]].into_iter().enumerate() {
-                        let [x, y] = self.user_strokes(hit.page, &[vec![[f64::from(p[0]), f64::from(p[1])]]]).map(|s| s[0][0])?;
-                        q[2 * i] = x;
-                        q[2 * i + 1] = y;
-                    }
-                    Ok(q)
-                })
-                .collect::<Result<_, PdfError>>()?;
-            let shape = annot::Shape::Redact { quads, overlay: String::new(), look: Default::default() };
-            let style = annot::Style::default_for(&shape);
-            self.annotate(hit.page, shape, style, String::new())?;
+            let rects: Vec<[f64; 4]> = hit.rects.iter().map(|r| r.map(f64::from)).collect();
+            self.mark_rects(hit.page, &rects)?;
         }
         self.text = None;
         Ok(hits)
+    }
+
+    /// Marks `rects` of `page` (fractions of the displayed page: left, top, right, bottom; y
+    /// down) for blacking out, as one mark. Nothing is removed until
+    /// [`PdfDoc::apply_redactions`].
+    pub fn mark_redaction_boxes(&mut self, page: u32, rects: &[[f64; 4]]) -> Result<u32, PdfError> {
+        self.refuse_restricted()?;
+        let rects: Vec<[f64; 4]> = rects
+            .iter()
+            .filter(|r| r.iter().all(|v| v.is_finite()))
+            .map(|r| [r[0].min(r[2]).clamp(0.0, 1.0), r[1].min(r[3]).clamp(0.0, 1.0), r[0].max(r[2]).clamp(0.0, 1.0), r[1].max(r[3]).clamp(0.0, 1.0)])
+            .filter(|r| r[2] > r[0] && r[3] > r[1])
+            .collect();
+        if rects.is_empty() {
+            return Ok(0);
+        }
+        self.mark_rects(page, &rects)?;
+        self.text = None;
+        Ok(1)
+    }
+
+    /// On a page without a text layer (a scan), marks every place of `kinds` and of `words`
+    /// among the `recognised` words (each its text and box as fractions of the displayed page,
+    /// in reading order, as text recognition reads them), matched as [`PdfDoc::mark_redactions`]
+    /// matches text. Returns the places marked.
+    pub fn mark_redactions_in_words(
+        &mut self,
+        page: u32,
+        recognised: &[(String, [f64; 4])],
+        kinds: &[Sensitive],
+        words: &[String],
+    ) -> Result<Vec<TextHit>, PdfError> {
+        self.refuse_restricted()?;
+        if page >= self.page_count()? {
+            return Err(PdfError::Edit("no such page".into()));
+        }
+        let hits: Vec<TextHit> = ocr_marks::find(recognised, kinds, words)
+            .into_iter()
+            .map(|rects| TextHit { page, rects: rects.iter().map(|r| r.map(|v| v as f32)).collect() })
+            .collect();
+        for hit in &hits {
+            let rects: Vec<[f64; 4]> = hit.rects.iter().map(|r| r.map(f64::from)).collect();
+            self.mark_rects(page, &rects)?;
+        }
+        self.text = None;
+        Ok(hits)
+    }
+
+    /// One black-out mark over `rects` (fractions of the displayed page) of `page`.
+    fn mark_rects(&mut self, page: u32, rects: &[[f64; 4]]) -> Result<(), PdfError> {
+        let quads: Vec<[f64; 8]> = rects
+            .iter()
+            .map(|r| {
+                let corners = [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]];
+                let user = self.user_strokes(page, &[corners.to_vec()])?;
+                let mut q = [0.0; 8];
+                for (i, [x, y]) in user[0].iter().enumerate() {
+                    q[2 * i] = *x;
+                    q[2 * i + 1] = *y;
+                }
+                Ok(q)
+            })
+            .collect::<Result<_, PdfError>>()?;
+        let shape = annot::Shape::Redact { quads, overlay: String::new(), look: Default::default() };
+        let style = annot::Style::default_for(&shape);
+        self.annotate(page, shape, style, String::new())
     }
 
     /// Drops every black-out mark not yet applied (the text under them stays).

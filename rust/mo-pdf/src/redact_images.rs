@@ -421,4 +421,6 @@ fn blackened_samples(doc: &Document, s: &Stream, cover: &Cover<'_>, role: Role, 
 }
 
 #[cfg(test)]
+mod scans;
+#[cfg(test)]
 mod tests;
