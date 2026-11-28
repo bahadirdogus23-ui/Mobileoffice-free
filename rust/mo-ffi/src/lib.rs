@@ -1042,12 +1042,152 @@ pub struct OcrWord {
     pub bottom: f64,
 }
 
-/// A table style the slide editor offers: its id (for `set_table_style`) and the theme colour it
-/// is made from (0xRRGGBB), for a swatch.
+/// One of PowerPoint's built-in table styles, as the slide editor's gallery offers it.
 #[derive(uniffi::Record)]
 pub struct SlideTableStyle {
+    /// The id for `set_table_style` ("medium2-accent3").
     pub id: String,
+    /// "none", "grid", "themed1", "themed2", "light1"…"light3", "medium1"…"medium4", "dark1", "dark2".
+    pub family: String,
+    /// 0 plain, else the accent (Dark Style 2: 1, 3, 5 for its accent pairs).
+    pub accent: u8,
+    /// Office's English name ("Medium Style 2 - Accent 3").
+    pub name: String,
+    /// The theme colour it is made from (0xRRGGBB).
     pub color: u32,
+    /// A `preview_rows`×`preview_cols` sample table in the style, row by row.
+    pub preview: Vec<SlideTablePreviewCell>,
+    pub preview_rows: u32,
+    pub preview_cols: u32,
+}
+
+/// A cell of a style's sample table: fill and text colour as 0xAARRGGBB (opaque), borders left,
+/// right, top, bottom (alpha 0 for none).
+#[derive(uniffi::Record)]
+pub struct SlideTablePreviewCell {
+    pub fill: u32,
+    pub text: u32,
+    pub left: u32,
+    pub right: u32,
+    pub top: u32,
+    pub bottom: u32,
+}
+
+/// The parts of a table its style marks out (PowerPoint's Table Design check boxes).
+#[derive(uniffi::Record)]
+pub struct SlideTableOptions {
+    pub header_row: bool,
+    pub total_row: bool,
+    pub banded_rows: bool,
+    pub first_column: bool,
+    pub last_column: bool,
+    pub banded_columns: bool,
+}
+
+/// A table's size, style and options.
+#[derive(uniffi::Record)]
+pub struct SlideTableInfo {
+    pub rows: u32,
+    pub cols: u32,
+    /// The built-in style's id, or "" for a style of the file's own.
+    pub style: String,
+    pub style_name: String,
+    pub options: SlideTableOptions,
+}
+
+/// A rectangle of table cells, corners included.
+#[derive(uniffi::Record)]
+pub struct SlideCellRange {
+    pub first_row: u32,
+    pub first_col: u32,
+    pub last_row: u32,
+    pub last_col: u32,
+}
+
+/// How a table cell looks now, for the format tools.
+#[derive(uniffi::Record)]
+pub struct SlideCellState {
+    pub bold: bool,
+    pub italic: bool,
+    /// 0 left, 1 centre, 2 right, 3 justified.
+    pub align_h: u8,
+    /// 0 top, 1 middle, 2 bottom.
+    pub align_v: u8,
+    pub row_span: u32,
+    pub col_span: u32,
+    /// Its own fill (0xRRGGBB), none when the style fills it.
+    pub fill: Option<u32>,
+    pub margin_left: f64,
+    pub margin_right: f64,
+    pub margin_top: f64,
+    pub margin_bottom: f64,
+}
+
+/// A change to a table's rows, columns or merged cells at the selected cells.
+#[derive(uniffi::Enum)]
+pub enum SlideTableEdit {
+    InsertRowAbove,
+    InsertRowBelow,
+    InsertColumnLeft,
+    InsertColumnRight,
+    DeleteRows,
+    DeleteColumns,
+    Merge,
+    Split,
+    DistributeRows,
+    DistributeColumns,
+}
+
+/// Which borders of the selected cells a border change applies to.
+#[derive(uniffi::Enum)]
+pub enum SlideBorders {
+    All,
+    Outer,
+    Inner,
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+/// A change to the look of the selected table cells.
+#[derive(uniffi::Enum)]
+pub enum SlideCellFormat {
+    /// 0xRRGGBB, or none for no fill (the slide shows through).
+    Fill { rgb: Option<u32> },
+    /// Lines of 0xRRGGBB, `width` points wide.
+    Borders { which: SlideBorders, rgb: u32, width: f64 },
+    /// No lines (the style's hidden too).
+    NoBorders { which: SlideBorders },
+    /// 0 left, 1 centre, 2 right, 3 justified.
+    AlignH { align: u8 },
+    /// 0 top, 1 middle, 2 bottom.
+    AlignV { align: u8 },
+    /// Points.
+    Margins { left: f64, right: f64, top: f64, bottom: f64 },
+    TextColor { rgb: u32 },
+    Bold { on: bool },
+    Italic { on: bool },
+    /// Every letter `step` points larger (smaller when negative).
+    TextSize { step: f64 },
+    /// Fill and borders back to the table style's.
+    ClearFormatting,
+}
+
+fn deck_range(r: &SlideCellRange) -> mo_deck::CellRange {
+    mo_deck::CellRange { r0: r.first_row, c0: r.first_col, r1: r.last_row, c1: r.last_col }
+}
+
+fn deck_borders(b: SlideBorders) -> mo_deck::BorderSet {
+    match b {
+        SlideBorders::All => mo_deck::BorderSet::All,
+        SlideBorders::Outer => mo_deck::BorderSet::Outer,
+        SlideBorders::Inner => mo_deck::BorderSet::Inner,
+        SlideBorders::Top => mo_deck::BorderSet::Top,
+        SlideBorders::Bottom => mo_deck::BorderSet::Bottom,
+        SlideBorders::Left => mo_deck::BorderSet::Left,
+        SlideBorders::Right => mo_deck::BorderSet::Right,
+    }
 }
 
 /// An object on a slide that can be moved: its id, its box in points and what it is.
@@ -1210,16 +1350,123 @@ impl SlidesDocument {
         Ok(self.doc().arrange_object(slide, id, to_front)?)
     }
 
-    /// The table styles offered for tables on `slide` (PowerPoint's built-in Medium Style 2 in
-    /// the theme's accents and dark text colour), with their colours in its theme.
-    pub fn table_styles(&self, slide: u32) -> Result<Vec<SlideTableStyle>, MoError> {
-        Ok(self.doc().table_style_choices(slide)?.into_iter().map(|c| SlideTableStyle { id: c.id, color: c.color }).collect())
+    /// PowerPoint's 74 built-in table styles, coloured from `slide`'s theme, with previews showing
+    /// table `table`'s parts (header row, banded rows…) as they are on.
+    pub fn table_styles(&self, slide: u32, table: Option<u32>) -> Result<Vec<SlideTableStyle>, MoError> {
+        Ok(self
+            .doc()
+            .table_style_choices(slide, table)?
+            .into_iter()
+            .map(|c| SlideTableStyle {
+                id: c.id,
+                family: c.family,
+                accent: c.accent,
+                name: c.name,
+                color: c.color,
+                preview: c
+                    .preview
+                    .into_iter()
+                    .map(|p| SlideTablePreviewCell { fill: p.fill, text: p.text, left: p.borders[0], right: p.borders[1], top: p.borders[2], bottom: p.borders[3] })
+                    .collect(),
+                preview_rows: mo_deck::PREVIEW_ROWS as u32,
+                preview_cols: mo_deck::PREVIEW_COLS as u32,
+            })
+            .collect())
     }
 
-    /// Gives table `id` on `slide` the table style `style` (an id from `table_styles`), with its
-    /// header row and banded rows on; the table's own cell fills are taken off.
+    /// Gives table `id` on `slide` the built-in style `style` (an id from `table_styles`); the
+    /// parts it has on stay on, its own cell fills are taken off. Saved with the style's GUID and
+    /// definition, as PowerPoint writes it.
     pub fn set_table_style(&self, slide: u32, id: u32, style: String) -> Result<(), MoError> {
         Ok(self.doc().set_table_style(slide, id, &style)?)
+    }
+
+    /// Table `id`'s size, style and options.
+    pub fn table_info(&self, slide: u32, id: u32) -> Result<SlideTableInfo, MoError> {
+        let i = self.doc().table_info(slide, id)?;
+        let o = i.options;
+        Ok(SlideTableInfo {
+            rows: i.rows,
+            cols: i.cols,
+            style: i.style,
+            style_name: i.style_name,
+            options: SlideTableOptions {
+                header_row: o.first_row,
+                total_row: o.last_row,
+                banded_rows: o.band_row,
+                first_column: o.first_col,
+                last_column: o.last_col,
+                banded_columns: o.band_col,
+            },
+        })
+    }
+
+    /// Turns the parts of table `id`'s style on or off.
+    pub fn set_table_options(&self, slide: u32, id: u32, options: SlideTableOptions) -> Result<(), MoError> {
+        let o = mo_deck::TableOptions {
+            first_row: options.header_row,
+            last_row: options.total_row,
+            band_row: options.banded_rows,
+            first_col: options.first_column,
+            last_col: options.last_column,
+            band_col: options.banded_columns,
+        };
+        Ok(self.doc().set_table_options(slide, id, o)?)
+    }
+
+    /// How cell (`row`, `col`) of table `id` looks now.
+    pub fn cell_state(&self, slide: u32, id: u32, row: u32, col: u32) -> Result<SlideCellState, MoError> {
+        let c = self.doc().cell_state(slide, id, row, col)?;
+        Ok(SlideCellState {
+            bold: c.bold,
+            italic: c.italic,
+            align_h: c.align_h,
+            align_v: c.align_v,
+            row_span: c.row_span,
+            col_span: c.col_span,
+            fill: c.fill,
+            margin_left: c.margins[0],
+            margin_right: c.margins[1],
+            margin_top: c.margins[2],
+            margin_bottom: c.margins[3],
+        })
+    }
+
+    /// Inserts or deletes rows or columns, merges or splits cells, or evens out rows or columns
+    /// at the selected cells of table `id`; returns the cells to select after it.
+    pub fn edit_table(&self, slide: u32, id: u32, selection: SlideCellRange, edit: SlideTableEdit) -> Result<SlideCellRange, MoError> {
+        let edit = match edit {
+            SlideTableEdit::InsertRowAbove => mo_deck::TableEdit::InsertRowAbove,
+            SlideTableEdit::InsertRowBelow => mo_deck::TableEdit::InsertRowBelow,
+            SlideTableEdit::InsertColumnLeft => mo_deck::TableEdit::InsertColLeft,
+            SlideTableEdit::InsertColumnRight => mo_deck::TableEdit::InsertColRight,
+            SlideTableEdit::DeleteRows => mo_deck::TableEdit::DeleteRows,
+            SlideTableEdit::DeleteColumns => mo_deck::TableEdit::DeleteCols,
+            SlideTableEdit::Merge => mo_deck::TableEdit::Merge,
+            SlideTableEdit::Split => mo_deck::TableEdit::Split,
+            SlideTableEdit::DistributeRows => mo_deck::TableEdit::DistributeRows,
+            SlideTableEdit::DistributeColumns => mo_deck::TableEdit::DistributeCols,
+        };
+        let r = self.doc().edit_table(slide, id, deck_range(&selection), edit)?;
+        Ok(SlideCellRange { first_row: r.r0, first_col: r.c0, last_row: r.r1, last_col: r.c1 })
+    }
+
+    /// Changes the look of the selected cells of table `id`.
+    pub fn format_cells(&self, slide: u32, id: u32, selection: SlideCellRange, format: SlideCellFormat) -> Result<(), MoError> {
+        let f = match format {
+            SlideCellFormat::Fill { rgb } => mo_deck::CellFormat::Fill(rgb),
+            SlideCellFormat::Borders { which, rgb, width } => mo_deck::CellFormat::Borders { set: deck_borders(which), color: rgb, width },
+            SlideCellFormat::NoBorders { which } => mo_deck::CellFormat::NoBorders(deck_borders(which)),
+            SlideCellFormat::AlignH { align } => mo_deck::CellFormat::AlignH(align),
+            SlideCellFormat::AlignV { align } => mo_deck::CellFormat::AlignV(align),
+            SlideCellFormat::Margins { left, right, top, bottom } => mo_deck::CellFormat::Margins([left, right, top, bottom]),
+            SlideCellFormat::TextColor { rgb } => mo_deck::CellFormat::TextColor(rgb),
+            SlideCellFormat::Bold { on } => mo_deck::CellFormat::Bold(on),
+            SlideCellFormat::Italic { on } => mo_deck::CellFormat::Italic(on),
+            SlideCellFormat::TextSize { step } => mo_deck::CellFormat::TextSize(step),
+            SlideCellFormat::ClearFormatting => mo_deck::CellFormat::ClearFormatting,
+        };
+        Ok(self.doc().format_cells(slide, id, deck_range(&selection), &f)?)
     }
 
     /// Changes the look of object `id`'s text or box.
