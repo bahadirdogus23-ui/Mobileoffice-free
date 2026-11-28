@@ -449,7 +449,7 @@ fn scans_drawn_through_forms_shared_or_inherited() {
         let mut fd = Dict::new();
         fd.set(b"Type".to_vec(), Object::name("XObject"));
         fd.set(b"Subtype".to_vec(), Object::name("Form"));
-        fd.set(b"BBox".to_vec(), nums(&[0.0, 0.0, PW, PH]));
+        fd.set(b"BBox".to_vec(), nums(&[0.0, 0.0, 2.0 * PW, 2.0 * PH]));
         if let Some(m) = matrix {
             fd.set(b"Matrix".to_vec(), nums(&m));
         }
