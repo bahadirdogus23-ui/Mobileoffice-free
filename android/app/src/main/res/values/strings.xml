@@ -261,7 +261,7 @@
         <item quantity="one">%d place is marked (red frame on the page).</item>
         <item quantity="other">%d places are marked (red frames on the page).</item>
     </plurals>
-    <string name="redact_before_save">Some places are marked but not yet blacked out. Black them out first, or the text under them is saved.</string>
+    <string name="redact_before_save">Apply or clear the pending redaction marks before creating an output.</string>
     <plurals name="redact_unreadable_images">
         <item quantity="one">A mark covers part of a picture whose format cannot be read (such as JPEG 2000 or a CMYK JPEG). Removing the picture would also destroy what lies outside the mark, so nothing was blacked out; the marks are still there.</item>
         <item quantity="other">The marks cover part of %d pictures whose format cannot be read (such as JPEG 2000 or a CMYK JPEG). Removing them would also destroy what lies outside the marks, so nothing was blacked out; the marks are still there.</item>
@@ -704,6 +704,7 @@
     <string name="ocr_done">%1$d pages made searchable (%2$d words). Save to keep it.</string>
     <string name="ocr_nothing">No readable new text was found in the pictures.</string>
     <string name="ocr_page_failed">Page %1$d could not be read for text recognition. The operation was not completed.</string>
+    <string name="redact_scan_images_hint">When off, only PDF text is searched. Searching text in scanned pages and photos takes longer.</string>
     <string name="redact_scan_images">Also recognise text in pictures (OCR)</string>
     <string name="attachments">Attachments</string>
     <string name="attachment_open">Open</string>
@@ -833,4 +834,10 @@
     <string name="search_contents_no_readable">None of these files could be searched.</string>
     <string name="search_contents_skipped">Files skipped (too large or unreadable): %1$d</string>
     <string name="search_contents_limited">Search stopped at the first %1$d matches.</string>
+    <string name="pdf_align_box">Align to page</string>
+    <string name="pdf_edit_box">Edit text box</string>
+    <string name="redact_draw_area">Draw a redaction area</string>
+    <string name="redact_draw_hint">Drag across the page to select the area.</string>
+    <string name="redact_mark_area">Mark area</string>
+    <string name="pdf_preview_changed">The PDF changed or its preview is unavailable. Start printing again from the current preview.</string>
 </resources>

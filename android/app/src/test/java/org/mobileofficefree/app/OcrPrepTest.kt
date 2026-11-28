@@ -92,6 +92,21 @@ class OcrPrepTest {
     }
 
     @Test
+    fun darkHeadingsDoNotEraseLighterStrokesOnWhitePaper() {
+        val w = 400
+        val gray = IntArray(w * 200) { i ->
+            when {
+                i / w in 25..45 && i % w in 40..280 -> 0
+                i / w in 105..110 && i % w in 40..240 -> 175
+                else -> 255
+            }
+        }
+        val ink = OcrImage.binarize(gray, w, 200)
+        assertEquals(0, ink[108 * w + 120])
+        assertEquals(255, ink[115 * w + 120])
+    }
+
+    @Test
     fun preparedPixelsAreOpaqueBlackOrWhite() {
         val argb = IntArray(64 * 64) { i -> if ((i % 64) in 20..24) 0xFF202020.toInt() else 0xFFE0E0E0.toInt() }
         val out = OcrImage.prepare(argb, 64, 64)

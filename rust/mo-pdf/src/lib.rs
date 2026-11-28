@@ -834,6 +834,20 @@ impl PdfDoc {
         Ok(hits)
     }
 
+    /// Marks a rectangle in displayed page coordinates for later permanent redaction.
+    pub fn mark_redaction_area(&mut self, page: u32, rect: [f64; 4]) -> Result<(), PdfError> {
+        let [left, top, right, bottom] = rect;
+        if !rect.iter().all(|v| (0.0..=1.0).contains(v)) || left >= right || top >= bottom {
+            return Err(PdfError::Edit("invalid redaction rectangle".into()));
+        }
+        let corners = vec![[left, top], [right, top], [left, bottom], [right, bottom]];
+        let strokes = self.user_strokes(page, &[corners])?;
+        let quad = std::array::from_fn(|i| strokes[0][i / 2][i % 2]);
+        let shape = annot::Shape::Redact { quads: vec![quad], overlay: String::new(), look: Default::default() };
+        let style = annot::Style::default_for(&shape);
+        self.annotate(page, shape, style, String::new())
+    }
+
     /// Drops every black-out mark not yet applied (the text under them stays).
     pub fn clear_redaction_marks(&mut self) -> Result<u32, PdfError> {
         self.text = None;

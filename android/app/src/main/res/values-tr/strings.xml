@@ -260,7 +260,7 @@
         <item quantity="one">%d yer işaretli (sayfada kırmızı çerçeve).</item>
         <item quantity="other">%d yer işaretli (sayfada kırmızı çerçeve).</item>
     </plurals>
-    <string name="redact_before_save">İşaretli yerler henüz karartılmadı. Önce karartın; yoksa altlarındaki yazı da kaydedilir.</string>
+    <string name="redact_before_save">Çıktı almadan önce bekleyen karartmaları uygulayın veya işaretleri kaldırın.</string>
     <plurals name="redact_unreadable_images">
         <item quantity="one">İşaretli yerlerden biri bir resmin yalnızca bir kısmını örtüyor ve bu resmin biçimi okunamıyor (ör. JPEG 2000 ya da CMYK JPEG). Resmi silmek işaretin dışında kalan kısmı da yok edeceği için hiçbir şey karartılmadı; işaretler duruyor.</item>
         <item quantity="other">İşaretli yerler %d resmin yalnızca bir kısmını örtüyor ve bu resimlerin biçimi okunamıyor (ör. JPEG 2000 ya da CMYK JPEG). Resimleri silmek işaretin dışında kalan kısımları da yok edeceği için hiçbir şey karartılmadı; işaretler duruyor.</item>
@@ -703,6 +703,7 @@
     <string name="ocr_done">%1$d sayfa aranabilir yapıldı (%2$d kelime). Korumak için kaydedin.</string>
     <string name="ocr_nothing">Resimlerde okunabilir yeni metin bulunamadı.</string>
     <string name="ocr_page_failed">%1$d. sayfa metin tanıma için okunamadı. İşlem tamamlanmadı.</string>
+    <string name="redact_scan_images_hint">Kapalıyken PDF’nin metninde arama yapılır. Taranmış sayfa ve fotoğraflardaki yazıları da aramak daha uzun sürer.</string>
     <string name="redact_scan_images">Resimlerdeki yazıları da tara (OCR)</string>
     <string name="attachments">Ekler</string>
     <string name="attachment_open">Aç</string>
@@ -832,4 +833,10 @@
     <string name="search_contents_no_readable">Bu dosyaların içeriği okunamadı.</string>
     <string name="search_contents_skipped">Boyutu veya okuma hatası nedeniyle atlanan dosya sayısı: %1$d</string>
     <string name="search_contents_limited">İlk %1$d eşleşme gösteriliyor.</string>
+    <string name="pdf_align_box">Sayfaya hizala</string>
+    <string name="pdf_edit_box">Metin kutusunu düzenle</string>
+    <string name="redact_draw_area">Karartılacak alanı çiz</string>
+    <string name="redact_draw_hint">Sayfada sürükleyerek alanı seç.</string>
+    <string name="redact_mark_area">Alanı işaretle</string>
+    <string name="pdf_preview_changed">PDF değişti veya önizleme kullanılamıyor. Güncel önizleme üzerinden yeniden deneyin.</string>
 </resources>

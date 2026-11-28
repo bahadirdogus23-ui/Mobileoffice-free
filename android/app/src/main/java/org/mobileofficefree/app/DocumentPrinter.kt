@@ -37,10 +37,13 @@ object DocumentPrinter {
 
     fun print(context: Context, vm: PagedViewModel, state: PagedUiState) {
         start(context, state.fileName, state.pages.size, vm.viewModelScope) { dest, cancel ->
-            if (vm.printsOriginal) {
+            val original = if (vm is PdfViewModel) vm.checkPrint(state) else vm.printsOriginal
+            if (original) {
                 copy(context, state.uri, dest)
             } else {
-                drawPages(dest, cancel, state.pages) { i, widthPx -> vm.renderForPrint(i, widthPx) }
+                drawPages(dest, cancel, state.pages) { i, widthPx ->
+                    if (vm is PdfViewModel) vm.renderPrintPage(state, i, widthPx) else vm.renderForPrint(i, widthPx)
+                }
             }
         }
     }

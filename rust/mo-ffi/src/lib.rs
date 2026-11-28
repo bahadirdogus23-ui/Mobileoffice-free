@@ -1903,6 +1903,12 @@ impl PdfDocument {
         Ok(text_hits(self.doc().mark_redactions(&kinds, &words)?))
     }
 
+    /// Marks a displayed page rectangle for a later black-out.
+    pub fn mark_redaction_area(&self, page: u32, rect: PageRect) -> Result<(), MoError> {
+        let bounds = [rect.left, rect.top, rect.right, rect.bottom].map(f64::from);
+        Ok(self.doc().mark_redaction_area(page, bounds)?)
+    }
+
     /// Drops the black-out marks not yet applied; returns how many.
     pub fn clear_redaction_marks(&self) -> Result<u32, MoError> {
         Ok(self.doc().clear_redaction_marks()?)

@@ -357,3 +357,53 @@ fn ocr_blackout_covers_the_recognition_box_on_cropped_rotated_pages() {
         }
     }
 }
+
+#[test]
+fn manual_area_blacks_out_only_the_selected_pixels_on_a_rotated_scan() {
+    let crop = [30.0, 40.0, 555.0, 800.0];
+    for turn in [0, 90, 180, 270] {
+        let mut doc = PdfDoc::open(scanned_page(jpeg_scan("DeviceRGB")), None).unwrap();
+        let page = pdfcraft_annot::page_refs(&doc.doc).unwrap()[0];
+        doc.doc
+            .update_dict(page, |d| {
+                d.set(b"CropBox".to_vec(), Object::Array(crop.map(Object::Real).to_vec()));
+                d.set(b"Rotate".to_vec(), Object::Int(turn));
+            })
+            .unwrap();
+        assert!(doc.page_text(0).unwrap().trim().is_empty());
+        assert!(doc.mark_redaction_area(0, [0.20, 0.25, 0.16, 0.45]).is_err());
+        assert!(doc.mark_redaction_area(0, [0.20, f64::NAN, 0.40, 0.45]).is_err());
+        assert_eq!(doc.redaction_marks(), 0);
+        doc.mark_redaction_area(0, [0.20, 0.25, 0.40, 0.45]).unwrap();
+        assert_eq!(doc.redaction_marks(), 1);
+
+        let marked = doc.save().unwrap();
+        let mut pending = PdfDoc::open(marked.clone(), None).unwrap();
+        assert_eq!(pending.clear_redaction_marks().unwrap(), 1);
+        assert_eq!(pending.redaction_marks(), 0);
+        let mut reopened = PdfDoc::open(marked, None).unwrap();
+        assert_eq!(reopened.apply_redactions().unwrap(), 1);
+        let saved = PdfDoc::open(reopened.save().unwrap(), None).unwrap();
+        assert_eq!(saved.redaction_marks(), 0);
+
+        let samples = |d: &PdfDoc| {
+            let scan = picture_of(&d.doc, i64::from(W));
+            pdfcraft_optimize::decode_samples(&d.doc, &scan, &mut ImageBudget::new(&d.doc)).unwrap().data
+        };
+        let sample_offset = |point| {
+            let [x, y] = crate::user_point(crop, turn, point);
+            let (ix, iy) = ((x / 595.0 * f64::from(W)) as usize, ((842.0 - y) / 842.0 * f64::from(H)) as usize);
+            (iy * W as usize + ix) * 3
+        };
+        let inside = sample_offset([0.30, 0.35]);
+        let outside = sample_offset([0.48, 0.53]);
+        let after = samples(&saved);
+        let unchanged = samples(&pending);
+        assert!(unchanged[inside..inside + 3].iter().any(|&v| v > 100), "clearing a mark preserves the scan");
+        assert!(after[inside..inside + 3].iter().all(|&v| v < 15), "rotation {turn}");
+        // JPEG re-encoding can change the decoded samples slightly even far from the mark.
+        for (a, b) in after[outside..outside + 3].iter().zip(&unchanged[outside..outside + 3]) {
+            assert!(a.abs_diff(*b) <= 8, "rotation {turn}: {a} vs {b}");
+        }
+    }
+}
