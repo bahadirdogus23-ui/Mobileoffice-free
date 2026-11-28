@@ -651,3 +651,14 @@ fn a_picture_that_cannot_be_read_still_refuses_and_changes_nothing() {
     assert_eq!(doc.apply_redactions(), Err(PdfError::Unredactable(1)));
     assert_eq!(doc.save().unwrap(), before);
 }
+
+#[test]
+fn the_smoke_tests_scanned_sample_round_trips() {
+    // scripts/make_smoke_samples.py's mo-save-scan.pdf, when given (MO_SMOKE_SCAN): blacked out
+    // as the emulator smoke test does it, written to MO_SMOKE_SCAN_OUT for its Poppler check.
+    let (Ok(input), Ok(output)) = (std::env::var("MO_SMOKE_SCAN"), std::env::var("MO_SMOKE_SCAN_OUT")) else { return };
+    let mut doc = PdfDoc::open(std::fs::read(input).unwrap(), None).unwrap();
+    assert_eq!(doc.mark_redactions(&[], &["GIZLI-4815".to_string()]).unwrap().len(), 1);
+    assert_eq!(doc.apply_redactions().unwrap(), 1);
+    std::fs::write(output, doc.save().unwrap()).unwrap();
+}
