@@ -312,7 +312,8 @@ impl Clr {
         c
     }
     fn xml(self, out: &mut String) {
-        let mods: Vec<(&str, i32)> = [("tint", self.tint), ("shade", self.shade), ("alpha", self.alpha)].into_iter().filter_map(|(n, v)| v.map(|v| (n, v))).collect();
+        let mods: Vec<(&str, i32)> =
+            [("tint", self.tint), ("shade", self.shade), ("alpha", self.alpha)].into_iter().filter_map(|(n, v)| v.map(|v| (n, v))).collect();
         if mods.is_empty() {
             out.push_str(&format!(r#"<a:schemeClr val="{}"/>"#, slot_xml(self.slot)));
             return;
@@ -556,7 +557,8 @@ fn spec(b: &Builtin) -> Spec {
         // White text on dark cells. The plain style is made from the dark text colour, lightened
         // (a shade of black would stay black).
         Family::Dark1 => {
-            let (whole, band, side) = if plain { (dk1.tint(80000), dk1.tint(65000), dk1.tint(50000)) } else { (a.shade(20000), a.shade(40000), a.shade(60000)) };
+            let (whole, band, side) =
+                if plain { (dk1.tint(80000), dk1.tint(65000), dk1.tint(50000)) } else { (a.shade(20000), a.shade(40000), a.shade(60000)) };
             vec![
                 Part::new(WholeTbl).text(lt1).fill(whole),
                 Part::new(Band1H).fill(band),
@@ -628,7 +630,7 @@ pub fn drop_unused(pres: &mut Presentation) -> bool {
     let before = pres.table_styles.len();
     pres.table_styles.retain(|d| {
         let ours = Builtin::of(&d.id).is_some_and(|b| b.guid == d.id && d.raw == b.definition().raw);
-        !ours || styles.iter().any(|s| *s == d.id)
+        !ours || styles.contains(&d.id)
     });
     pres.table_styles.len() != before
 }
@@ -754,7 +756,12 @@ pub fn preview(b: &Builtin, opts: TableOptions, color: &dyn Fn(&ColorRef) -> Rgb
                 if let Some(t) = p.text {
                     text = Some(color(&t.color_ref()));
                 }
-                let pick = [if c == c0 { LEFT } else { INSIDE_V }, if c == c1 { RIGHT } else { INSIDE_V }, if r == r0 { TOP } else { INSIDE_H }, if r == r1 { BOTTOM } else { INSIDE_H }];
+                let pick = [
+                    if c == c0 { LEFT } else { INSIDE_V },
+                    if c == c1 { RIGHT } else { INSIDE_V },
+                    if r == r0 { TOP } else { INSIDE_H },
+                    if r == r1 { BOTTOM } else { INSIDE_H },
+                ];
                 for (side, i) in pick.iter().enumerate() {
                     if let Some((bc, _)) = p.borders[*i] {
                         borders[side] = Some(color(&bc.color_ref()));

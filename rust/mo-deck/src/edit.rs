@@ -45,7 +45,13 @@ pub fn text_shapes(pres: &Presentation, index: usize) -> Result<Vec<TextShape>, 
 /// The text shapes in `s` (itself, or inside it when it is a group), `x` being where `s` is
 /// on the slide. A group's children are placed through its child coordinate space; `gy` is how
 /// much the groups around `s` stretch it vertically.
-fn collect_text(s: &deckcraft_model::Shape, x: deckcraft_model::Xfrm, ctx: Option<&deckcraft_model::resolve::Ctx>, gy: f64, out: &mut Vec<TextShape>) {
+fn collect_text(
+    s: &deckcraft_model::Shape,
+    x: deckcraft_model::Xfrm,
+    ctx: Option<&deckcraft_model::resolve::Ctx>,
+    gy: f64,
+    out: &mut Vec<TextShape>,
+) {
     match &s.kind {
         ShapeKind::Shape if s.text.is_some() => out.push(TextShape {
             id: s.id.0,
@@ -575,7 +581,8 @@ pub fn set_cell_text(pres: &mut Presentation, index: usize, id: u32, row: u32, c
     let cell = t.rows.get_mut(row as usize).and_then(|r| r.cells.get_mut(col as usize)).ok_or_else(|| edit_err("no such cell"))?;
     // Text typed into an empty cell takes the look the cell was given (alignment, letters).
     let was_empty = cell.text.is_empty();
-    let look = cell.text.paragraphs.first().map(|p| (p.props.clone(), p.runs.first().map(|r| r.props.clone()).unwrap_or_else(|| p.end_props.clone())));
+    let look =
+        cell.text.paragraphs.first().map(|p| (p.props.clone(), p.runs.first().map(|r| r.props.clone()).unwrap_or_else(|| p.end_props.clone())));
     deckcraft_model::edit::replace_text(&mut cell.text, text);
     if let (true, Some((para, run))) = (was_empty, look) {
         for p in &mut cell.text.paragraphs {

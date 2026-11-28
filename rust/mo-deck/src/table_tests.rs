@@ -149,7 +149,7 @@ fn style_options_turn_parts_of_the_style_on_and_off() {
     assert!(slide.contains(r#"<a:tblPr firstCol="1" lastRow="1" lastCol="1" bandCol="1">"#), "{slide}");
     assert_eq!(DeckDoc::open(&bytes).unwrap().table_info(0, TABLE).unwrap().options, on);
     assert!(d.undo());
-    assert_eq!(d.table_info(0, TABLE).unwrap().options.first_row, true);
+    assert!(d.table_info(0, TABLE).unwrap().options.first_row);
     assert!(d.redo());
     assert_eq!(d.table_info(0, TABLE).unwrap().options, on);
 }

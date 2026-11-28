@@ -1154,22 +1154,47 @@ pub enum SlideBorders {
 #[derive(uniffi::Enum)]
 pub enum SlideCellFormat {
     /// 0xRRGGBB, or none for no fill (the slide shows through).
-    Fill { rgb: Option<u32> },
+    Fill {
+        rgb: Option<u32>,
+    },
     /// Lines of 0xRRGGBB, `width` points wide.
-    Borders { which: SlideBorders, rgb: u32, width: f64 },
+    Borders {
+        which: SlideBorders,
+        rgb: u32,
+        width: f64,
+    },
     /// No lines (the style's hidden too).
-    NoBorders { which: SlideBorders },
+    NoBorders {
+        which: SlideBorders,
+    },
     /// 0 left, 1 centre, 2 right, 3 justified.
-    AlignH { align: u8 },
+    AlignH {
+        align: u8,
+    },
     /// 0 top, 1 middle, 2 bottom.
-    AlignV { align: u8 },
+    AlignV {
+        align: u8,
+    },
     /// Points.
-    Margins { left: f64, right: f64, top: f64, bottom: f64 },
-    TextColor { rgb: u32 },
-    Bold { on: bool },
-    Italic { on: bool },
+    Margins {
+        left: f64,
+        right: f64,
+        top: f64,
+        bottom: f64,
+    },
+    TextColor {
+        rgb: u32,
+    },
+    Bold {
+        on: bool,
+    },
+    Italic {
+        on: bool,
+    },
     /// Every letter `step` points larger (smaller when negative).
-    TextSize { step: f64 },
+    TextSize {
+        step: f64,
+    },
     /// Fill and borders back to the table style's.
     ClearFormatting,
 }
@@ -1366,7 +1391,14 @@ impl SlidesDocument {
                 preview: c
                     .preview
                     .into_iter()
-                    .map(|p| SlideTablePreviewCell { fill: p.fill, text: p.text, left: p.borders[0], right: p.borders[1], top: p.borders[2], bottom: p.borders[3] })
+                    .map(|p| SlideTablePreviewCell {
+                        fill: p.fill,
+                        text: p.text,
+                        left: p.borders[0],
+                        right: p.borders[1],
+                        top: p.borders[2],
+                        bottom: p.borders[3],
+                    })
                     .collect(),
                 preview_rows: mo_deck::PREVIEW_ROWS as u32,
                 preview_cols: mo_deck::PREVIEW_COLS as u32,

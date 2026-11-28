@@ -81,7 +81,11 @@ pub enum CellFormat {
     /// Filled with 0xRRGGBB, or with nothing (the slide shows through).
     Fill(Option<u32>),
     /// Lines of 0xRRGGBB, `width` points wide, on the borders `set` names.
-    Borders { set: BorderSet, color: u32, width: f64 },
+    Borders {
+        set: BorderSet,
+        color: u32,
+        width: f64,
+    },
     /// No lines on the borders `set` names (the style's are hidden too).
     NoBorders(BorderSet),
     /// 0 left, 1 centre, 2 right, 3 justified.
@@ -211,10 +215,11 @@ fn fit_frame(shape: &mut Shape) {
 /// (a header row and banded rows when `id` is not a table).
 pub fn table_style_choices(pres: &Presentation, index: usize, id: Option<u32>) -> Result<Vec<TableStyleChoice>, DeckError> {
     let slide = pres.slides.get(index).ok_or(DeckError::NoSlide(index as u32))?;
-    let opts = id
-        .and_then(|id| table_ref(pres, index, id).ok())
-        .map(TableOptions::of)
-        .unwrap_or(TableOptions { first_row: true, band_row: true, ..Default::default() });
+    let opts = id.and_then(|id| table_ref(pres, index, id).ok()).map(TableOptions::of).unwrap_or(TableOptions {
+        first_row: true,
+        band_row: true,
+        ..Default::default()
+    });
     let ctx = deckcraft_model::resolve::Ctx::for_slide(pres, slide);
     let theme = pres.master_for(slide).map(|(m, _)| &m.theme.colors);
     let color = |c: &ColorRef| -> Rgba {
@@ -283,9 +288,9 @@ pub fn set_table_options(pres: &mut Presentation, index: usize, id: u32, o: Tabl
 pub fn table_info(pres: &Presentation, index: usize, id: u32) -> Result<TableInfo, DeckError> {
     let t = table_ref(pres, index, id)?;
     let b = Builtin::of(&t.style);
-    let style_name = b.map(|b| b.name()).unwrap_or_else(|| {
-        pres.table_styles.iter().find(|d| d.id.eq_ignore_ascii_case(&t.style)).map(|d| d.name.clone()).unwrap_or_default()
-    });
+    let style_name = b
+        .map(|b| b.name())
+        .unwrap_or_else(|| pres.table_styles.iter().find(|d| d.id.eq_ignore_ascii_case(&t.style)).map(|d| d.name.clone()).unwrap_or_default());
     Ok(TableInfo {
         rows: t.n_rows() as u32,
         cols: t.n_cols() as u32,
@@ -526,10 +531,8 @@ pub fn format_cells(pres: &mut Presentation, index: usize, id: u32, sel: CellRan
             borders(t, (r0, c0, r1, c1), *set, &Line::none());
             return Ok(());
         }
-        CellFormat::Margins(m) => {
-            if m.iter().any(|v| !v.is_finite() || *v < 0.0 || *v > 200.0) {
-                return Err(err("bad margins"));
-            }
+        CellFormat::Margins(m) if m.iter().any(|v| !v.is_finite() || *v < 0.0 || *v > 200.0) => {
+            return Err(err("bad margins"));
         }
         _ => {}
     }
