@@ -1496,6 +1496,18 @@ pub struct PdfTextHit {
     pub rects: Vec<PageRect>,
 }
 
+fn sensitive(kinds: Vec<SensitiveKind>) -> Vec<Sensitive> {
+    kinds
+        .into_iter()
+        .map(|k| match k {
+            SensitiveKind::TurkishId => Sensitive::TurkishId,
+            SensitiveKind::Iban => Sensitive::Iban,
+            SensitiveKind::Phone => Sensitive::Phone,
+            SensitiveKind::Email => Sensitive::Email,
+        })
+        .collect()
+}
+
 fn text_hits(hits: Vec<mo_pdf::TextHit>) -> Vec<PdfTextHit> {
     hits.into_iter()
         .map(|h| PdfTextHit {
@@ -1856,16 +1868,28 @@ impl PdfDocument {
 
     /// Marks every place of `kinds` and `words` for blacking out; returns the places.
     pub fn mark_redactions(&self, kinds: Vec<SensitiveKind>, words: Vec<String>) -> Result<Vec<PdfTextHit>, MoError> {
-        let kinds: Vec<Sensitive> = kinds
-            .into_iter()
-            .map(|k| match k {
-                SensitiveKind::TurkishId => Sensitive::TurkishId,
-                SensitiveKind::Iban => Sensitive::Iban,
-                SensitiveKind::Phone => Sensitive::Phone,
-                SensitiveKind::Email => Sensitive::Email,
-            })
-            .collect();
-        Ok(text_hits(self.doc().mark_redactions(&kinds, &words)?))
+        Ok(text_hits(self.doc().mark_redactions(&sensitive(kinds), &words)?))
+    }
+
+    /// On a scanned page (no text layer): marks every place of `kinds` and `words` among the
+    /// words text recognition read on it (`recognised`, boxes as fractions of the page as shown,
+    /// in reading order); returns the places, for the person to review before applying.
+    pub fn mark_redactions_in_words(
+        &self,
+        page: u32,
+        recognised: Vec<OcrWord>,
+        kinds: Vec<SensitiveKind>,
+        words: Vec<String>,
+    ) -> Result<Vec<PdfTextHit>, MoError> {
+        let recognised: Vec<(String, [f64; 4])> = recognised.into_iter().map(|w| (w.text, [w.left, w.top, w.right, w.bottom])).collect();
+        Ok(text_hits(self.doc().mark_redactions_in_words(page, &recognised, &sensitive(kinds), &words)?))
+    }
+
+    /// Marks `rects` of `page` (fractions of the page as shown) for blacking out, as one mark;
+    /// returns 1, or 0 when no rectangle has an area.
+    pub fn mark_redaction_boxes(&self, page: u32, rects: Vec<PageRect>) -> Result<u32, MoError> {
+        let rects: Vec<[f64; 4]> = rects.iter().map(|r| [f64::from(r.left), f64::from(r.top), f64::from(r.right), f64::from(r.bottom)]).collect();
+        Ok(self.doc().mark_redaction_boxes(page, &rects)?)
     }
 
     /// Drops the black-out marks not yet applied; returns how many.
@@ -1989,6 +2013,12 @@ mod fd_tests {
         assert_eq!(doc.page_count().unwrap(), 2);
 
         assert_eq!(doc.mark_redactions(vec![SensitiveKind::Iban], vec![]).unwrap().len(), 2);
+        assert_eq!(doc.apply_redactions().unwrap(), 2);
+        // A scanned page's recognised words, and a box drawn by hand.
+        let read = vec![OcrWord { text: "Şule".into(), left: 0.1, top: 0.1, right: 0.2, bottom: 0.12 }];
+        assert_eq!(doc.mark_redactions_in_words(1, read, vec![], vec!["sule".into()]).unwrap().len(), 1);
+        assert_eq!(doc.mark_redaction_boxes(1, vec![PageRect { left: 0.5, top: 0.5, right: 0.6, bottom: 0.55 }]).unwrap(), 1);
+        assert_eq!(doc.redaction_marks(), 2);
         assert_eq!(doc.apply_redactions().unwrap(), 2);
 
         let output = scratch("edit", "out.pdf");
