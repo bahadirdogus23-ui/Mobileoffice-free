@@ -6,7 +6,11 @@ mod edit;
 mod fonts;
 mod odp;
 mod ppt;
-pub use edit::{ObjectKind, ObjectStyle, SlideObject, TABLE_STYLES, TableStyleChoice, TextShape};
+mod table;
+mod table_styles;
+pub use edit::{ObjectKind, ObjectStyle, SlideObject, TextShape};
+pub use table::{BorderSet, CellFormat, CellRange, CellState, TableEdit, TableInfo, TableStyleChoice};
+pub use table_styles::{BUILTINS as TABLE_STYLES, PREVIEW_COLS, PREVIEW_ROWS, PreviewCell, TableOptions};
 
 use deckcraft_model::Presentation;
 use deckcraft_render::RenderOpts;
@@ -69,6 +73,13 @@ pub fn register_slide_fonts(files: &[Vec<u8>]) -> usize {
     fonts::register_files(deckcraft_fonts::FontDb::global(), files)
 }
 
+/// `pres` with every table in one of Office's built-in styles drawn from its definition (see
+/// `table_styles`): DeckCraft itself knows only a few of them.
+fn with_styles(mut pres: Presentation) -> Presentation {
+    table_styles::define_used(&mut pres);
+    pres
+}
+
 /// How many changes can be taken back.
 const UNDO_STEPS: usize = 30;
 
@@ -87,11 +98,11 @@ impl DeckDoc {
         if ppt::sniff(bytes) {
             let (pres, warnings) = ppt::import(bytes)?;
             // Read into a PPTX model: saving writes a PPTX, not the file as it was.
-            return Ok(DeckDoc { pres, warnings, incomplete: true, dirty: false, undo: Vec::new(), redo: Vec::new() });
+            return Ok(DeckDoc { pres: with_styles(pres), warnings, incomplete: true, dirty: false, undo: Vec::new(), redo: Vec::new() });
         }
         if odp::sniff(bytes) {
             let (pres, warnings) = odp::import(bytes)?;
-            return Ok(DeckDoc { pres, warnings, incomplete: true, dirty: false, undo: Vec::new(), redo: Vec::new() });
+            return Ok(DeckDoc { pres: with_styles(pres), warnings, incomplete: true, dirty: false, undo: Vec::new(), redo: Vec::new() });
         }
         if !deckcraft_pptx::sniff(bytes) {
             return Err(DeckError::Open("Not a PowerPoint (.pptx) presentation.".into()));
@@ -99,7 +110,7 @@ impl DeckDoc {
         let (pres, warnings) = deckcraft_pptx::import_checked(bytes).map_err(|e| DeckError::Open(e.to_string()))?;
         // The slides DeckCraft could not read are its warnings; what else it skipped is found here.
         let incomplete = !warnings.is_empty() || !package_reads_whole(bytes);
-        Ok(DeckDoc { pres, warnings, incomplete, dirty: false, undo: Vec::new(), redo: Vec::new() })
+        Ok(DeckDoc { pres: with_styles(pres), warnings, incomplete, dirty: false, undo: Vec::new(), redo: Vec::new() })
     }
 
     /// Whether opening left out something the file holds: a slide, master, layout, notes page or
@@ -251,15 +262,42 @@ impl DeckDoc {
         Ok(())
     }
 
-    /// The table styles offered for tables on `slide`, with their colours in its theme.
-    pub fn table_style_choices(&self, slide: u32) -> Result<Vec<TableStyleChoice>, DeckError> {
-        edit::table_style_choices(&self.pres, slide as usize)
+    /// PowerPoint's built-in table styles (see [`TABLE_STYLES`]) with their colours in `slide`'s
+    /// theme and a preview with table `table`'s parts (header row, banded rows…) on.
+    pub fn table_style_choices(&self, slide: u32, table: Option<u32>) -> Result<Vec<TableStyleChoice>, DeckError> {
+        table::table_style_choices(&self.pres, slide as usize, table)
     }
 
-    /// Gives table `id` on `slide` table style `style` (an id from [`TABLE_STYLES`]), header row
-    /// and banded rows on.
+    /// Gives table `id` on `slide` the built-in table style `style` (an id of
+    /// [`DeckDoc::table_style_choices`]), defined in the presentation as PowerPoint does.
     pub fn set_table_style(&mut self, slide: u32, id: u32, style: &str) -> Result<(), DeckError> {
-        self.change(|p| edit::set_table_style(p, slide as usize, id, style))
+        self.change(|p| table::set_table_style(p, slide as usize, id, style))
+    }
+
+    /// Turns the parts table `id`'s style marks out on or off (header row, total row, bands…).
+    pub fn set_table_options(&mut self, slide: u32, id: u32, options: TableOptions) -> Result<(), DeckError> {
+        self.change(|p| table::set_table_options(p, slide as usize, id, options))
+    }
+
+    /// Table `id`'s size, style and options.
+    pub fn table_info(&self, slide: u32, id: u32) -> Result<TableInfo, DeckError> {
+        table::table_info(&self.pres, slide as usize, id)
+    }
+
+    /// How cell (`row`, `col`) of table `id` looks now (for the format tools).
+    pub fn cell_state(&self, slide: u32, id: u32, row: u32, col: u32) -> Result<CellState, DeckError> {
+        table::cell_state(&self.pres, slide as usize, id, row, col)
+    }
+
+    /// Inserts or deletes rows or columns, merges or splits cells, or evens out rows or columns
+    /// at the selected cells `sel` of table `id`; returns the cells to select after it.
+    pub fn edit_table(&mut self, slide: u32, id: u32, sel: CellRange, edit: TableEdit) -> Result<CellRange, DeckError> {
+        self.change(|p| table::edit_table(p, slide as usize, id, sel, edit))
+    }
+
+    /// Changes the look of the selected cells `sel` of table `id`.
+    pub fn format_cells(&mut self, slide: u32, id: u32, sel: CellRange, format: &CellFormat) -> Result<(), DeckError> {
+        self.change(|p| table::format_cells(p, slide as usize, id, sel, format))
     }
 
     /// Whether object `id`'s text starts bold.
@@ -309,8 +347,15 @@ impl DeckDoc {
     /// The presentation as PPTX bytes (`file_name`'s extension may also be ppsx or potx).
     pub fn save(&mut self, file_name: &str) -> Result<Vec<u8>, DeckError> {
         let ext = file_name.rsplit('.').next().unwrap_or("pptx").to_ascii_lowercase();
-        // Office's built-in table styles are written by their GUIDs (see `edit::TABLE_STYLES`).
-        let office = edit::with_office_table_styles(&self.pres);
+        // Tables in Office's built-in styles name them by GUID, with a definition (see
+        // `table_styles`): already so after opening and editing, but a table the model made
+        // (or an id DeckCraft uses) is put right here.
+        // Definitions the app added for styles no table uses any more are left out.
+        let mut office = None;
+        let mut copy = self.pres.clone();
+        if table_styles::define_used(&mut copy) | table_styles::drop_unused(&mut copy) {
+            office = Some(copy);
+        }
         let bytes = deckcraft_pptx::export_as(office.as_ref().unwrap_or(&self.pres), &ext).map_err(|e| DeckError::Export(e.to_string()))?;
         self.dirty = false;
         Ok(bytes)
@@ -369,6 +414,8 @@ impl DeckDoc {
 
 #[cfg(test)]
 mod robustness;
+#[cfg(test)]
+mod table_tests;
 #[cfg(test)]
 mod tests;
 

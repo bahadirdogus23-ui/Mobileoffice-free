@@ -123,9 +123,10 @@ fn table_cells_on_slides_can_be_edited() {
     let a1 = &cells[0];
     assert_eq!((a1.cell, a1.text.as_str()), (Some((0, 0)), "Tablo hücresi"));
     assert_eq!((a1.x, a1.y), (360.0, 432.0));
-    assert!((a1.w - 108.0).abs() < 0.5 && (a1.h - 36.0).abs() < 0.5, "{} {}", a1.w, a1.h);
+    // Its row is drawn taller than the half inch it asks for: the text takes two lines.
+    assert!((a1.w - 108.0).abs() < 0.5 && (a1.h - 50.4).abs() < 0.5, "{} {}", a1.w, a1.h);
     let b2 = cells.iter().find(|c| c.cell == Some((1, 1))).unwrap();
-    assert!((b2.x - 468.0).abs() < 0.5 && (b2.y - 468.0).abs() < 0.5, "{} {}", b2.x, b2.y);
+    assert!((b2.x - 468.0).abs() < 0.5 && (b2.y - 482.4).abs() < 0.5, "{} {}", b2.x, b2.y);
     d.set_cell_text(0, b2.id, 1, 1, "ARGUVAN").unwrap();
     let saved = DeckDoc::open(&d.save("x.pptx").unwrap()).unwrap();
     let again: Vec<String> = saved.text_shapes(0).unwrap().into_iter().filter(|s| s.cell == Some((1, 1))).map(|s| s.text).collect();
@@ -518,7 +519,7 @@ fn corpus_round_trip() {
 }
 
 /// `bytes` (a zip) with entry `name` replaced by `data`, the other entries as they were.
-fn with_entry(bytes: &[u8], name: &str, data: &[u8]) -> Vec<u8> {
+pub(crate) fn with_entry(bytes: &[u8], name: &str, data: &[u8]) -> Vec<u8> {
     use std::io::{Read, Write};
     let mut zin = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -537,7 +538,7 @@ fn with_entry(bytes: &[u8], name: &str, data: &[u8]) -> Vec<u8> {
     out.finish().unwrap().into_inner()
 }
 
-fn entry(bytes: &[u8], name: &str) -> Vec<u8> {
+pub(crate) fn entry(bytes: &[u8], name: &str) -> Vec<u8> {
     use std::io::Read;
     let mut zin = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let mut out = Vec::new();
@@ -830,7 +831,7 @@ fn fill_shows_on_shapes_text_boxes_groups_and_tables() {
 /// The colour drawn a few points inside cell (`row`, `col`) of the 2×2 table (object 6, 3 inches
 /// wide at (5, 6) inches) on grouped-text.pptx's slide: row 0 at its top, row 1 at its bottom
 /// (the header row grows with its text).
-fn table_cell_pixel(d: &DeckDoc, row: u32, col: u32) -> [u8; 3] {
+pub(crate) fn table_cell_pixel(d: &DeckDoc, row: u32, col: u32) -> [u8; 3] {
     let o = d.objects(0).unwrap().into_iter().find(|o| o.id == 6).unwrap();
     let r = d.render_slide(0, 1.0).unwrap();
     let y = if row == 0 { o.y + 4.0 } else { o.y + o.h - 4.0 };
@@ -874,15 +875,16 @@ fn table_styles_from_the_file_are_drawn_in_their_colours() {
 }
 
 /// "Table style" gives a table one of Office's built-in styles in a theme colour: drawn at once,
-/// written as the style's GUID with the header and banded rows on (no style definition of the
-/// app's own, no engine name in the file), and drawn the same after reopening. Cell fills the
-/// table had cover a style, so they go; undo brings them back.
+/// written as the style's GUID with the header and banded rows on and its definition under
+/// Office's own name (no engine name in the file), and drawn the same after reopening. Cell fills
+/// the table had cover a style, so they go; undo brings them back.
 #[test]
 fn a_table_style_from_the_picker_is_drawn_saved_and_reopened() {
     let mut d = DeckDoc::open(include_bytes!("../testdata/grouped-text.pptx")).unwrap();
-    let choices = d.table_style_choices(0).unwrap();
+    let choices = d.table_style_choices(0, Some(6)).unwrap();
     assert_eq!(choices.len(), TABLE_STYLES.len());
-    assert_eq!(choices[2], TableStyleChoice { id: "medium2-accent3".into(), color: 0x9BBB59 });
+    let m3 = choices.iter().find(|c| c.id == "medium2-accent3").unwrap();
+    assert_eq!((m3.color, m3.name.as_str(), m3.family.as_str(), m3.accent), (0x9BBB59, "Medium Style 2 - Accent 3", "medium2", 3));
     d.style_object(0, 6, ObjectStyle::Fill(Some(0xFF0000))).unwrap();
     assert_eq!(table_cell_pixel(&d, 0, 0), [255, 0, 0]);
 
@@ -897,7 +899,8 @@ fn a_table_style_from_the_picker_is_drawn_saved_and_reopened() {
     assert!(slide.contains(r#"firstRow="1""#) && slide.contains(r#"bandRow="1""#), "{slide}");
     assert!(!slide.contains("FF0000"), "{slide}");
     let styles = String::from_utf8(entry(&bytes, "ppt/tableStyles.xml")).unwrap();
-    assert!(!styles.contains("<a:tblStyle ") && !styles.to_ascii_lowercase().contains("craft"), "{styles}");
+    assert!(styles.contains(r#"<a:tblStyle styleId="{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}" styleName="Medium Style 2 - Accent 3">"#), "{styles}");
+    assert!(!styles.to_ascii_lowercase().contains("craft"), "{styles}");
     // The model itself keeps the id DeckCraft draws from: saving again writes the same.
     assert_eq!(d.save("y.pptx").unwrap().len(), bytes.len());
 
