@@ -12,8 +12,15 @@ import androidx.lifecycle.viewModelScope
 import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.mobileofficefree.engine.SlideCellFormat
+import org.mobileofficefree.engine.SlideCellRange
+import org.mobileofficefree.engine.SlideCellState
 import org.mobileofficefree.engine.SlideObject
 import org.mobileofficefree.engine.SlideObjectKind
+import org.mobileofficefree.engine.SlideTableEdit
+import org.mobileofficefree.engine.SlideTableInfo
+import org.mobileofficefree.engine.SlideTableOptions
+import org.mobileofficefree.engine.SlideTableStyle
 import org.mobileofficefree.engine.SlideText
 import org.mobileofficefree.engine.SlidesDocument
 
@@ -98,6 +105,7 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
                     .minByOrNull { it.width * it.height }
             }
             pickedAt = x to y
+            if (hit?.id != picked?.second?.id || hit?.kind != SlideObjectKind.TABLE) closeTableSheet()
             picked = hit?.let { slide to it }
             pickedLook = null
             // In a table: the cell under the finger is framed too (its text is what Edit text opens).
@@ -146,6 +154,7 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
         createBitmap(width.toInt(), height.toInt()).apply { copyPixelsFromBuffer(ByteBuffer.wrap(pixels)) }
 
     fun dropPick() {
+        closeTableSheet()
         picked = null
         pickedLook = null
         pickedCell = null
@@ -276,15 +285,173 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
     /** Changes the look of the picked object's text or box. */
     fun stylePicked(style: org.mobileofficefree.engine.SlideStyle) = restyle { d, slide, id -> d.styleObject(slide, id, style) }
 
-    /** The table styles offered for the picked object's slide, with their theme colours (empty when none). */
-    suspend fun pickedTableStyles(): List<org.mobileofficefree.engine.SlideTableStyle> {
-        val slide = picked?.first ?: return emptyList()
-        val d = doc ?: return emptyList()
-        return withContext(engine) { runCatching { d.tableStyles(slide.toUInt()) }.getOrDefault(emptyList()) }
+    // The "Tablo" sheet: the picked table's style, options, rows and columns and the look of
+    // the selected cells. Every change is an engine command (mo-deck), one undo step each.
+
+    /** Whether the "Tablo" sheet is open for the picked table (cells are then selected on the slide). */
+    var tableSheet by mutableStateOf(false)
+        private set
+    /** The picked table's size, style and options. */
+    var tableInfo by mutableStateOf<SlideTableInfo?>(null)
+        private set
+    /** The built-in styles with previews in the slide's theme and the table's options. */
+    var tableStyles by mutableStateOf<List<SlideTableStyle>>(emptyList())
+        private set
+    /** The table's cells and where they are on the slide (points), for selecting them. */
+    var tableCells by mutableStateOf<List<SlideText>>(emptyList())
+        private set
+    /** The selected cells; actions in the sheet apply to them. */
+    var tableRange by mutableStateOf<SlideCellRange?>(null)
+        private set
+    /** How the selection's first cell looks (bold, alignment, merged…). */
+    var cellState by mutableStateOf<SlideCellState?>(null)
+        private set
+    /** Where a drag selection started. */
+    private var rangeAnchor = 0 to 0
+
+    /** Opens the "Tablo" sheet for the picked table, the tapped cell selected. */
+    fun openTableSheet() {
+        val (slide, o) = picked ?: return
+        if (o.kind != SlideObjectKind.TABLE) return
+        val cell = pickedCell
+        tableRange = if (cell != null && cell.row >= 0) range(cell.row, cell.col, cell.row, cell.col) else range(0, 0, 0, 0)
+        rangeAnchor = (tableRange!!.firstRow.toInt()) to (tableRange!!.firstCol.toInt())
+        tableSheet = true
+        refreshTable(slide, o.id, styles = true)
     }
 
-    /** Gives the picked table the table style [id] (header row and banded rows on): an engine command, saved into the PPTX. */
-    fun tableStylePicked(id: String) = restyle { d, slide, o -> d.setTableStyle(slide, o, id) }
+    fun closeTableSheet() {
+        tableSheet = false
+        tableInfo = null
+        tableCells = emptyList()
+        tableStyles = emptyList()
+        tableRange = null
+        cellState = null
+    }
+
+    private fun range(r0: Int, c0: Int, r1: Int, c1: Int) =
+        SlideCellRange(minOf(r0, r1).toUInt(), minOf(c0, c1).toUInt(), maxOf(r0, r1).toUInt(), maxOf(c0, c1).toUInt())
+
+    /** The table cell (row, column) at (`x`, `y`) points on the slide, or null outside the table. */
+    fun cellAt(x: Float, y: Float): Pair<Int, Int>? =
+        tableCells.firstOrNull { x >= it.x && x <= it.x + it.width && y >= it.y && y <= it.y + it.height }?.let { it.row to it.col }
+
+    /** Selects one cell (a tap, or the start of a drag). */
+    fun selectCell(row: Int, col: Int) {
+        rangeAnchor = row to col
+        setRange(range(row, col, row, col))
+    }
+
+    /** Stretches the selection from where it started to (`row`, `col`) (a drag). */
+    fun extendSelection(row: Int, col: Int) {
+        val r = range(rangeAnchor.first, rangeAnchor.second, row, col)
+        if (r != tableRange) setRange(r)
+    }
+
+    /** Moves a one-cell selection by (`dr`, `dc`), for screen readers and keyboards. */
+    fun moveSelection(dr: Int, dc: Int) {
+        val info = tableInfo ?: return
+        val cur = tableRange ?: return
+        val r = (cur.firstRow.toInt() + dr).coerceIn(0, info.rows.toInt() - 1)
+        val c = (cur.firstCol.toInt() + dc).coerceIn(0, info.cols.toInt() - 1)
+        selectCell(r, c)
+    }
+
+    /** Selects the whole table, or the selection's whole rows ([rows]) or columns. */
+    fun selectWhole(rows: Boolean?) {
+        val info = tableInfo ?: return
+        val cur = tableRange ?: return
+        val lastRow = info.rows.toInt() - 1
+        val lastCol = info.cols.toInt() - 1
+        setRange(
+            when (rows) {
+                null -> range(0, 0, lastRow, lastCol)
+                true -> range(cur.firstRow.toInt(), 0, cur.lastRow.toInt(), lastCol)
+                false -> range(0, cur.firstCol.toInt(), lastRow, cur.lastCol.toInt())
+            },
+        )
+        rangeAnchor = tableRange!!.firstRow.toInt() to tableRange!!.firstCol.toInt()
+    }
+
+    private fun setRange(r: SlideCellRange) {
+        tableRange = r
+        val (slide, o) = picked ?: return
+        val d = doc ?: return
+        viewModelScope.launch {
+            val st = withContext(engine) { runCatching { d.cellState(slide.toUInt(), o.id, r.firstRow, r.firstCol) }.getOrNull() }
+            if (tableRange == r) cellState = st
+        }
+    }
+
+    /** Reads the table again after a change (on the main thread; the engine work on its thread). */
+    private fun refreshTable(slide: Int, id: UInt, styles: Boolean) {
+        val d = doc ?: return
+        viewModelScope.launch {
+            val fresh = withContext(engine) {
+                runCatching {
+                    val info = d.tableInfo(slide.toUInt(), id)
+                    val cells = d.textShapes(slide.toUInt()).filter { it.id == id && it.row >= 0 }
+                    val list = if (styles) d.tableStyles(slide.toUInt(), id) else null
+                    Triple(info, cells, list)
+                }.getOrNull()
+            }
+            if (fresh == null) {
+                closeTableSheet()
+                return@launch
+            }
+            val (info, cells, list) = fresh
+            tableInfo = info
+            tableCells = cells
+            if (list != null) tableStyles = list
+            // The selection stays inside the table as it is now.
+            val r = tableRange ?: range(0, 0, 0, 0)
+            val maxR = info.rows.toInt() - 1
+            val maxC = info.cols.toInt() - 1
+            setRange(range(minOf(r.firstRow.toInt(), maxR), minOf(r.firstCol.toInt(), maxC), minOf(r.lastRow.toInt(), maxR), minOf(r.lastCol.toInt(), maxC)))
+        }
+    }
+
+    /**
+     * Runs a table command on the engine thread; it may return the cells to select after it.
+     * [styles] reads the style previews again (they follow the table's options).
+     */
+    private fun tableChange(styles: Boolean = false, op: (SlidesDocument, UInt, UInt, SlideCellRange) -> SlideCellRange?) {
+        val (slide, o) = picked ?: return
+        val sel = tableRange ?: range(0, 0, 0, 0)
+        change(slide) {
+            val next = op(it, slide.toUInt(), o.id, sel)
+            val now = it.objects(slide.toUInt()).firstOrNull { n -> n.id == o.id }
+            viewModelScope.launch {
+                if (next != null) {
+                    tableRange = next
+                    rangeAnchor = next.firstRow.toInt() to next.firstCol.toInt()
+                }
+                if (now != null) {
+                    picked = slide to now
+                    refreshLook(slide, now)
+                }
+                refreshTable(slide, o.id, styles)
+            }
+            null
+        }
+    }
+
+    /** Gives the picked table the built-in style [id] (its options stay). */
+    fun tableStylePicked(id: String) = tableChange(styles = false) { d, slide, o, _ -> d.setTableStyle(slide, o, id); null }
+
+    /** Turns the parts of the table's style on or off (header row, total row, bands…). */
+    fun setTableOptions(options: SlideTableOptions) = tableChange(styles = true) { d, slide, o, _ -> d.setTableOptions(slide, o, options); null }
+
+    /** Inserts or deletes rows or columns, merges or splits cells, or evens them out at the selection. */
+    fun editTable(edit: SlideTableEdit) = tableChange { d, slide, o, sel -> d.editTable(slide, o, sel, edit) }
+
+    /** Changes the look of the selected cells. */
+    fun formatCells(format: SlideCellFormat) = tableChange { d, slide, o, sel -> d.formatCells(slide, o, sel, format); null }
+
+    /** Undo and redo while the sheet is open: the table stays picked. */
+    fun tableUndo() = tableChange(styles = true) { d, _, _, _ -> d.undo(); null }
+
+    fun tableRedo() = tableChange(styles = true) { d, _, _, _ -> d.redo(); null }
 
     private fun restyle(op: (SlidesDocument, UInt, UInt) -> Unit) {
         val (slide, o) = picked ?: return
@@ -316,6 +483,7 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
 
     fun deletePicked() {
         val (slide, o) = picked ?: return
+        closeTableSheet()
         picked = null
         change(slide) {
             it.deleteObject(slide.toUInt(), o.id)
@@ -361,12 +529,14 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
 
     /** Takes back the last change (the picked object is let go: it may be gone). */
     fun undo() {
+        closeTableSheet()
         picked = null
         pickedLook = null
         change { it.undo(); null }
     }
 
     fun redo() {
+        closeTableSheet()
         picked = null
         pickedLook = null
         change { it.redo(); null }

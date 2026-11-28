@@ -7,8 +7,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,20 +18,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.mobileofficefree.engine.SlideObjectKind
 import org.mobileofficefree.engine.SlideStyle
-import org.mobileofficefree.engine.SlideTableStyle
 
 /** What can be done to a picked slide object: its text's look, its box, its place among the others. */
 @Composable
@@ -45,7 +40,6 @@ fun SlideObjectBar(vm: SlidesViewModel) {
     var alignMenu by remember { mutableStateOf(false) }
     var arrangeMenu by remember { mutableStateOf(false) }
     var fontMenu by remember { mutableStateOf(false) }
-    var tableStyleMenu by remember { mutableStateOf(false) }
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         BadoIconButton(BadoIcons.Undo, stringResource(R.string.undo), onClick = vm::undo, enabled = vm.canUndo)
         if (vm.pickedHasText) TextButton(onClick = vm::editPickedText) { Text(stringResource(R.string.slide_edit_text)) }
@@ -88,17 +82,8 @@ fun SlideObjectBar(vm: SlidesViewModel) {
             }
         }
         if (o.kind == SlideObjectKind.TABLE) {
-            Box {
-                TextButton(onClick = { tableStyleMenu = true }) { Text(stringResource(R.string.slide_table_style)) }
-                DropdownMenu(expanded = tableStyleMenu, onDismissRequest = { tableStyleMenu = false }) {
-                    var styles by remember { mutableStateOf<List<SlideTableStyle>>(emptyList()) }
-                    LaunchedEffect(o.id) { styles = vm.pickedTableStyles() }
-                    TableStyleGrid(styles) {
-                        tableStyleMenu = false
-                        vm.tableStylePicked(it)
-                    }
-                }
-            }
+            // Style, options, rows and columns, cell formatting: the "Tablo" sheet.
+            BadoToolButton(stringResource(R.string.table_sheet), onClick = vm::openTableSheet, icon = BadoIcons.Table)
         }
         if (o.kind != SlideObjectKind.PICTURE) {
             Box {
@@ -145,36 +130,9 @@ fun SlideObjectBar(vm: SlidesViewModel) {
     }
 }
 
-/**
- * Table styles as small tables, in rows of four: a header row in the style's colour over banded
- * rows in its light tints, as the engine draws them (PowerPoint's Medium Style 2).
- */
+/** Colours to pick from, as round swatches in rows of six; [selected] is ringed. */
 @Composable
-private fun TableStyleGrid(styles: List<SlideTableStyle>, onPick: (String) -> Unit) {
-    styles.chunked(4).forEachIndexed { r, row ->
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            row.forEachIndexed { c, style ->
-                val base = Color(0xFF000000.toInt() or style.color.toInt())
-                Column(
-                    Modifier
-                        .size(width = 48.dp, height = 36.dp)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        .clickable(role = Role.Button) { onPick(style.id) }
-                        .described(stringResource(R.string.a11y_table_style_n, r * 4 + c + 1)),
-                ) {
-                    Box(Modifier.fillMaxWidth().weight(1f).background(base))
-                    Box(Modifier.fillMaxWidth().weight(1f).background(lerp(base, Color.White, 0.6f)))
-                    Box(Modifier.fillMaxWidth().weight(1f).background(lerp(base, Color.White, 0.8f)))
-                    Box(Modifier.fillMaxWidth().weight(1f).background(lerp(base, Color.White, 0.6f)))
-                }
-            }
-        }
-    }
-}
-
-/** Colours to pick from, as round swatches in rows of six. */
-@Composable
-private fun ColorRow(colors: List<Int>, onPick: (Int) -> Unit) {
+internal fun ColorRow(colors: List<Int>, selected: Int? = null, onPick: (Int) -> Unit) {
     for (row in colors.chunked(6)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (c in row) {
@@ -182,7 +140,7 @@ private fun ColorRow(colors: List<Int>, onPick: (Int) -> Unit) {
                     Modifier
                         .size(30.dp)
                         .background(Color(0xFF000000.toInt() or c), CircleShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .border(if (c == selected) 3.dp else 1.dp, if (c == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
                         .clickable(role = Role.Button) { onPick(c) }
                         .described(stringResource(R.string.a11y_color_n, colors.indexOf(c) + 1)),
                 )
@@ -192,7 +150,7 @@ private fun ColorRow(colors: List<Int>, onPick: (Int) -> Unit) {
 }
 
 /** Office-like colours for slide text and boxes (0xRRGGBB). */
-private val SLIDE_COLORS = listOf(
+internal val SLIDE_COLORS = listOf(
     0x000000, 0x404040, 0x7F7F7F, 0xBFBFBF, 0xFFFFFF, 0xC00000,
     0xFF0000, 0xFFC000, 0xFFFF00, 0x92D050, 0x00B050, 0x00B0F0,
     0x0070C0, 0x002060, 0x7030A0, 0xFF66CC, 0x833C0B, 0x1F3864,
