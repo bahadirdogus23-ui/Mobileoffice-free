@@ -1747,6 +1747,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c75ab947623ef4ccaa7acf0579edf7cbb5a73838e3839a7be73335e522f433a1"
 dependencies = [
  "fearless_simd",
+ "image",
+ "moxcms",
 ]
 
 [[package]]
@@ -2426,6 +2428,7 @@ name = "mo-pdf"
 version = "0.1.0"
 dependencies = [
  "gridcraft-pdf",
+ "hayro-jpeg2000",
  "image",
  "jpeg-encoder",
  "miniz_oxide 0.8.9",

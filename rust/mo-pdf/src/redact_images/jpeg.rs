@@ -12,7 +12,6 @@
 
 use pdfcraft_cos::{Dict, Document, ImageBudget, Object, Stream};
 use zune_jpeg::zune_core::bytestream::ZCursor;
-use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
 use super::{Cover, JPEG_QUALITY, MAX_PIXELS, Role, cleaned_dict, colour_space, dim, int, inverted};

@@ -163,8 +163,8 @@ fn a_picture_with_a_soft_mask_keeps_its_uncovered_part() {
 
 #[test]
 fn a_picture_that_cannot_be_read_refuses_the_black_out_and_changes_nothing() {
-    // A JPEG in CMYK: its pixels aren't read here, so the covered part can't be blackened.
-    let mut doc = marked(jpeg_scan("DeviceCMYK"), "Gizli", [0.05, 0.05, 0.30, 0.10]);
+    // Damaged JPEG data: its pixels can't be read, so the covered part can't be blackened.
+    let mut doc = marked(Stream::from_raw(image_dict(W, H, "DeviceRGB", Some("DCTDecode")), b"\xFF\xD8 damaged".to_vec()), "Gizli", [0.05, 0.05, 0.30, 0.10]);
     let before = doc.save().unwrap();
     assert_eq!(doc.apply_redactions(), Err(PdfError::Unredactable(1)));
     assert_eq!(doc.redaction_marks(), 1);
