@@ -33,7 +33,8 @@ fn damaged_drawing_text_is_prepared() {
         iterations(1500),
         |rng, _| {
             // Seed text fixes on a header that names a code page, so each path is taken.
-            let page: &[u8] = rng.pick(&[b"ANSI_1252".as_slice(), b"DOS857", b"ANSI_1254", b"ANSI_1251", b""]);
+            let code_pages: &[&[u8]] = &[b"ANSI_1252", b"DOS857", b"ANSI_1254", b"ANSI_1251", b""];
+            let page = *rng.pick(code_pages);
             let head = [b"  0\nSECTION\n  2\nHEADER\n  9\n$DWGCODEPAGE\n  3\n".as_slice(), page, b"\n  0\nENDSEC\n"].concat();
             let body = &DXF[..DXF.len().min(8 << 10)];
             mutate(rng, &[&head[..], b"  0\nTEXT\n  1\n%%221 \xdd\xfe\n", body].concat(), DXF_TOKENS)
