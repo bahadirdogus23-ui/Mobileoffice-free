@@ -608,6 +608,31 @@ fn odd_dictionaries() {
 }
 
 #[test]
+fn jpeg_2000_scans_are_blackened_and_stored_losslessly() {
+    // As Acrobat's "Reduce file size" stores scans: JPEG 2000, a JP2 file or a bare codestream,
+    // with or without a colour space in the dictionary.
+    let grey: &[u8] = include_bytes!("../../testdata/scan-grey.jp2");
+    let rgb: &[u8] = include_bytes!("../../testdata/scan-rgb.jpc");
+    let cases: Vec<(&str, Box<dyn Fn(&mut Document) -> ObjRef>)> = vec![
+        ("jp2 grey, no colour space", Box::new(move |d| image(d, 150, 210, Object::Null, 8, Some("JPXDecode"), grey.to_vec(), &[]))),
+        ("jpx rgb", Box::new(move |d| image(d, 150, 210, Object::name("DeviceRGB"), 8, Some("JPXDecode"), rgb.to_vec(), &[]))),
+    ];
+    for (name, make) in cases {
+        let after = redacts(name, full_page(2, make), 0, MARK, &[1]);
+        if after.is_empty() {
+            continue;
+        }
+        let doc = PdfDoc::open(after, None).unwrap();
+        let p = pdfcraft_annot::page_refs(&doc.doc).unwrap()[0];
+        let res = super::page_resources(&doc.doc, p).unwrap();
+        let xo = doc.doc.resolve(res.get(b"XObject").unwrap()).as_dict().cloned().unwrap();
+        let filters: Vec<Option<Vec<u8>>> =
+            xo.iter().filter_map(|(_, v)| doc.doc.resolve(v).as_dict().map(|d| d.name(b"Filter").map(<[u8]>::to_vec))).collect();
+        assert_eq!(filters, vec![Some(b"FlateDecode".to_vec())], "{name}");
+    }
+}
+
+#[test]
 fn a_large_scan_is_blackened_through_a_coarser_stand_in() {
     // More pixels than a stand-in has (16 million): 4,200 × 4,300 grey.
     let (w, h) = (4200, 4300);

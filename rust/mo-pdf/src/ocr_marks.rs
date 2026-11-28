@@ -29,9 +29,11 @@ pub(crate) fn find(words: &[(String, [f64; 4])], kinds: &[Sensitive], terms: &[S
     }
     let (chars, owner, line_of) = joined(&words);
     let mut ranges: Vec<Range<usize>> = kinds.iter().flat_map(|k| text::find_sensitive(*k, &chars)).collect();
+    // A name may run on to the next line: words searched for match across line breaks.
+    let flat: Vec<char> = chars.iter().map(|c| if *c == '\n' { ' ' } else { *c }).collect();
     for term in terms.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
-        let exact = text::find_folded(&chars, term);
-        let near = near_matches(&chars, term, &exact);
+        let exact = text::find_folded(&flat, term);
+        let near = near_matches(&flat, term, &exact);
         ranges.extend(exact);
         ranges.extend(near);
     }
