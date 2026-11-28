@@ -264,10 +264,21 @@
     </plurals>
     <string name="redact_before_save">Some places are marked but not yet blacked out. Black them out first, or the text under them is saved.</string>
     <plurals name="redact_unreadable_images">
-        <item quantity="one">A mark covers part of a picture whose format cannot be read (such as JPEG 2000 or a CMYK JPEG). Removing the picture would also destroy what lies outside the mark, so nothing was blacked out; the marks are still there.</item>
-        <item quantity="other">The marks cover part of %d pictures whose format cannot be read (such as JPEG 2000 or a CMYK JPEG). Removing them would also destroy what lies outside the marks, so nothing was blacked out; the marks are still there.</item>
+        <item quantity="one">A mark covers part of a picture that cannot be read (damaged, or larger than 80 million pixels). Removing the picture would also destroy what lies outside the mark, so nothing was blacked out; the marks are still there.</item>
+        <item quantity="other">The marks cover part of %d pictures that cannot be read (damaged, or larger than 80 million pixels). Removing them would also destroy what lies outside the marks, so nothing was blacked out; the marks are still there.</item>
     </plurals>
     <string name="redact_clear">Remove the marks</string>
+    <string name="redact_ocr_toggle">Black out by reading the text</string>
+    <plurals name="redact_ocr_offer">
+        <item quantity="one">%d page has no text layer (a scanned page). Its text can be read on the phone; the places found are marked for you to check on the page before blacking out.</item>
+        <item quantity="other">%d pages have no text layer (scanned pages). Their text can be read on the phone; the places found are marked for you to check on the pages before blacking out.</item>
+    </plurals>
+    <string name="redact_ocr_progress">Reading the text: page %1$d of %2$d</string>
+    <plurals name="redact_ocr_marked">
+        <item quantity="one">%d place marked on scanned pages. Reading may be wrong: check the marks on the pages, and search again with another spelling if something is missing.</item>
+        <item quantity="other">%d places marked on scanned pages. Reading may be wrong: check the marks on the pages, and search again with another spelling if something is missing.</item>
+    </plurals>
+    <string name="redact_ocr_nothing_read">No readable text was found on the scanned pages.</string>
     <string name="images_to_pdf">Pictures to PDF</string>
     <string name="images_a4">On A4 pages</string>
     <string name="images_own_size">Each page the picture\'s size</string>
