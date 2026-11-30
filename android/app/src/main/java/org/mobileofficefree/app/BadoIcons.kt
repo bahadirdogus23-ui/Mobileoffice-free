@@ -151,6 +151,8 @@ object BadoIcons {
     val OpenWith get() = named("OpenWith")
     val Conditional get() = named("Conditional")
     val Select get() = named("Select")
+    val Snap get() = named("Snap")
+    val EyeOff get() = named("EyeOff")
 
     /**
      * The icon that replaces a symbol character older code passes to [ToolItem] and the editing

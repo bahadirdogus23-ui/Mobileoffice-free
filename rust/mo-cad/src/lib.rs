@@ -411,9 +411,13 @@ fn push(out: &mut DisplayList, p: &cadcraft_render::DPrim, pts: &[Vec2]) {
 }
 
 mod fonts;
+pub mod measure;
+pub mod pick;
 mod stroke_letters;
 mod text;
 
+#[cfg(test)]
+mod measure_tests;
 #[cfg(test)]
 mod robustness;
 #[cfg(test)]
