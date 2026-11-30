@@ -79,7 +79,7 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching {
                     val info = FileInfo.of(resolver, uri)
                     val stream = resolver.openInputStream(uri) ?: error("no data")
-                    val bytes = stream.use { it.readNBytesCompat(MAX_BYTES + 1) }
+                    val bytes = stream.use { it.readNBytesUpTo(MAX_BYTES + 1) }
                     val truncated = bytes.size > MAX_BYTES
                     // The shared Turkish-aware decoder (BOM, BOM-less UTF-16, UTF-8, else the
                     // legacy code page: Windows-1254 for Turkish, Windows-1251 for Russian…).
@@ -415,16 +415,4 @@ internal fun splitLines(text: String): List<TextLine> {
     // A final newline does not start another line.
     if (out.size > 1 && out.last().text.isEmpty() && !out.last().continued) out.removeAt(out.lastIndex)
     return out
-}
-
-/** Up to [limit] bytes of the stream (InputStream.readNBytes needs API 33). */
-private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
-    val out = java.io.ByteArrayOutputStream()
-    val buf = ByteArray(64 * 1024)
-    while (out.size() < limit) {
-        val n = read(buf, 0, minOf(buf.size, limit - out.size()))
-        if (n < 0) break
-        out.write(buf, 0, n)
-    }
-    return out.toByteArray()
 }

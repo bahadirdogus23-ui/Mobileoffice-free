@@ -548,6 +548,57 @@ fn selected_text_can_be_highlighted_underlined_and_struck() {
 }
 
 #[test]
+fn repeating_blackout_search_does_not_duplicate_pending_marks() {
+    let mut doc = reopened(pdf(2, "10000000146 KEEP EXTRA"));
+    assert_eq!(doc.mark_redactions(&[Sensitive::TurkishId], &[]).unwrap().len(), 2);
+    assert_eq!(doc.redaction_marks(), 2);
+    let mut doc = reopened(doc.save().unwrap());
+    doc.mark_redactions(&[Sensitive::TurkishId], &["10000000146".into()]).unwrap();
+    assert_eq!(doc.redaction_marks(), 2, "the same boxes were already marked, even after reopening");
+    doc.mark_redactions(&[Sensitive::TurkishId], &["KEEP".into()]).unwrap();
+    assert_eq!(doc.redaction_marks(), 4, "new words on both pages still get their own marks");
+    doc.mark_redactions(&[Sensitive::TurkishId], &["KEEP".into()]).unwrap();
+    assert_eq!(doc.redaction_marks(), 4);
+    assert_eq!(doc.apply_redactions().unwrap(), 4);
+    let mut saved = reopened(doc.save().unwrap());
+    for page in 0..2 {
+        let text = saved.page_text(page).unwrap();
+        assert!(!text.contains("10000000146") && !text.contains("KEEP") && text.contains("EXTRA"), "{text}");
+    }
+}
+
+#[test]
+fn ocr_preserves_native_text_and_does_not_duplicate_an_existing_pass() {
+    let mut doc = reopened(pdf(1, "NativeHeading"));
+    let native = doc.find_text("NativeHeading", 1).unwrap()[0].rects[0].map(f64::from);
+    assert_eq!(doc.add_ocr_words(0, &[("MisreadHeading".into(), native)]).unwrap(), 0);
+    let words = vec![("10000000146".into(), [0.1, 0.5, 0.4, 0.55]), ("kalacak".into(), [0.5, 0.7, 0.8, 0.75])];
+    assert_eq!(doc.add_ocr_words(0, &words).unwrap(), 2);
+    assert_eq!(doc.add_ocr_words(0, &words).unwrap(), 0, "an OCR retry cannot duplicate the text layer");
+    assert_eq!(doc.mark_redactions(&[Sensitive::TurkishId], &[]).unwrap().len(), 1);
+    doc.apply_redactions().unwrap();
+    let mut again = reopened(doc.save().unwrap());
+    let text = again.page_text(0).unwrap();
+    assert!(text.contains("NativeHeading") && text.contains("kalacak"), "{text}");
+    assert!(!text.contains("10000000146") && !text.contains("MisreadHeading"), "{text}");
+}
+
+#[test]
+fn a_failed_ocr_redaction_batch_leaves_every_page_and_mark_unchanged() {
+    let mut doc = reopened(pdf(1, "KEEP"));
+    let before = doc.save().unwrap();
+    let pages = vec![
+        OcrPage { page: 0, words: vec![("SECRET".into(), [0.1, 0.5, 0.4, 0.55])] },
+        OcrPage { page: 99, words: vec![("other".into(), [0.1, 0.5, 0.4, 0.55])] },
+    ];
+    assert!(doc.mark_redactions_with_ocr(&[], &["SECRET".into()], &pages).is_err());
+    assert_eq!(doc.redaction_marks(), 0);
+    assert_eq!(doc.save().unwrap(), before);
+    assert!(doc.add_ocr_pages(&pages).is_err());
+    assert_eq!(doc.save().unwrap(), before);
+}
+
+#[test]
 fn recognised_words_make_a_scanned_page_searchable_without_changing_its_look() {
     let mut doc = PdfDoc::open(pdf(1, "x"), None).unwrap();
     let words = vec![

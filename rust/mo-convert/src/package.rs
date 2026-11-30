@@ -89,11 +89,7 @@ pub fn xml_reads_whole(xml: &[u8], limits: &XmlLimits) -> bool {
                     return true;
                 }
             }
-            Event::Text(t) if depth > 0 => {
-                if t.decode().is_err() {
-                    return false;
-                }
-            }
+            Event::Text(t) if depth > 0 && t.decode().is_err() => return false,
             // Cut short: the engines close what is open and keep only what came before.
             Event::Eof => return false,
             _ => {}

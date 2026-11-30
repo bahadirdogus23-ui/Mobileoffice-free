@@ -240,8 +240,11 @@ pub(crate) fn add_invisible_words(doc: &mut Document, page: usize, words: &[OcrW
                 n(uy),
                 n(-uy),
                 n(ux),
-                n(w.bottom_left[0]),
-                n(w.bottom_left[1])
+                // The pinned text reader's em box spans -0.2 to +0.8 relative to the
+                // baseline. Place that baseline inside the OCR box, not on its bottom;
+                // otherwise the top fifth of the recognised picture text stays uncovered.
+                n(w.bottom_left[0] + dy[0] * 0.2),
+                n(w.bottom_left[1] + dy[1] * 0.2)
             )
             .as_bytes(),
         );

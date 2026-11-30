@@ -84,8 +84,11 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
     var askClose by mutableStateOf(false)
         private set
 
+    protected open val canRequestClose: Boolean get() = true
+
     /** Back or the arrow: closes, asking first when there are unsaved edits. */
     fun requestClose() {
+        if (!canRequestClose) return
         if (hasUnsavedChanges) askClose = true else close()
     }
 

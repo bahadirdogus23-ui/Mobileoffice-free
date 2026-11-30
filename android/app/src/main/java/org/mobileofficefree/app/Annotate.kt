@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
@@ -239,9 +240,9 @@ fun TextStampDialog(onDismiss: () -> Unit, initialText: String = "", initialLook
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.pdf_text_title)) },
+        title = { Text(stringResource(if (initialLook == null) R.string.pdf_text_title else R.string.pdf_edit_box)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 // How it will look: the chosen face, colour and size (large sizes shown smaller).
                 val face = when (memory.font) {
@@ -300,7 +301,7 @@ fun TextStampDialog(onDismiss: () -> Unit, initialText: String = "", initialLook
             TextButton(enabled = text.isNotBlank(), onClick = {
                 val c = TEXT_STAMP_COLORS[memory.color]
                 onAdd(text, TextLook(memory.size.toDouble(), memory.font, listOf(c.red.toDouble(), c.green.toDouble(), c.blue.toDouble())))
-            }) { Text(stringResource(R.string.add)) }
+            }) { Text(stringResource(if (initialLook == null) R.string.add else R.string.apply)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )

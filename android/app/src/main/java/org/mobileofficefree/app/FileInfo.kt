@@ -108,14 +108,14 @@ data class FileInfo(val name: String, val size: Long, val mime: String?, val kin
     }
 }
 
-/** Up to [limit] bytes from the start of the stream. */
+/** Up to [limit] bytes of the stream (InputStream.readNBytes needs API 33). */
 internal fun java.io.InputStream.readNBytesUpTo(limit: Int): ByteArray {
-    val buf = ByteArray(limit)
-    var n = 0
-    while (n < limit) {
-        val r = read(buf, n, limit - n)
-        if (r < 0) break
-        n += r
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(minOf(limit, 64 * 1024))
+    while (out.size() < limit) {
+        val n = read(buf, 0, minOf(buf.size, limit - out.size()))
+        if (n < 0) break
+        out.write(buf, 0, n)
     }
-    return buf.copyOf(n)
+    return out.toByteArray()
 }

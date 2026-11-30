@@ -84,11 +84,8 @@ object OcrImage {
     }
 
     /**
-     * Black (0) and white (255) from [gray] (`w`×`h`): a pixel is ink when it is darker than
-     * Otsu's split of the whole picture *and* clearly darker (by 15 %) than its surroundings (the
-     * mean of a window about a sixteenth of the picture across). The first keeps a lit wall or
-     * a shadowed margin from turning into ink; the second follows uneven light across a photo,
-     * and the window is wide enough that thick letters stay solid.
+     * Use the global split for dark ink. On bright paper, also keep strokes with strong local
+     * contrast: a black heading can otherwise place the global threshold below the grey body text.
      */
     fun binarize(gray: IntArray, w: Int, h: Int): IntArray {
         require(gray.size == w * h) { "size" }
@@ -97,7 +94,10 @@ object OcrImage {
         val mean = localMean(gray, w, h, max(16, max(w, h) / 16))
         return IntArray(gray.size) { i ->
             val v = gray[i]
-            if (v <= global && v * 100 < mean[i] * 85) 0 else 255
+            val background = mean[i]
+            val darkInk = v <= global && v * 100 < background * 85
+            val fadedInk = background >= 180 && v * 100 < background * 82
+            if (darkInk || fadedInk) 0 else 255
         }
     }
 

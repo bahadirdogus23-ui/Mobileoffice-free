@@ -14,12 +14,17 @@ import androidx.compose.runtime.setValue
 import androidx.core.graphics.createBitmap
 import androidx.lifecycle.viewModelScope
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.SecureRandom
 import org.mobileofficefree.engine.FormFieldKind
 import org.mobileofficefree.engine.MoException
 import org.mobileofficefree.engine.PdfDocument
+import org.mobileofficefree.engine.PageRect
 import org.mobileofficefree.engine.TextLook
 import org.mobileofficefree.engine.TypedText
 import org.mobileofficefree.engine.TextSelection
@@ -47,6 +52,9 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     private var editor: PdfDocument? = null
     private var source: Uri? = null
     private var editCount = 0
+    // A successful Save As clears the unsaved flag, but the source URI still names the original.
+    @Volatile private var sourceRevision = 0L
+    @Volatile private var previewCurrent = true
     /** Whether what the engine repaired on opening has been told. Engine thread only. */
     private var repairsTold = false
 
@@ -71,7 +79,8 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
 
     override val canEditPages: Boolean get() = !restricted
     override val hasUnsavedChanges: Boolean get() = edited
-    override val printsOriginal: Boolean get() = !edited && !isProtected
+    override val canRequestClose: Boolean get() = !busy
+    override val printsOriginal: Boolean get() = sourceRevision == 0L && !isProtected
 
     /** Tries [locked] again with [pass]. */
     fun unlock(pass: String) {
@@ -110,6 +119,7 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     fun deletePages(pages: List<Int>) = edit {
         it.delete(pages.map(Int::toUInt))
         added = 0 // the engine forgets what it added once pages go
+        if (redactionMarks > 0) redactionMarks = it.redactionMarks().toInt()
     }
 
     /** Puts a hand-drawn signature on [page]; strokes are flat `x, y` fractions of the displayed page. */
@@ -148,46 +158,107 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         }
     }
 
-    /** While pages are read for "Make searchable": (page being read, of how many); null otherwise. */
+    /** While recognising pictures for search/redaction: (page, total); null otherwise. */
     var ocrProgress by mutableStateOf<Pair<Int, Int>?>(null)
         private set
 
-    /**
-     * "Make searchable": every page without text (a scan) is read on the phone and its words laid
-     * over it as invisible text, so the PDF can be searched and copied. Pages that already have
-     * text are left alone. The change is saved like any other edit.
-     */
-    fun makeSearchable() {
-        val s = state ?: return
+    private var ocrJob: Job? = null
+
+    /** Cancelling recognition never applies a partial recognition pass or starts redaction. */
+    fun cancelOcr() { ocrJob?.cancel() }
+
+    /** Read pictures on mixed pages too; a native heading does not describe the scanned body. */
+    private fun recognizePages(done: (List<org.mobileofficefree.engine.OcrPage>) -> Unit) {
+        val opened = state ?: return
+        if (busy || loading || restricted || ocrJob != null) return
+        val session = documentSession
         val app = getApplication<Application>()
-        if (ocrProgress != null) return
-        viewModelScope.launch {
-            val found = ArrayList<Pair<Int, List<org.mobileofficefree.engine.OcrWord>>>()
-            for (i in s.pages.indices) {
-                ocrProgress = (i + 1) to s.pages.size
-                val hasText = withContext(engine) { runCatching { editor().pageText(i.toUInt()).count { !it.isWhitespace() } > 20 }.getOrDefault(false) }
-                if (hasText) continue
-                val bmp = renderForPrint(i, 2480) ?: continue
-                val words = runCatching { Ocr.recognizeWords(app, bmp) }.getOrDefault(emptyList())
-                bmp.recycle()
-                if (words.isNotEmpty()) found += i to words
+        busy = true
+        ocrJob = viewModelScope.launch {
+            var scheduled = false
+            suspend fun checkDocument() {
+                currentCoroutineContext().ensureActive()
+                if (session != documentSession || loading || state?.uri != opened.uri) throw CancellationException()
             }
-            ocrProgress = null
-            if (found.isEmpty()) {
-                tell(app.getString(R.string.ocr_nothing))
-                return@launch
+            try {
+                val found = ArrayList<org.mobileofficefree.engine.OcrPage>()
+                for (i in opened.pages.indices) {
+                    checkDocument()
+                    ocrProgress = (i + 1) to opened.pages.size
+                    val needsOcr = withContext(engine) {
+                        checkDocument()
+                        editor().pageHasImages(i.toUInt())
+                    }
+                    if (!needsOcr) continue
+                    var bmp: Bitmap? = null
+                    val words = try {
+                        withContext(engine) {
+                            checkDocument()
+                            bmp = renderPage(i, 2480, false) ?: error(app.getString(R.string.ocr_page_failed, i + 1))
+                        }
+                        Ocr.recognizeWords(app, checkNotNull(bmp))
+                    } finally {
+                        // Also released if cancellation arrives while renderPage is returning.
+                        bmp?.recycle()
+                    }
+                    checkDocument()
+                    if (words.isNotEmpty()) found += org.mobileofficefree.engine.OcrPage(i.toUInt(), words)
+                }
+                checkDocument()
+                // done starts the single document edit; leave its busy flag alone in finally.
+                busy = false
+                done(found)
+                scheduled = true
+            } catch (_: CancellationException) {
+                // A closed/replaced document must never receive recognition from the old one.
+            } catch (e: Exception) {
+                if (session == documentSession) tell(editFailed(e))
+            } finally {
+                if (session == documentSession) {
+                    ocrProgress = null
+                    ocrJob = null
+                    if (!scheduled) busy = false
+                }
             }
+        }
+    }
+
+    /** Recognition is committed in one edit and does not duplicate existing text. */
+    fun makeSearchable() = recognizePages { pages ->
+        if (pages.isEmpty()) {
+            tell(getApplication<Application>().getString(R.string.ocr_nothing))
+        } else {
             var total = 0
-            edit(after = { tell(app.getString(R.string.ocr_done, found.size, total)) }) { doc ->
-                for ((page, words) in found) total += doc.addOcrWords(page.toUInt(), words).toInt()
+            edit(after = { tell(getApplication<Application>().getString(R.string.ocr_done, pages.size, total)) }) { doc ->
+                total = doc.addOcrPages(pages).toInt()
             }
         }
     }
 
     /** [text] typed on page [page], its top-left corner at ([x], [y]) (fractions of the page). */
-    fun addText(page: Int, x: Float, y: Float, text: String, look: TextLook) = edit {
-        it.addText(page.toUInt(), x.toDouble(), y.toDouble(), text, look)
-        added++
+    fun addText(page: Int, x: Float, y: Float, text: String, look: TextLook) {
+        val request = ++pickRequest
+        var inserted: TypedText? = null
+        edit(after = {
+            if (request == pickRequest) pickedText = inserted?.let { page to it }
+        }) { doc ->
+            doc.addText(page.toUInt(), x.toDouble(), y.toDouble(), text, look)
+            added++
+            inserted = runCatching { doc.typedTexts(page.toUInt()).maxByOrNull { it.index } }.getOrNull()
+        }
+    }
+
+    fun duplicatePicked() {
+        val (page, t) = pickedText ?: return
+        val x = (t.left + 0.025).coerceIn(0.0, (1 - (t.right - t.left)).coerceIn(0.0, 1.0))
+        val y = (t.top + 0.025).coerceIn(0.0, (1 - (t.bottom - t.top)).coerceIn(0.0, 1.0))
+        addText(page, x.toFloat(), y.toFloat(), t.text, t.look)
+    }
+
+    /** Place the box across the available page width (0 left, 0.5 centre, 1 right). */
+    fun alignPicked(fraction: Double) {
+        val t = pickedText?.second ?: return
+        changePicked(dx = (1 - (t.right - t.left)).coerceIn(0.0, 1.0) * fraction - t.left)
     }
 
     /** Text selected on a page by holding and dragging: page, from, and the engine's answer. */
@@ -266,7 +337,7 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         val (page, t) = pickedText ?: return
         var moved: TypedText? = null
         edit(after = { pickedText = moved?.let { page to it } }) { doc ->
-            val x = (t.left + dx).coerceIn(0.0, 0.98)
+            val x = (t.left + dx).coerceIn(0.0, 1.0)
             val y = (t.top + dy).coerceIn(0.0, 0.98)
             doc.updateText(page.toUInt(), t.index, x, y, text ?: t.text, look ?: t.look)
             moved = doc.typedTexts(page.toUInt()).maxByOrNull { it.index }
@@ -282,7 +353,8 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         val w = t.right - t.left
         val h = t.bottom - t.top
         val look = if (scale != 1.0) TextLook((t.look.size * scale).coerceIn(4.0, 144.0), t.look.font, t.look.color) else null
-        changePicked(dx = dx - (w * scale - w) / 2, dy = dy - (h * scale - h) / 2, look = look)
+        val actualScale = look?.let { it.size / t.look.size } ?: 1.0
+        changePicked(dx = dx - w * (actualScale - 1) / 2, dy = dy - h * (actualScale - 1) / 2, look = look)
     }
 
     /** The picked text one size step larger ([dir] 1) or smaller (-1), as Office steps sizes. */
@@ -297,8 +369,11 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     }
 
     /** Takes back the last signature, drawing or note added. */
-    fun undoAnnotation() = edit {
-        if (it.undoAnnotation()) added--
+    fun undoAnnotation() = edit(after = ::dropPick) {
+        if (it.undoAnnotation()) {
+            added--
+            if (redactionMarks > 0) redactionMarks = it.redactionMarks().toInt()
+        }
     }
 
     /** Appends every page of the PDF at [uri] (combining files); one without a readable page is refused. */
@@ -306,6 +381,7 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         val app = getApplication<Application>()
         try {
             (app.contentResolver.openFileDescriptor(uri, "r") ?: error("no data")).use { doc.appendFd(it.fd, null) }
+            redactionMarks = doc.redactionMarks().toInt()
         } catch (e: MoException.NoPages) {
             val name = runCatching { FileInfo.of(app.contentResolver, uri).name }.getOrDefault("PDF")
             throw IllegalStateException(app.getString(R.string.merge_no_pages, name), e)
@@ -316,19 +392,23 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     fun extractTo(dest: Uri, pages: List<Int>) = write(dest) { doc, fd -> doc.extractToFd(pages.map(Int::toUInt), fd) }
 
     /** A smaller copy (in the app's cache) waiting for the file it goes into, with the sizes before and after. */
-    class Compressed(val file: File, val before: Long, val after: Long)
+    class Compressed(val file: File, val before: Long, val after: Long, val revision: Long)
 
     var compressed by mutableStateOf<Compressed?>(null)
         private set
 
     /** Makes a smaller copy into [compressed] (pictures to 96 ppi [forScreen], else 150). */
     fun compress(forScreen: Boolean) {
+        if (state == null || loading || busy) return
+        val session = documentSession
         val app = getApplication<Application>()
         busy = true
         viewModelScope.launch {
             val result = withContext(engine) {
+                if (session != documentSession) return@withContext null
                 runCatching {
                     val doc = editor()
+                    requireAppliedRedactions(doc)
                     val uri = source ?: error("no document")
                     val dir = File(app.cacheDir, COMPRESS_DIR).apply { mkdirs() }
                     dir.listFiles()?.forEach { it.delete() }
@@ -340,11 +420,12 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
                         throw e
                     }
                     val before = if (edited) doc.savedSize().toLong() else FileInfo.of(app.contentResolver, uri).size
-                    Compressed(file, before, after)
+                    Compressed(file, before, after, sourceRevision)
                 }
             }
+            if (session != documentSession) return@launch
             busy = false
-            result.fold(
+            result?.fold(
                 onSuccess = {
                     // Not worth a new file unless it is clearly smaller.
                     if (it.before > 0 && it.after > it.before * 0.95) {
@@ -367,12 +448,16 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
             c.file.delete()
             return
         }
+        val session = documentSession
         val app = getApplication<Application>()
         val name = state?.fileName ?: "?"
         viewModelScope.launch {
             val result = withContext(engine) {
                 try {
+                    if (session != documentSession) return@withContext null
                     runCatching {
+                        requireAppliedRedactions(editor())
+                        check(sourceRevision == c.revision) { getApplication<Application>().getString(R.string.pdf_preview_changed) }
                         // Copied in chunks: the copy never sits whole in the Java heap.
                         val out = app.contentResolver.openOutputStream(dest, "wt") ?: error("cannot write")
                         out.use { o -> c.file.inputStream().use { it.copyTo(o, COPY_BUFFER) } }
@@ -381,6 +466,7 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
                     c.file.delete()
                 }
             }
+            if (session != documentSession || result == null) return@launch
             result.fold(
                 onSuccess = { android.util.Log.i(SAVE_LOG_TAG, "PDF smaller copy written: $name, ${c.after} bytes, into a new file") },
                 onFailure = { android.util.Log.w(SAVE_LOG_TAG, "PDF smaller copy failed: $name", it) },
@@ -460,16 +546,78 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     }
 
     /** Writes the edited document into the new file [dest]. */
-    fun saveTo(dest: Uri) {
+    fun saveTo(dest: Uri, onSaved: () -> Unit = {}) {
         val opened = state ?: return
         val session = documentSession
+        var writtenRevision = -1L
         write(dest, done = {
             // Saving an older revision must not mark later edits (or another document) clean.
-            if (session == documentSession && state === opened) {
+            if (session == documentSession && state === opened && sourceRevision == writtenRevision) {
                 edited = false
                 savedCleanly()
+                onSaved()
             }
-        }) { doc, fd -> doc.saveToFd(fd) }
+        }) { doc, fd ->
+            writtenRevision = sourceRevision
+            doc.saveToFd(fd)
+        }
+    }
+
+    /** Shares the source or a snapshot of the current edits, depending on what is on screen. */
+    fun prepareShare(onReady: (Uri, String) -> Unit) {
+        val opened = state ?: return
+        if (busy || loading) return
+        val session = documentSession
+        val app = getApplication<Application>()
+        busy = true
+        viewModelScope.launch {
+            val result = withContext(engine) {
+                if (session != documentSession) return@withContext null
+                runCatching {
+                    val doc = editor()
+                    requireAppliedRedactions(doc)
+                    if (sourceRevision == 0L) return@runCatching opened.uri to opened.fileName
+                    val directory = File(app.cacheDir, "pdf-share").apply { mkdirs() }
+                    val expiry = System.currentTimeMillis() - java.util.concurrent.TimeUnit.DAYS.toMillis(1)
+                    directory.listFiles()?.filter { it.lastModified() < expiry }?.forEach { it.delete() }
+                    val file = File.createTempFile("BadoOffice-", ".pdf", directory)
+                    try {
+                        writeFd(file) { doc.saveToFd(it) }
+                        val name = opened.fileName.substringBeforeLast('.') + "-duzenlendi.pdf"
+                        val uri = androidx.core.content.FileProvider.getUriForFile(app, ArchiveFiles.authority(app), file, name)
+                        uri to name
+                    } catch (e: Throwable) {
+                        file.delete()
+                        throw e
+                    }
+                }
+            }
+            if (session != documentSession) return@launch
+            busy = false
+            result?.fold(onSuccess = { (uri, name) -> onReady(uri, name) }, onFailure = { tell(saveFailed(it)) })
+        }
+    }
+
+    /** Read on the engine thread before any output that would otherwise contain pending marks. */
+    private fun requireAppliedRedactions(doc: PdfDocument) {
+        val pending = doc.redactionMarks().toInt()
+        redactionMarks = pending
+        check(pending == 0) { getApplication<Application>().getString(R.string.redact_before_save) }
+    }
+
+    suspend fun checkPrint(opened: PagedUiState): Boolean = withContext(engine) {
+        val app = getApplication<Application>()
+        check(state === opened && !busy && !loading) { app.getString(R.string.pdf_preview_changed) }
+        requireAppliedRedactions(editor())
+        check(previewCurrent) { app.getString(R.string.pdf_preview_changed) }
+        printsOriginal
+    }
+
+    suspend fun renderPrintPage(opened: PagedUiState, index: Int, widthPx: Int): Bitmap? = withContext(engine) {
+        check(state === opened && previewCurrent && !busy && !loading) {
+            getApplication<Application>().getString(R.string.pdf_preview_changed)
+        }
+        renderPage(index, widthPx, false)
     }
 
     private fun editor(): PdfDocument = editor ?: run {
@@ -478,6 +626,7 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
             editor = it
             isProtected = it.isProtected()
             restricted = it.isRestricted()
+            redactionMarks = it.redactionMarks().toInt()
             // A file too large to check as it opened: what the engine repaired is told now,
             // before anything made from it can be saved.
             if (!repairsTold) {
@@ -595,13 +744,15 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
                     val doc = editor()
                     Measurements.time("PDF: düzenleme") { op(doc) }
                     applied = true
+                    sourceRevision++
+                    previewCurrent = false
                     // A new cache file per edit: the renderer still has the previous one open.
                     val dir = File(app.cacheDir, "pdf-edit").apply { mkdirs() }
                     val file = File(dir, "edit-${++editCount}.pdf")
                     Measurements.time("PDF: düzenleme sonrası yeniden yükleme") { writeShown(file, doc) }
                     closeRenderer()
                     dir.listFiles()?.filter { it != file }?.forEach { it.delete() }
-                    openRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+                    openRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).also { previewCurrent = true }
                 }
             }
             if (session != documentSession) return@launch
@@ -628,23 +779,29 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
 
     /** Writes what [produce] writes to a descriptor into the new file [dest]. */
     private fun write(dest: Uri, done: () -> Unit = {}, produce: (PdfDocument, Int) -> ULong) {
+        val opened = state ?: return
+        if (loading || busy) return
+        val session = documentSession
         val app = getApplication<Application>()
-        val name = state?.fileName ?: "?"
-        android.util.Log.i(SAVE_LOG_TAG, "PDF save requested: $name, into a new file=${dest != source}")
+        android.util.Log.i(SAVE_LOG_TAG, "PDF save requested: ${opened.fileName}, into a new file=${dest != source}")
         busy = true
         viewModelScope.launch {
             val result = withContext(engine) {
+                if (session != documentSession) return@withContext null
                 runCatching {
                     val doc = editor()
+                    requireAppliedRedactions(doc)
                     val size = Measurements.time("PDF: kaydetme") { writeInto(dest) { fd -> produce(doc, fd) } }
                     Diagnostics.event("PDF kaydedildi: ${size / 1024} KB")
-                    android.util.Log.i(SAVE_LOG_TAG, "PDF save written: $name, $size bytes")
+                    android.util.Log.i(SAVE_LOG_TAG, "PDF save written: ${opened.fileName}, $size bytes")
                 }
             }
-            result.exceptionOrNull()?.let { android.util.Log.w(SAVE_LOG_TAG, "PDF save failed: $name", it) }
+            if (session != documentSession) return@launch
             busy = false
-            if (result.isSuccess) done()
-            tell(result.fold(onSuccess = { app.getString(R.string.saved) }, onFailure = { saveFailed(it) }))
+            val completed = result ?: return@launch
+            completed.exceptionOrNull()?.let { android.util.Log.w(SAVE_LOG_TAG, "PDF save failed: ${opened.fileName}", it) }
+            tell(completed.fold(onSuccess = { app.getString(R.string.saved) }, onFailure = { saveFailed(it) }))
+            if (completed.isSuccess) done()
         }
     }
 
@@ -665,6 +822,7 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
             editor = doc
             isProtected = doc.isProtected()
             restricted = doc.isRestricted()
+            redactionMarks = doc.redactionMarks().toInt()
             val dir = File(app.cacheDir, "pdf-edit").apply { mkdirs() }
             val file = File(dir, "edit-${++editCount}.pdf")
             writeShown(file, doc)
@@ -702,6 +860,7 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
             return null
         }
         editor = doc
+        redactionMarks = doc.redactionMarks().toInt()
         // Annotations live in /Annots arrays, written plainly or inside object streams; the file
         // is read in chunks for them, not whole.
         val mayHaveAnnotations = runCatching {
@@ -771,10 +930,16 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
 
     override val exportFormats = PDF_EXPORT_FORMATS
 
-    override fun export(ext: String, name: String): ByteArray = when (ext) {
-        "txt" -> pageTexts().joinToString("\n\n").toByteArray(Charsets.UTF_8)
-        "zip" -> pagesAsJpegs(name.substringBeforeLast('.'))
-        else -> error("cannot convert")
+    override fun export(ext: String, name: String): ByteArray {
+        requireAppliedRedactions(editor())
+        return when (ext) {
+            "txt" -> pageTexts().joinToString("\n\n").toByteArray(Charsets.UTF_8)
+            "zip" -> {
+                check(previewCurrent) { getApplication<Application>().getString(R.string.pdf_preview_changed) }
+                pagesAsJpegs(name.substringBeforeLast('.'))
+            }
+            else -> error("cannot convert")
+        }
     }
 
     /** Every page drawn at [EXPORT_DPI] as a JPEG, in a ZIP (one picture per page). */
@@ -808,11 +973,28 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     var redactionMarks by mutableIntStateOf(0)
         private set
 
-    /** Marks every place of [kinds] and [words] for blacking out. */
-    fun markRedactions(kinds: List<SensitiveKind>, words: List<String>) = edit { doc ->
-        val found = doc.markRedactions(kinds, words).size
-        redactionMarks = doc.redactionMarks().toInt()
-        tell(getApplication<Application>().resources.getQuantityString(R.plurals.redact_marked, found, found))
+    /** OCR pictures first, then find both native and recognised text in one edit. */
+    fun markRedactions(kinds: List<SensitiveKind>, words: List<String>, scanImages: Boolean) {
+        if (busy || loading || restricted) return
+        val mark: (List<org.mobileofficefree.engine.OcrPage>) -> Unit = { pages ->
+            var found = 0
+            edit(after = {
+                tell(getApplication<Application>().resources.getQuantityString(R.plurals.redact_marked, found, found))
+            }) { doc ->
+                found = doc.markRedactionsWithOcr(kinds, words, pages).size
+                redactionMarks = doc.redactionMarks().toInt()
+            }
+        }
+        if (scanImages) recognizePages(mark) else mark(emptyList())
+    }
+
+    fun markRedactionArea(page: Int, area: PageRect, done: () -> Unit) {
+        if (busy || loading || restricted) return
+        edit(after = done) { doc ->
+            doc.markRedactionArea(page.toUInt(), area)
+            redactionMarks = doc.redactionMarks().toInt()
+            added++
+        }
     }
 
     /** Drops the marks not yet applied. */
@@ -823,11 +1005,17 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     }
 
     /** Removes what is under every mark for good (in the copy being edited). */
-    fun applyRedactions() = edit { doc ->
-        val n = doc.applyRedactions().toInt()
-        redactionMarks = 0
-        added = 0
-        tell(getApplication<Application>().resources.getQuantityString(R.plurals.redact_applied, n, n))
+    fun applyRedactions(onApplied: () -> Unit) {
+        if (busy || loading || restricted) return
+        var applied = 0
+        edit(after = {
+            tell(getApplication<Application>().resources.getQuantityString(R.plurals.redact_applied, applied, applied))
+            onApplied()
+        }) { doc ->
+            applied = doc.applyRedactions().toInt()
+            redactionMarks = 0
+            added = 0
+        }
     }
 
     private fun closeRenderer() {
@@ -842,6 +1030,9 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         editor?.close()
         editor = null
         source = null
+        sourceRevision = 0
+        previewCurrent = true
+        redactionMarks = 0
         val cache = getApplication<Application>().cacheDir
         File(cache, "pdf-edit").deleteRecursively()
         File(cache, COMPRESS_DIR).deleteRecursively()
@@ -849,10 +1040,12 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         val session = documentSession
         viewModelScope.launch {
             if (session != documentSession) return@launch
+            ocrJob?.cancel()
+            ocrJob = null
+            ocrProgress = null
             edited = false
             busy = false
             added = 0
-            redactionMarks = 0
             dropPick()
             clearSelection()
             formFields = null

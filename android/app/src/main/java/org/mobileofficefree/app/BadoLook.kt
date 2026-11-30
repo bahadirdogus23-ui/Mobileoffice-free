@@ -2,7 +2,6 @@ package org.mobileofficefree.app
 
 import android.content.Context
 import android.os.Build
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Shapes
@@ -14,13 +13,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 
 /*
@@ -28,47 +27,54 @@ import androidx.compose.ui.unit.sp
  * typeface the app draws with comes from [ActiveLook]; screens never name a colour or a corner
  * radius, they read MaterialTheme and [Bado] (Theme.kt), which MobileOfficeTheme fills from here.
  *
- * To drop in another look: implement [BadoLook] (copy [DefaultBadoLook] and change its values) and
- * point [ActiveLook] at it. Nothing in the screens changes. The person's choices (palette,
- * light/dark/Gece, corner style, density, text size: ThemeSettings) are passed in, so a new look
- * honours them too. The default look's palettes are in BadoPalettes.kt (pure data, contrast-tested).
+ * To drop in another look: implement [BadoLook] and point [ActiveLook] at it. Nothing in the
+ * screens changes. The person's choices (theme, light/dark/black, roundness, spacing, text size:
+ * ThemeSettings) are passed in, so a new look honours them too.
  */
+
+/** How dark the app is drawn: light, dark grey, or pure black for OLED screens. */
+enum class Darkness { LIGHT, DARK, AMOLED }
 
 /** A complete look: the tokens behind every screen. */
 interface BadoLook {
-    /** The interface typeface. */
+    /** The interface typeface (the serif of library titles is set in [typography]). */
     val fontFamily: FontFamily
 
-    /** Material's type scale, times [scale] (the "Yazı boyutu" choice, 0.85…1.3). */
-    fun typography(scale: Float): Typography
+    /** Material's type scale for the "Arayüz yazı boyutu" choice. */
+    fun typography(size: UiTypeSize): Typography
 
-    /** The colour scheme for the saved [look] (a palette name, ThemeSettings.PHONE or CUSTOM), [customAccent] (ARGB) and [darkness]. */
-    fun colorScheme(context: Context, look: String, customAccent: Int, darkness: Darkness): ColorScheme
+    /** The colour scheme for the saved [look] (a ThemePreset name, ThemeSettings.PHONE or CUSTOM), the custom accent and tint (ARGB, tint 0 = none) and [darkness]. */
+    fun colorScheme(context: Context, look: String, customAccent: Int, customTint: Int, darkness: Darkness): ColorScheme
 
-    /** The Bado shape scale for a corner style. */
-    fun shapes(style: CornerStyle): BadoShapes
+    /** The Bado shape scale for a roundness (0 sharp, 1 soft, 2 round). */
+    fun shapes(roundness: Int): BadoShapes
 
-    /** Material's shapes for the same style (dialogs, menus, fields, cards). */
-    fun materialShapes(style: CornerStyle): Shapes
+    /** Material's shapes for the same roundness (dialogs, menus, fields, cards). */
+    fun materialShapes(roundness: Int): Shapes
 
-    /** Sizes for a density. */
-    fun spacing(density: UiDensity): BadoSpacing
+    /** Sizes for roomy or compact spacing. */
+    fun spacing(compact: Boolean): BadoSpacing
 
-    /** A document family's badge colour (white letters on it must reach 4.5:1). */
+    /** A document family's badge colour (its letters are drawn with [readableInk]). */
     fun kindColor(kind: DocumentKind): Color
 
     /** The badge colour of UYAP (UDF) documents. */
     val udfColor: Color
 }
 
-/** The Bado look: Inter, the Turkish palettes, the leaf shape, comfortable/compact sizes. */
-object DefaultBadoLook : BadoLook {
-    override val fontFamily: FontFamily get() = InterFamily
-    override fun typography(scale: Float): Typography = badoTypography(scale)
-    override fun colorScheme(context: Context, look: String, customAccent: Int, darkness: Darkness): ColorScheme = badoColorScheme(context, look, customAccent, darkness)
-    override fun shapes(style: CornerStyle): BadoShapes = badoShapes(style)
-    override fun materialShapes(style: CornerStyle): Shapes = badoShapes(style).material(style)
-    override fun spacing(density: UiDensity): BadoSpacing = badoSpacing(density)
+/**
+ * The Bado desk look: warm paper backgrounds tinted by the theme's accent, an editorial serif for
+ * library titles, soft corners, and the Turkish themes (İznik, Lale, Kapadokya, Ege, Zeytin,
+ * Safran, Gece) next to the classic accents.
+ */
+object DeskLook : BadoLook {
+    override val fontFamily: FontFamily get() = FontFamily.Default
+    override fun typography(size: UiTypeSize): Typography = workspaceTypography(size)
+    override fun colorScheme(context: Context, look: String, customAccent: Int, customTint: Int, darkness: Darkness): ColorScheme =
+        deskColorScheme(context, look, customAccent, customTint, darkness)
+    override fun shapes(roundness: Int): BadoShapes = deskShapes(roundness)
+    override fun materialShapes(roundness: Int): Shapes = softShapes(roundness)
+    override fun spacing(compact: Boolean): BadoSpacing = deskSpacing(compact)
     override fun kindColor(kind: DocumentKind): Color = when (kind) {
         DocumentKind.WORD -> Color(0xFF2B6CD4)
         DocumentKind.SHEET -> Color(0xFF1A7F45)
@@ -85,52 +91,12 @@ object DefaultBadoLook : BadoLook {
 }
 
 /** The look the app draws with. Point this at another [BadoLook] to change the whole app's look. */
-val ActiveLook: BadoLook = DefaultBadoLook
+val ActiveLook: BadoLook = DeskLook
 
 // ---------------------------------------------------------------------------------------------
-// Token types (what every look provides) and the default look's values.
+// Token types (what every look provides).
 
-/** A Material colour scheme from Bado roles. */
-private fun BadoRoles.toColorScheme(dark: Boolean): ColorScheme {
-    fun c(v: Long) = Color(v)
-    val errorContainer = if (dark) ColorMath.mix(error, 0xFF000000L, 0.7) else ColorMath.mix(error, 0xFFFFFFFFL, 0.86)
-    val onErrorContainer = if (dark) ColorMath.mix(error, 0xFFFFFFFFL, 0.6) else ColorMath.mix(error, 0xFF000000L, 0.45)
-    val tertiaryContainer = if (dark) ColorMath.mix(tertiary, 0xFF000000L, 0.7) else ColorMath.mix(tertiary, 0xFFFFFFFFL, 0.86)
-    val onTertiaryContainer = if (dark) ColorMath.mix(tertiary, 0xFFFFFFFFL, 0.6) else ColorMath.mix(tertiary, 0xFF000000L, 0.5)
-    return if (!dark) {
-        lightColorScheme(
-            primary = c(primary), onPrimary = c(onPrimary), primaryContainer = c(primaryContainer), onPrimaryContainer = c(onPrimaryContainer),
-            inversePrimary = c(ColorMath.mix(primary, 0xFFFFFFFFL, 0.55)),
-            secondary = c(secondary), onSecondary = c(onSecondary), secondaryContainer = c(secondaryContainer), onSecondaryContainer = c(onSecondaryContainer),
-            tertiary = c(tertiary), onTertiary = c(onTertiary), tertiaryContainer = c(tertiaryContainer), onTertiaryContainer = c(onTertiaryContainer),
-            background = c(background), onBackground = c(onBackground), surface = c(background), onSurface = c(onSurface),
-            surfaceVariant = c(surfaceVariant), onSurfaceVariant = c(onSurfaceVariant), surfaceTint = c(primary),
-            inverseSurface = c(onSurface), inverseOnSurface = c(background),
-            error = c(error), onError = c(onError), errorContainer = c(errorContainer), onErrorContainer = c(onErrorContainer),
-            outline = c(outline), outlineVariant = c(outlineVariant),
-            surfaceBright = c(high), surfaceDim = c(highest),
-            surfaceContainerLowest = c(card), surfaceContainerLow = c(card), surfaceContainer = c(bar),
-            surfaceContainerHigh = c(high), surfaceContainerHighest = c(highest),
-        )
-    } else {
-        darkColorScheme(
-            primary = c(primary), onPrimary = c(onPrimary), primaryContainer = c(primaryContainer), onPrimaryContainer = c(onPrimaryContainer),
-            inversePrimary = c(ColorMath.mix(primary, 0xFF000000L, 0.45)),
-            secondary = c(secondary), onSecondary = c(onSecondary), secondaryContainer = c(secondaryContainer), onSecondaryContainer = c(onSecondaryContainer),
-            tertiary = c(tertiary), onTertiary = c(onTertiary), tertiaryContainer = c(tertiaryContainer), onTertiaryContainer = c(onTertiaryContainer),
-            background = c(background), onBackground = c(onBackground), surface = c(background), onSurface = c(onSurface),
-            surfaceVariant = c(surfaceVariant), onSurfaceVariant = c(onSurfaceVariant), surfaceTint = c(primary),
-            inverseSurface = c(onSurface), inverseOnSurface = c(background),
-            error = c(error), onError = c(onError), errorContainer = c(errorContainer), onErrorContainer = c(onErrorContainer),
-            outline = c(outline), outlineVariant = c(outlineVariant),
-            surfaceBright = c(highest), surfaceDim = c(background),
-            surfaceContainerLowest = c(background), surfaceContainerLow = c(card), surfaceContainer = c(bar),
-            surfaceContainerHigh = c(high), surfaceContainerHighest = c(highest),
-        )
-    }
-}
-
-/** The shape scale of one corner style. [leaf] is Bado's own mark: two opposite corners rounder, as a tulip leaf. */
+/** The shape scale of one roundness. [leaf] is Bado's own mark: two opposite corners rounder, as a tulip leaf. */
 @Immutable
 class BadoShapes(
     /** Buttons, chips and segments. */
@@ -149,48 +115,7 @@ class BadoShapes(
     val cardRadius: Dp,
 )
 
-private fun badoShapes(style: CornerStyle): BadoShapes = when (style) {
-    CornerStyle.ROUND -> BadoShapes(
-        control = CircleShape,
-        tool = RoundedCornerShape(16.dp),
-        card = RoundedCornerShape(24.dp),
-        sheet = RoundedCornerShape(30.dp),
-        small = RoundedCornerShape(10.dp),
-        leaf = RoundedCornerShape(topStart = 18.dp, topEnd = 6.dp, bottomEnd = 18.dp, bottomStart = 6.dp),
-        cardRadius = 24.dp,
-    )
-    CornerStyle.MEDIUM -> BadoShapes(
-        control = RoundedCornerShape(12.dp),
-        tool = RoundedCornerShape(12.dp),
-        card = RoundedCornerShape(18.dp),
-        sheet = RoundedCornerShape(24.dp),
-        small = RoundedCornerShape(7.dp),
-        leaf = RoundedCornerShape(topStart = 14.dp, topEnd = 4.dp, bottomEnd = 14.dp, bottomStart = 4.dp),
-        cardRadius = 18.dp,
-    )
-    CornerStyle.SHARP -> BadoShapes(
-        control = RoundedCornerShape(3.dp),
-        tool = RoundedCornerShape(3.dp),
-        card = RoundedCornerShape(4.dp),
-        sheet = RoundedCornerShape(6.dp),
-        small = RoundedCornerShape(2.dp),
-        leaf = RoundedCornerShape(topStart = 8.dp, topEnd = 1.dp, bottomEnd = 8.dp, bottomStart = 1.dp),
-        cardRadius = 4.dp,
-    )
-}
-
-/** Material's shapes for the same style, so dialogs, menus, cards and fields follow it. */
-private fun BadoShapes.material(style: CornerStyle): Shapes {
-    val sheetRadius = when (style) { CornerStyle.ROUND -> 30.dp; CornerStyle.MEDIUM -> 24.dp; CornerStyle.SHARP -> 6.dp }
-    // Material's shapes must be corner-based: made again from the same radii.
-    return when (style) {
-        CornerStyle.ROUND -> Shapes(extraSmall = RoundedCornerShape(10.dp), small = RoundedCornerShape(14.dp), medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(cardRadius), extraLarge = RoundedCornerShape(sheetRadius))
-        CornerStyle.MEDIUM -> Shapes(extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(cardRadius), extraLarge = RoundedCornerShape(sheetRadius))
-        CornerStyle.SHARP -> Shapes(extraSmall = RoundedCornerShape(2.dp), small = RoundedCornerShape(3.dp), medium = RoundedCornerShape(4.dp), large = RoundedCornerShape(cardRadius), extraLarge = RoundedCornerShape(sheetRadius))
-    }
-}
-
-/** Sizes that change with the density. Touch targets stay at least 48 dp in both. */
+/** Sizes that change with the spacing choice. Touch targets stay at least 48 dp in both. */
 @Immutable
 class BadoSpacing(
     val compact: Boolean,
@@ -206,67 +131,141 @@ class BadoSpacing(
     val gap: Dp,
 )
 
-private fun badoSpacing(density: UiDensity) = if (density == UiDensity.COMPACT) {
+// ---------------------------------------------------------------------------------------------
+// The desk look's values.
+
+private fun roundFactor(roundness: Int): Float = when (roundness) { 0 -> 0.5f; 2 -> 1.5f; else -> 1f }
+
+/** Rounded corners for the chosen roundness (0, 1 or 2): Material's scale, 6/10/14/20/28 dp when soft. */
+fun softShapes(roundness: Int): Shapes {
+    val k = roundFactor(roundness)
+    return Shapes(
+        extraSmall = RoundedCornerShape((6 * k).dp),
+        small = RoundedCornerShape((10 * k).dp),
+        medium = RoundedCornerShape((14 * k).dp),
+        large = RoundedCornerShape((20 * k).dp),
+        extraLarge = RoundedCornerShape((28 * k).dp),
+    )
+}
+
+/** The Bado shapes on the same scale as [softShapes]. */
+private fun deskShapes(roundness: Int): BadoShapes {
+    val k = roundFactor(roundness)
+    return BadoShapes(
+        control = RoundedCornerShape((12 * k).dp),
+        tool = RoundedCornerShape((12 * k).dp),
+        card = RoundedCornerShape((20 * k).dp),
+        sheet = RoundedCornerShape((28 * k).dp),
+        small = RoundedCornerShape((6 * k).dp),
+        leaf = RoundedCornerShape(topStart = (16 * k).dp, topEnd = (5 * k).dp, bottomEnd = (16 * k).dp, bottomStart = (5 * k).dp),
+        cardRadius = (20 * k).dp,
+    )
+}
+
+private fun deskSpacing(compact: Boolean) = if (compact) {
     BadoSpacing(compact = true, toolMinWidth = 54.dp, toolTile = 32.dp, barPadding = 3.dp, rowPadding = 8.dp, gap = 6.dp)
 } else {
     BadoSpacing(compact = false, toolMinWidth = 64.dp, toolTile = 38.dp, barPadding = 6.dp, rowPadding = 12.dp, gap = 8.dp)
 }
 
-/** Inter, the interface typeface (the same unmodified files the engines draw slides with). */
-private val InterFamily = FontFamily(
-    Font(R.font.inter_regular, FontWeight.Normal),
-    Font(R.font.inter_medium, FontWeight.Medium),
-    Font(R.font.inter_semibold, FontWeight.SemiBold),
-    // No heavier cut is shipped: bold text uses the semibold cut rather than a smeared synthetic bold.
-    Font(R.font.inter_semibold, FontWeight.Bold),
-    Font(R.font.inter_semibold, FontWeight.ExtraBold),
-    Font(R.font.inter_semibold, FontWeight.Black),
-)
+/** Lift or deepen ink just enough to remain legible on the given paper colour. */
+internal fun readableInk(ink: Color, paper: Color): Color {
+    val paperLight = paper.luminance()
+    fun contrast(c: Color): Float {
+        val light = c.luminance()
+        return (maxOf(light, paperLight) + 0.05f) / (minOf(light, paperLight) + 0.05f)
+    }
+    if (contrast(ink) >= 4.5f) return ink
+    val end = if (contrast(Color.White) > contrast(Color.Black)) Color.White else Color.Black
+    var low = 0f
+    var high = 1f
+    repeat(8) {
+        val mid = (low + high) / 2
+        if (contrast(lerp(ink, end, mid)) >= 4.5f) high = mid else low = mid
+    }
+    return lerp(ink, end, high)
+}
 
-/** Material's type scale in Inter, times [scale] (the "Yazı boyutu" choice): headings tight, labels a touch open. */
-private fun badoTypography(scale: Float): Typography {
-    val t = Typography()
-    fun TextStyle.bado(weight: FontWeight? = null, tracking: Float? = null): TextStyle = copy(
-        fontFamily = InterFamily,
-        fontWeight = weight ?: fontWeight,
-        fontSize = if (fontSize.isSpecified) fontSize * scale else fontSize,
-        lineHeight = if (lineHeight.isSpecified) lineHeight * scale else lineHeight,
-        letterSpacing = tracking?.sp ?: letterSpacing,
-    )
-    return Typography(
-        displayLarge = t.displayLarge.bado(FontWeight.SemiBold, -1f),
-        displayMedium = t.displayMedium.bado(FontWeight.SemiBold, -0.8f),
-        displaySmall = t.displaySmall.bado(FontWeight.SemiBold, -0.6f),
-        headlineLarge = t.headlineLarge.bado(FontWeight.SemiBold, -0.6f),
-        headlineMedium = t.headlineMedium.bado(FontWeight.SemiBold, -0.5f),
-        headlineSmall = t.headlineSmall.bado(FontWeight.SemiBold, -0.3f),
-        titleLarge = t.titleLarge.bado(FontWeight.SemiBold, -0.2f),
-        titleMedium = t.titleMedium.bado(FontWeight.SemiBold, -0.1f),
-        titleSmall = t.titleSmall.bado(FontWeight.SemiBold, 0f),
-        bodyLarge = t.bodyLarge.bado(tracking = 0f),
-        bodyMedium = t.bodyMedium.bado(tracking = 0f),
-        bodySmall = t.bodySmall.bado(tracking = 0.1f),
-        labelLarge = t.labelLarge.bado(FontWeight.Medium, 0.1f),
-        labelMedium = t.labelMedium.bado(FontWeight.Medium, 0.2f),
-        labelSmall = t.labelSmall.bado(FontWeight.Medium, 0.25f).copy(fontSize = 11.sp * scale, lineHeight = 14.sp * scale),
+/**
+ * A colour scheme from one accent: warm paper ("desk") under white-ish sheets, both tinted by
+ * [tint]; every text role lifted with [readableInk] to at least 4.5:1. [black] draws the dark
+ * scheme on pure black for OLED screens.
+ */
+fun softScheme(accent: Color, dark: Boolean, tint: Color? = null, black: Boolean = false): ColorScheme {
+    fun paper(light: Long, night: Long, amount: Float): Color {
+        val base = Color(if (dark) night else light)
+        return tint?.let { lerp(base, it, amount) } ?: base
+    }
+    val desk = if (dark && black) Color.Black else paper(0xFFF6F4EF, 0xFF15191B, 0.055f)
+    val sheet = if (dark && black) paper(0xFF000000, 0xFF101315, 0.03f) else paper(0xFFFFFEFA, 0xFF202628, 0.025f)
+    val raised = paper(0xFFEBE9E1, if (black) 0xFF262C2F else 0xFF333B3F, 0.07f)
+    val text = if (dark) Color(0xFFF6F3EB) else Color(0xFF20292D)
+    val primary = readableInk(accent, raised)
+    val wash = lerp(sheet, accent, if (dark) 0.28f else 0.14f)
+    val inkOnWash = readableInk(primary, wash)
+    return (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = primary, onPrimary = readableInk(sheet, primary),
+        primaryContainer = wash, onPrimaryContainer = inkOnWash, surfaceTint = primary,
+        secondary = readableInk(lerp(accent, text, 0.55f), raised),
+        onSecondary = if (dark) Color.Black else Color.White,
+        secondaryContainer = wash, onSecondaryContainer = inkOnWash,
+        tertiary = primary, onTertiary = readableInk(sheet, primary),
+        tertiaryContainer = wash, onTertiaryContainer = inkOnWash,
+        background = desk, onBackground = text, surface = desk, onSurface = text,
+        surfaceContainerLowest = sheet, surfaceContainerLow = sheet, surfaceContainer = sheet,
+        surfaceContainerHigh = paper(0xFFF1EFE9, if (black) 0xFF1B2023 else 0xFF2A3033, 0.04f),
+        surfaceContainerHighest = raised, surfaceVariant = raised,
+        onSurfaceVariant = readableInk(lerp(text, desk, 0.27f), raised),
+        outline = lerp(text, desk, 0.52f), outlineVariant = lerp(sheet, text, 0.17f),
     )
 }
 
-/** The colour scheme for the choices and the darkness. */
-private fun badoColorScheme(context: Context, look: String, customAccent: Int, darkness: Darkness): ColorScheme {
+/** The colour scheme for the saved choices and the darkness. */
+private fun deskColorScheme(context: Context, look: String, customAccent: Int, customTint: Int, darkness: Darkness): ColorScheme {
     val dark = darkness != Darkness.LIGHT
+    val black = darkness == Darkness.AMOLED
     return when (look) {
         ThemeSettings.PHONE -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val s = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            if (darkness == Darkness.AMOLED) {
-                s.copy(background = Color.Black, surface = Color.Black, surfaceContainer = Color.Black, surfaceContainerLowest = Color.Black)
-            } else {
-                s
-            }
+            if (black) s.copy(background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black) else s
         } else {
-            BadoPalette.DEFAULT.roles(darkness).toColorScheme(dark)
+            val accent = Color(ThemePreset.IZNIK.accent)
+            softScheme(accent, dark, accent, black)
         }
-        ThemeSettings.CUSTOM -> BadoColors.custom(customAccent.toLong() and 0xFFFFFFFFL, darkness).toColorScheme(dark)
-        else -> (BadoPalette.fromSaved(look) ?: BadoPalette.DEFAULT).roles(darkness).toColorScheme(dark)
+        ThemeSettings.CUSTOM -> softScheme(Color(customAccent), dark, customTint.takeIf { it != 0 }?.let { Color(it) }, black)
+        else -> {
+            val accent = Color((ThemePreset.entries.firstOrNull { it.name == look } ?: ThemePreset.IZNIK).accent)
+            softScheme(accent, dark, accent, black)
+        }
+    }
+}
+
+/** Editorial titles and compact labels share the same hierarchy across the library and settings. */
+private val softTypography = Typography().let { t ->
+    t.copy(
+        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Medium, fontFamily = FontFamily.Serif, letterSpacing = (-0.5).sp),
+        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold),
+        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        labelSmall = t.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp),
+    )
+}
+
+enum class UiTypeSize(val label: Int, val factor: Float) {
+    STANDARD(R.string.type_standard, 1f), LARGE(R.string.type_large, 1.12f), LARGER(R.string.type_larger, 1.25f),
+}
+
+/** Scale type in sp so Android's accessibility font scale still applies. Document coordinates stay in their native units. */
+internal fun workspaceTypography(size: UiTypeSize): Typography {
+    if (size == UiTypeSize.STANDARD) return softTypography
+    fun TextStyle.scaled() = copy(fontSize = fontSize * size.factor, lineHeight = lineHeight * size.factor)
+    return with(softTypography) {
+        copy(
+            displayLarge = displayLarge.scaled(), displayMedium = displayMedium.scaled(), displaySmall = displaySmall.scaled(),
+            headlineLarge = headlineLarge.scaled(), headlineMedium = headlineMedium.scaled(), headlineSmall = headlineSmall.scaled(),
+            titleLarge = titleLarge.scaled(), titleMedium = titleMedium.scaled(), titleSmall = titleSmall.scaled(),
+            bodyLarge = bodyLarge.scaled(), bodyMedium = bodyMedium.scaled(), bodySmall = bodySmall.scaled(),
+            labelLarge = labelLarge.scaled(), labelMedium = labelMedium.scaled(), labelSmall = labelSmall.scaled(),
+        )
     }
 }

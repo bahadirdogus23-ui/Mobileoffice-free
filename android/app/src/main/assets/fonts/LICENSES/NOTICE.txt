@@ -32,15 +32,11 @@ Liberation Sans 2.1.5, Liberation Serif 2.1.5 — Regular, Bold, Italic, Bold It
   SIL Open Font License 1.1 — OFL-Liberation.txt. Reserved Font Names: Liberation, Arimo, Tinos, Cousine.
   Metric-compatible with Arial and Times New Roman.
 
-Inter 4 — Regular, Medium, SemiBold (res/font/inter_regular.ttf, inter_medium.ttf, inter_semibold.ttf)
+Inter 4 — embedded in the document engines (WordCraft, PdfCraft; inside libmo_ffi.so), not in assets/fonts
   Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
   SIL Open Font License 1.1 — OFL-Inter.txt. No Reserved Font Name.
-  Uygulamanın arayüz yazı tipi (Bado tasarım dili): belge motorlarının da kullandığı aynı dosyalar,
-  değiştirilmeden. The app's interface font: the same unmodified files the engines embed
-  (WordCraft c4fafc2, assets/fonts).
-  40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82  inter_regular.ttf
-  97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872  inter_medium.ttf
-  78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3  inter_semibold.ttf
+  Slaytlar ve dışa aktarılan PDF'ler bu yazı tipiyle çizilir; değiştirilmeden kullanılır.
+  Slides and exported PDFs are drawn with it; the files are used unmodified.
 
 "Calibri", "Cambria", "Arial" and "Times New Roman" are trademarks of their owners; these fonts
 are not those fonts.

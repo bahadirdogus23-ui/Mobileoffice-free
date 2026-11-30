@@ -52,17 +52,22 @@ fun RedactSheet(
     marks: Int,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onMark: (List<SensitiveKind>, List<String>) -> Unit,
+    onMark: (List<SensitiveKind>, List<String>, Boolean) -> Unit,
+    onDrawArea: () -> Unit,
     onApply: () -> Unit,
     onClear: () -> Unit,
 ) {
     val chosen = remember { mutableStateListOf(*KINDS.map { it.first }.toTypedArray()) }
     var words by rememberSaveable { mutableStateOf("") }
+    var scanImages by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             Text(stringResource(R.string.redact_title), style = MaterialTheme.typography.titleLarge)
             Text(stringResource(R.string.redact_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+            OutlinedButton(onClick = onDrawArea, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.redact_draw_area))
+            }
             for ((kind, label) in KINDS) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -81,8 +86,19 @@ fun RedactSheet(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             )
             val wordList = words.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().toggleable(value = scanImages, enabled = !busy, role = Role.Checkbox) { scanImages = it },
+            ) {
+                Checkbox(checked = scanImages, onCheckedChange = null, enabled = !busy)
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    Text(stringResource(R.string.redact_scan_images))
+                    Text(stringResource(R.string.redact_scan_images_hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             OutlinedButton(
-                onClick = { onMark(chosen.toList(), wordList) },
+                onClick = { onMark(chosen.toList(), wordList, scanImages) },
                 enabled = !busy && (chosen.isNotEmpty() || wordList.isNotEmpty()),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.redact_find)) }

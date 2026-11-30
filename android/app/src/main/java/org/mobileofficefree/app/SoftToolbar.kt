@@ -99,15 +99,16 @@ private fun ToolItemFrame(label: String, enabled: Boolean, selected: Boolean, on
                 if (!labels) contentDescription = label
             }
             .alpha(if (enabled) 1f else 0.38f)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             Modifier.size(spacing.toolTile).clip(if (selected) shapes.leaf else shapes.tool)
-                .background(if (selected) colors.primary else colors.primaryContainer.copy(alpha = if (Bado.options.dark) 0.7f else 1f)),
+                .background(if (selected) colors.primary else colors.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.decorative()) { symbol(if (selected) colors.onPrimary else colors.primary) }
+            Box(Modifier.decorative()) { symbol(if (selected) colors.onPrimary else colors.onPrimaryContainer) }
         }
         if (labels) {
             Text(

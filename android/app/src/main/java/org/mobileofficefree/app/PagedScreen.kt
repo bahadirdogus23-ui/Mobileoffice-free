@@ -25,6 +25,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -86,6 +87,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import org.mobileofficefree.engine.PageRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -175,7 +177,14 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
     var drawSignature by remember { mutableStateOf(false) }
     var showPassword by remember { mutableStateOf(false) }
     var showCompress by remember { mutableStateOf(false) }
-    var showRedact by remember { mutableStateOf(false) }
+    var showRedact by remember(state.uri) { mutableStateOf(false) }
+    var drawingRedaction by remember(state.uri) { mutableStateOf(false) }
+    var areaDraft by remember(state.uri) { mutableStateOf<Pair<Int, PageRect>?>(null) }
+    val closeArea = {
+        drawingRedaction = false
+        areaDraft = null
+        showRedact = true
+    }
     // Annotating: the tool, strokes drawn but not yet written, the one under the finger, and
     // where a new note goes.
     var annotating by remember(state.uri) { mutableStateOf(false) }
@@ -199,9 +208,9 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
     }
     val extractFile = rememberLauncherForActivityResult(CreateFile()) { uri -> if (uri != null) pdf?.extractTo(uri, extractPages) }
     val saveEdited = rememberLauncherForActivityResult(CreateFile()) { uri ->
-        if (uri != null) pdf?.saveTo(uri)
-        if (uri != null && closeAfterSave) vm.answerClose(true)
+        val close = closeAfterSave
         closeAfterSave = false
+        if (uri != null) pdf?.saveTo(uri, onSaved = { if (close) pdf.answerClose(true) })
     }
     val addPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) pdf?.appendPdf(uri) }
     val editedName = convertedName(state.fileName, "pdf").removeSuffix(".pdf") + "-duzenlendi.pdf"
@@ -273,15 +282,28 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             )
         }
     }
-    // Marks not yet blacked out would be saved with the text still under them: black them out first.
+    val canOutputPdf = {
+        when {
+            pdf == null -> true
+            pdf.busy || pending.isNotEmpty() -> false
+            pdf.redactionMarks > 0 -> {
+                showRedact = true
+                Toast.makeText(context, R.string.redact_before_save, Toast.LENGTH_LONG).show()
+                false
+            }
+            else -> true
+        }
+    }
     val startSave = {
-        if ((pdf?.redactionMarks ?: 0) > 0) {
-            showRedact = true
-            Toast.makeText(context, R.string.redact_before_save, Toast.LENGTH_LONG).show()
-        } else {
+        if (canOutputPdf()) {
             android.util.Log.i(SAVE_LOG_TAG, "PDF save as: picker for $editedName (opened: ${state.fileName})")
             saveEdited.launch(CreateFile.Request(editedName, "application/pdf"))
+        } else {
+            closeAfterSave = false
         }
+    }
+    val startPrint = {
+        if (canOutputPdf()) vm.state?.let { DocumentPrinter.print(context, vm, it) }
     }
     val saveCompressed = rememberLauncherForActivityResult(CreateFile()) { uri -> pdf?.saveCompressed(uri) }
     LaunchedEffect(pdf?.compressed) {
@@ -314,6 +336,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
         commitStrokes()
         annotating = false
     }
+    BackHandler(enabled = drawingRedaction, onBack = closeArea)
     // Follow the page being read aloud.
     LaunchedEffect(vm.readingPage) {
         if (vm.readingPage >= 0) list.animateScrollToItem(vm.readingPage)
@@ -374,7 +397,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     slides != null && slides.editing -> { slides.redo(); true }
                     else -> false
                 }
-                Shortcut.PRINT -> { DocumentPrinter.print(context, vm, state); true }
+                Shortcut.PRINT -> { startPrint(); true }
                 Shortcut.NEXT_PAGE -> { go(list.firstVisibleItemIndex + 1); true }
                 Shortcut.PREVIOUS_PAGE -> { go(if (list.firstVisibleItemScrollOffset > 0) list.firstVisibleItemIndex else list.firstVisibleItemIndex - 1); true }
                 Shortcut.FIRST_PAGE -> { go(0); true }
@@ -395,7 +418,9 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             navigationIcon = {
                 IconButton(onClick = {
                     // Strokes not yet written go into the PDF first, so closing asks to save them.
-                    if (annotating) {
+                    if (drawingRedaction) {
+                        closeArea()
+                    } else if (annotating) {
                         commitStrokes()
                         annotating = false
                     } else {
@@ -515,6 +540,20 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                             BadoIconButton(BadoIcons.Minus, stringResource(R.string.a11y_text_smaller), onClick = { pdf.resizePicked(-1) }, enabled = !pdf.busy)
                             BadoIconButton(BadoIcons.Plus, stringResource(R.string.a11y_text_larger), onClick = { pdf.resizePicked(1) }, enabled = !pdf.busy)
                             BadoToolButton(stringResource(R.string.text_edit), onClick = { editingPicked = true }, icon = BadoIcons.Edit, enabled = !pdf.busy)
+                            BadoToolButton(stringResource(R.string.slide_duplicate_object), onClick = pdf::duplicatePicked, icon = BadoIcons.Duplicate, enabled = !pdf.busy)
+                            Box {
+                                var alignMenu by remember(t) { mutableStateOf(false) }
+                                BadoToolButton(stringResource(R.string.pdf_align_box), onClick = { alignMenu = true }, icon = BadoIcons.AlignCenter, enabled = !pdf.busy)
+                                DropdownMenu(expanded = alignMenu, onDismissRequest = { alignMenu = false }) {
+                                    for ((label, position) in listOf(R.string.align_left to 0.0, R.string.align_center to 0.5, R.string.align_right to 1.0)) {
+                                        val icon = when (position) { 0.0 -> BadoIcons.AlignLeft; 1.0 -> BadoIcons.AlignRight; else -> BadoIcons.AlignCenter }
+                                        BadoMenuItem(stringResource(label), onClick = {
+                                            alignMenu = false
+                                            pdf.alignPicked(position)
+                                        }, icon = icon)
+                                    }
+                                }
+                            }
                             BadoToolButton(stringResource(R.string.delete), onClick = pdf::deletePicked, icon = BadoIcons.Trash, enabled = !pdf.busy, destructive = true)
                             BadoButton(stringResource(R.string.done), onClick = pdf::dropPick, icon = BadoIcons.Check, kind = BadoButtonKind.PRIMARY)
                         }
@@ -642,7 +681,35 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                             else -> Color(0xFF333333)
                         }
                         val signature = placing
-                        val tapToSign = if (signature != null && pdf != null) {
+                        val pageGestures = if (drawingRedaction && pdf != null) {
+                            Modifier.pointerInput(i, pdf.busy) {
+                                if (pdf.busy) return@pointerInput
+                                fun fraction(at: Offset) = Offset(
+                                    (at.x / size.width).coerceIn(0f, 1f),
+                                    (at.y / size.height).coerceIn(0f, 1f),
+                                )
+                                var start = Offset.Zero
+                                detectDragGestures(
+                                    orientationLock = null,
+                                    onDragStart = { down, _, _ ->
+                                        start = fraction(down.position)
+                                        areaDraft = null
+                                    },
+                                    onDragEnd = {
+                                        val rect = areaDraft?.second
+                                        if (rect != null && ((rect.right - rect.left) * size.width < 6.dp.toPx() ||
+                                                (rect.bottom - rect.top) * size.height < 6.dp.toPx())) areaDraft = null
+                                    },
+                                    onDragCancel = { areaDraft = null },
+                                    onDrag = { change, _ ->
+                                        val end = fraction(change.position)
+                                        areaDraft = i to PageRect(minOf(start.x, end.x), minOf(start.y, end.y),
+                                            maxOf(start.x, end.x), maxOf(start.y, end.y))
+                                        change.consume()
+                                    },
+                                )
+                            }
+                        } else if (signature != null && pdf != null) {
                             Modifier.pointerInput(signature) {
                                 detectTapGestures(onTap = { at ->
                                     val k = w / size.width
@@ -738,7 +805,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                                 } else {
                                     contentDescription = pageLabel
                                 }
-                            }.then(tapToSign),
+                            }.then(pageGestures),
                         ) {
                             val bmp = vm.page(i, renderPx, pagesDark)
                             if (bmp != null) {
@@ -749,6 +816,15 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                                     colorFilter = if (invertOnScreen) invertColors else null,
                                     modifier = Modifier.fillMaxSize(),
                                 )
+                            }
+                            areaDraft?.takeIf { drawingRedaction && it.first == i }?.let { (_, rect) ->
+                                val edge = MaterialTheme.colorScheme.error
+                                Canvas(Modifier.fillMaxSize()) {
+                                    val at = Offset(rect.left * size.width, rect.top * size.height)
+                                    val box = Size((rect.right - rect.left) * size.width, (rect.bottom - rect.top) * size.height)
+                                    drawRect(edge.copy(alpha = 0.25f), at, box)
+                                    drawRect(edge, at, box, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                                }
                             }
                             if (word != null) WordCaretOverlay(word, i, w, showCaret = word.editing)
                             // A picked picture: its corners size it, keeping its shape.
@@ -844,7 +920,20 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                 }
             }
         }
-        if (word?.editing == true) {
+        if (drawingRedaction && pdf != null) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp)) {
+                    Text(stringResource(R.string.redact_draw_hint), style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 8.dp))
+                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = closeArea, enabled = !pdf.busy) { Text(stringResource(R.string.cancel)) }
+                        TextButton(enabled = areaDraft != null && !pdf.busy, onClick = {
+                            areaDraft?.let { (page, rect) -> pdf.markRedactionArea(page, rect, closeArea) }
+                        }) { Text(stringResource(R.string.redact_mark_area)) }
+                    }
+                }
+            }
+        } else if (word?.editing == true) {
             WordEditBar(word, onSave = { startWordSave(false) })
         } else if (slides?.editing == true) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
@@ -904,16 +993,21 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     ToolItem("✍", stringResource(R.string.sign), enabled = !pdf.busy && !pdf.restricted, onClick = { drawSignature = true })
                     ToolItem("🔒", stringResource(R.string.password), enabled = !pdf.busy && !pdf.restricted, onClick = { showPassword = true })
                     ToolItem("▬", stringResource(R.string.redact), enabled = !pdf.busy && !pdf.restricted, onClick = { showRedact = true })
-                    ToolItem("⇲", stringResource(R.string.compress), enabled = !pdf.busy, onClick = { showCompress = true })
+                    ToolItem("⇲", stringResource(R.string.compress), enabled = !pdf.busy && pending.isEmpty(), onClick = { if (canOutputPdf()) showCompress = true })
                     ToolItem("☑", stringResource(R.string.form_fill), enabled = !pdf.busy, onClick = pdf::loadForm)
                     ToolItem(BadoIcons.Scan, stringResource(R.string.ocr), enabled = !pdf.busy, onClick = { ocrPage = current - 1 })
                     ToolItem(BadoIcons.SearchText, stringResource(R.string.ocr_searchable), enabled = !pdf.busy && pdf.ocrProgress == null && !pdf.restricted, onClick = pdf::makeSearchable)
                 }
                 if (vm.exportFormats.isNotEmpty()) {
-                    ToolItem("⇄", stringResource(R.string.convert), onClick = { showConvert = true })
+                    ToolItem("⇄", stringResource(R.string.convert), enabled = pdf?.busy != true && pending.isEmpty(), onClick = { if (canOutputPdf()) showConvert = true })
                 }
-                ToolItem("⎙", stringResource(R.string.print), onClick = { DocumentPrinter.print(context, vm, state) })
-                ToolItem("⇪", stringResource(R.string.share)) { Share.file(context, state.uri, state.fileName) }
+                ToolItem("⎙", stringResource(R.string.print), enabled = pdf?.busy != true && pending.isEmpty(), onClick = { startPrint() })
+                ToolItem("⇪", stringResource(R.string.share), enabled = pdf?.busy != true && pending.isEmpty()) {
+                    if (canOutputPdf()) {
+                        if (pdf == null) Share.file(context, state.uri, state.fileName)
+                        else pdf.prepareShare { uri, name -> Share.file(context, uri, name, "application/pdf") }
+                    }
+                }
             }
         }
     }
@@ -948,14 +1042,6 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             },
             confirmButton = { TextButton(onClick = { showAttachments = false }) { Text(stringResource(R.string.close)) } },
         )
-    }
-    pdf?.ocrProgress?.let { (at, of) ->
-        AlertDialog(onDismissRequest = {}, confirmButton = {}, text = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                androidx.compose.material3.CircularProgressIndicator()
-                Text(stringResource(R.string.ocr_progress, at, of))
-            }
-        })
     }
     ocrPage?.let { page ->
         // The page drawn at about 300 dpi for an A4 page, the size Tesseract reads best.
@@ -995,12 +1081,29 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             busy = pdf.busy,
             onDismiss = { showRedact = false },
             onMark = pdf::markRedactions,
-            onApply = {
+            onDrawArea = {
+                commitStrokes()
+                annotating = false
+                placing = null
+                pdf.dropPick()
+                pdf.clearSelection()
                 showRedact = false
-                pdf.applyRedactions()
+                drawingRedaction = true
             },
+            onApply = { pdf.applyRedactions { showRedact = false } },
             onClear = pdf::clearRedactionMarks,
         )
+    }
+
+    pdf?.ocrProgress?.let { (at, of) ->
+        AlertDialog(onDismissRequest = {}, confirmButton = {
+            TextButton(onClick = pdf::cancelOcr) { Text(stringResource(R.string.cancel)) }
+        }, text = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                androidx.compose.material3.CircularProgressIndicator()
+                Text(stringResource(R.string.ocr_progress, at, of))
+            }
+        })
     }
 
     if (showCompress && pdf != null) {
@@ -1223,9 +1326,12 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                         selected.clear()
                     }, enabled = picked.isNotEmpty() && picked.size < state.pages.size) { Text(stringResource(R.string.delete)) }
                     TextButton(onClick = {
-                        extractPages = picked
-                        extractFile.launch(CreateFile.Request(editedName.replace("-duzenlendi", "-sayfalar"), "application/pdf"))
-                    }, enabled = picked.isNotEmpty()) { Text(stringResource(R.string.extract)) }
+                        if (pdf.redactionMarks > 0) showPages = false
+                        if (canOutputPdf()) {
+                            extractPages = picked
+                            extractFile.launch(CreateFile.Request(editedName.replace("-duzenlendi", "-sayfalar"), "application/pdf"))
+                        }
+                    }, enabled = picked.isNotEmpty() && !pdf.busy && pending.isEmpty()) { Text(stringResource(R.string.extract)) }
                     TextButton(onClick = { addPdf.launch(arrayOf("application/pdf")) }) { Text(stringResource(R.string.add_pdf)) }
                 }
                 Text(

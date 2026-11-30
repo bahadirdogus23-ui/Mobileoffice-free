@@ -405,7 +405,7 @@ internal fun Tool(
     onClick: () -> Unit,
 ) {
     // Bado design language: symbols that have a Bado icon draw it; letters (K, İ, A, A−, ¶, a font's
-    // name) stay typography in Inter. A format in force fills the tool in the soft second colour.
+    // name) stay typography in the interface typeface. A format in force fills the tool in the soft second colour.
     val colors = MaterialTheme.colorScheme
     val content = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)
     val name = stringResource(label)

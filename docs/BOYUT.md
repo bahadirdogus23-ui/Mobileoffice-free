@@ -257,9 +257,9 @@ and report package sizes"; CI ondalık MB yazar) iki derleme için:
   daha hızlı bir uygulama kurar (emülatör testi zaten yayın APK'sını sınıyor); yükleme anahtarı
   eklenince yayın APK'sı farklı imzalanacağından o gün hata ayıklama kurulumunun üzerine kurulamaz.
 
-## Arayüz yazı tipi Inter: APK'ya ~0,6 MB (25 Kasım 2026)
+## Arayüz yazı tipi: telefonun kendi yazı tipi (30 Kasım 2026)
 
-Bado tasarım dili ([TASARIM-DILI.md](TASARIM-DILI.md)) arayüzü Inter ile yazar. Inter `.so` içinde zaten var, ama
-motorun gömdüğü kopyaya Kotlin'den erişim yok ve ona ulaşmak için açılışta motor kitaplığını yüklemek açılışı
-yavaşlatırdı. Üç kesim (Regular, Medium, SemiBold; 1,25 MB) değiştirilmeden `res/font`'a kondu: APK içinde
-sıkıştırılmış ~0,6 MB. Yalnız kullanılan kesim, ilk çizimde okunur.
+25 Kasım'da Bado tasarım dili için Inter'in üç kesimi `res/font`'a konmuştu (APK'da ~0,6 MB). Son görünüm
+([TASARIM-DILI.md](TASARIM-DILI.md)) arayüzü telefonun kendi yazı tipiyle, kitaplık başlıklarını serif ile
+yazdığından bu kopya kaldırıldı: APK yeniden ~0,6 MB küçüldü. Inter belge motorlarının içinde (`.so`) slaytlar ve
+PDF'ler için olduğu gibi kalır.
