@@ -54,14 +54,14 @@ class SlidesDocumentTest {
             doc.setTableOptions(0u, id, opts.copy(totalRow = true, firstColumn = true))
             assertTrue(doc.tableInfo(0u, id).options.totalRow)
 
-            var sel = doc.editTable(0u, id, SlideCellRange(1u, 1u, 1u, 1u), SlideTableEdit.InsertRowBelow)
+            var sel = doc.editTable(0u, id, SlideCellRange(1u, 1u, 1u, 1u), SlideTableEdit.INSERT_ROW_BELOW)
             assertEquals(SlideCellRange(2u, 1u, 2u, 1u), sel)
-            sel = doc.editTable(0u, id, sel, SlideTableEdit.InsertColumnRight)
+            sel = doc.editTable(0u, id, sel, SlideTableEdit.INSERT_COLUMN_RIGHT)
             val info = doc.tableInfo(0u, id)
             assertEquals(3u to 3u, info.rows to info.cols)
-            doc.editTable(0u, id, SlideCellRange(0u, 0u, 1u, 1u), SlideTableEdit.Merge)
+            doc.editTable(0u, id, SlideCellRange(0u, 0u, 1u, 1u), SlideTableEdit.MERGE)
             assertEquals(2u, doc.cellState(0u, id, 0u, 0u).rowSpan)
-            assertFailsWith<MoException> { doc.editTable(0u, id, SlideCellRange(0u, 0u, 2u, 2u), SlideTableEdit.DeleteRows) }
+            assertFailsWith<MoException> { doc.editTable(0u, id, SlideCellRange(0u, 0u, 2u, 2u), SlideTableEdit.DELETE_ROWS) }
 
             val corner = SlideCellRange(2u, 2u, 2u, 2u)
             doc.formatCells(0u, id, corner, SlideCellFormat.Fill(0xFF0000u))
