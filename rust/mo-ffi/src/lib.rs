@@ -1314,6 +1314,180 @@ pub struct CadSnap {
     pub kind: String,
 }
 
+/// The object snaps measuring may use ("Yakalama").
+#[derive(uniffi::Record, Clone, Copy)]
+pub struct CadSnapModes {
+    /// Line and arc ends, a polyline's open ends, point objects.
+    pub endpoint: bool,
+    pub midpoint: bool,
+    pub center: bool,
+    pub intersection: bool,
+    pub nearest: bool,
+    /// A polyline's corners.
+    pub vertex: bool,
+}
+
+/// A measuring snap: the point, its elevation when the object has one, and what it is.
+#[derive(uniffi::Record)]
+pub struct CadMeasureSnap {
+    pub x: f64,
+    pub y: f64,
+    pub z: Option<f64>,
+    /// "Endpoint", "Vertex", "Midpoint", "Center", "Intersection", "Nearest", "Node", "Quadrant" or "Insertion".
+    pub kind: String,
+}
+
+/// A measured point in drawing units.
+#[derive(uniffi::Record, Clone, Copy)]
+pub struct CadPoint {
+    pub x: f64,
+    pub y: f64,
+    pub z: Option<f64>,
+}
+
+impl From<mo_cad::measure::MPoint> for CadPoint {
+    fn from(p: mo_cad::measure::MPoint) -> Self {
+        CadPoint { x: p.x, y: p.y, z: p.z }
+    }
+}
+
+/// An object measured whole: a circle's or arc's radius, a closed outline's area.
+#[derive(uniffi::Record)]
+pub struct CadShape {
+    /// "Circle", "Arc", "Polyline", "Hatch", "Ellipse" or "Region".
+    pub kind: String,
+    pub center_x: f64,
+    pub center_y: f64,
+    pub radius: f64,
+    pub area: f64,
+    pub perimeter: f64,
+    pub length: f64,
+    pub closed: bool,
+    /// `points` are the exact corners (straight sides): they can be moved like measured points.
+    pub editable: bool,
+    pub points: Vec<CadPoint>,
+}
+
+/// What a measurement measures.
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CadMeasureKind {
+    Distance,
+    Chain,
+    Area,
+    Angle,
+    Radius,
+    Coordinate,
+    Slope,
+    Delta,
+}
+
+impl From<CadMeasureKind> for mo_cad::measure::Kind {
+    fn from(k: CadMeasureKind) -> Self {
+        use mo_cad::measure::Kind;
+        match k {
+            CadMeasureKind::Distance => Kind::Distance,
+            CadMeasureKind::Chain => Kind::Chain,
+            CadMeasureKind::Area => Kind::Area,
+            CadMeasureKind::Angle => Kind::Angle,
+            CadMeasureKind::Radius => Kind::Radius,
+            CadMeasureKind::Coordinate => Kind::Coordinate,
+            CadMeasureKind::Slope => Kind::Slope,
+            CadMeasureKind::Delta => Kind::Delta,
+        }
+    }
+}
+
+/// A measurement's results in drawing units (degrees for angles); `ready` is false while points are missing.
+#[derive(uniffi::Record)]
+pub struct CadMeasured {
+    pub ready: bool,
+    pub length: f64,
+    pub area: f64,
+    pub perimeter: f64,
+    pub angle_degrees: f64,
+    pub radius: f64,
+    pub dx: f64,
+    pub dy: f64,
+    pub dz: Option<f64>,
+    pub slope_percent: f64,
+    pub slope_degrees: f64,
+    /// Points needed before there is a result, and after which the measurement is complete (0: no limit).
+    pub min_points: u32,
+    pub max_points: u32,
+}
+
+/// Lengths as measurements show them.
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CadLengthUnit {
+    Millimeter,
+    Centimeter,
+    Meter,
+    Kilometer,
+}
+
+/// Areas as measurements show them (a dönüm is 1000 m²).
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CadAreaUnit {
+    SquareMeter,
+    Donum,
+    Hectare,
+}
+
+/// Measures `points` as `kind`. Plain geometry: no document is read, so it may run on any thread.
+#[uniffi::export]
+pub fn cad_measure(kind: CadMeasureKind, points: Vec<CadPoint>) -> CadMeasured {
+    let k: mo_cad::measure::Kind = kind.into();
+    let pts: Vec<mo_cad::measure::MPoint> = points.iter().map(|p| mo_cad::measure::MPoint { x: p.x, y: p.y, z: p.z }).collect();
+    let m = mo_cad::measure::measure(k, &pts);
+    CadMeasured {
+        ready: m.ready,
+        length: m.length,
+        area: m.area,
+        perimeter: m.perimeter,
+        angle_degrees: m.angle,
+        radius: m.radius,
+        dx: m.dx,
+        dy: m.dy,
+        dz: m.dz,
+        slope_percent: m.slope_percent,
+        slope_degrees: m.slope_degrees,
+        min_points: k.min_points() as u32,
+        max_points: k.max_points().unwrap_or(0) as u32,
+    }
+}
+
+/// Metres per drawing unit for an `INSUNITS` code; `None` for "unitless" (0) or an unknown code.
+#[uniffi::export]
+pub fn cad_insunits_meters(code: i64) -> Option<f64> {
+    mo_cad::measure::insunits_meters(code)
+}
+
+/// A length of `value` drawing units in `unit` (`meters_per_unit` metres per unit, every length
+/// standing for `scale` times itself).
+#[uniffi::export]
+pub fn cad_length_in(value: f64, meters_per_unit: f64, scale: f64, unit: CadLengthUnit) -> f64 {
+    use mo_cad::measure::LengthUnit as L;
+    let u = match unit {
+        CadLengthUnit::Millimeter => L::Millimeter,
+        CadLengthUnit::Centimeter => L::Centimeter,
+        CadLengthUnit::Meter => L::Meter,
+        CadLengthUnit::Kilometer => L::Kilometer,
+    };
+    mo_cad::measure::length_in(value, meters_per_unit, scale, u)
+}
+
+/// An area of `value` square drawing units in `unit` (lengths scaled as in [`cad_length_in`]).
+#[uniffi::export]
+pub fn cad_area_in(value: f64, meters_per_unit: f64, scale: f64, unit: CadAreaUnit) -> f64 {
+    use mo_cad::measure::AreaUnit as A;
+    let u = match unit {
+        CadAreaUnit::SquareMeter => A::SquareMeter,
+        CadAreaUnit::Donum => A::Donum,
+        CadAreaUnit::Hectare => A::Hectare,
+    };
+    mo_cad::measure::area_in(value, meters_per_unit, scale, u)
+}
+
 /// A rectangle in drawing units.
 #[derive(uniffi::Record)]
 pub struct CadExtents {
@@ -1373,6 +1547,49 @@ impl CadDocument {
     /// (`x`, `y`) within `aperture` drawing units, if any.
     pub fn snap(&self, space: u32, x: f64, y: f64, aperture: f64) -> Result<Option<CadSnap>, MoError> {
         Ok(self.doc().snap(space, x, y, aperture)?.map(|p| CadSnap { x: p.x, y: p.y, kind: p.kind }))
+    }
+
+    /// The drawing's `INSUNITS` code (0 when it does not say); see [`cad_insunits_meters`].
+    pub fn insunits(&self) -> i64 {
+        self.doc().insunits()
+    }
+
+    /// Builds the spatial index measuring's snaps use for `space` ahead of the first touch; the
+    /// number of objects indexed (0 for a drawing small enough to search whole).
+    pub fn prepare_snaps(&self, space: u32) -> Result<u32, MoError> {
+        Ok(self.doc().prepare_snaps(space)?)
+    }
+
+    /// The object snap nearest world point (`x`, `y`) within `aperture` drawing units among the
+    /// kinds `modes` turns on, with the snapped object's elevation when it has one. Only the
+    /// objects around the point are looked at (the engine's spatial index).
+    pub fn measure_snap(&self, space: u32, x: f64, y: f64, aperture: f64, modes: CadSnapModes) -> Result<Option<CadMeasureSnap>, MoError> {
+        let m = mo_cad::pick::SnapModes {
+            endpoint: modes.endpoint,
+            midpoint: modes.midpoint,
+            center: modes.center,
+            intersection: modes.intersection,
+            nearest: modes.nearest,
+            vertex: modes.vertex,
+        };
+        Ok(self.doc().snap_with(space, x, y, aperture, m)?.map(|s| CadMeasureSnap { x: s.x, y: s.y, z: s.z, kind: s.kind }))
+    }
+
+    /// The circle, arc, polyline, hatch, ellipse or region within `aperture` of (`x`, `y`): its
+    /// radius, area and perimeter, and its corners or outline.
+    pub fn pick_shape(&self, space: u32, x: f64, y: f64, aperture: f64) -> Result<Option<CadShape>, MoError> {
+        Ok(self.doc().pick_shape(space, x, y, aperture)?.map(|s| CadShape {
+            kind: s.kind.to_string(),
+            center_x: s.center.x,
+            center_y: s.center.y,
+            radius: s.radius,
+            area: s.area,
+            perimeter: s.perimeter,
+            length: s.length,
+            closed: s.closed,
+            editable: s.editable,
+            points: s.points.into_iter().map(CadPoint::from).collect(),
+        }))
     }
 
     pub fn extents(&self, space: u32) -> Result<CadExtents, MoError> {

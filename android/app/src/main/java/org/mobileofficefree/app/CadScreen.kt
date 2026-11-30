@@ -2,7 +2,6 @@ package org.mobileofficefree.app
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -57,6 +56,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 
@@ -65,7 +66,12 @@ import kotlinx.coroutines.flow.debounce
 @Composable
 fun CadScreen(vm: CadViewModel, state: CadUiState) {
     var showLayers by remember { mutableStateOf(false) }
-    BackHandler { vm.close() }
+    var showMeasureList by remember { mutableStateOf(false) }
+    var showSnaps by remember { mutableStateOf(false) }
+    var showUnits by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    // Back first ends measuring, then closes the drawing.
+    BackHandler { if (vm.measuring) vm.stopMeasuring() else vm.close() }
     // A sharp picture once the fingers rest; the last one is moved and scaled meanwhile.
     LaunchedEffect(Unit) {
         snapshotFlow { vm.view }.debounce(150).collect { vm.render() }
@@ -91,28 +97,56 @@ fun CadScreen(vm: CadViewModel, state: CadUiState) {
                 }
                 .pointerInput(state.uri, vm.measuring) {
                     if (vm.measuring) {
-                        // A tap measures where it lands (snapped); holding and sliding aims a point
-                        // above the finger, its snap shown live, and lifting measures it.
-                        val lift = 64.dp.toPx()
+                        // A tap places a point (snapped). Dragging a point moves it; holding still
+                        // anywhere else opens the magnifier and the lifted finger places the point
+                        // it shows. A slide that starts away from a point pans; two fingers zoom.
                         awaitEachGesture {
                             val down = awaitFirstDown()
-                            var aiming = false
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                if (event.changes.size > 1) {
-                                    // A second finger: zooming, not measuring.
-                                    vm.aimCancel()
-                                    return@awaitEachGesture
+                            val handle = vm.handleAt(down.position.x, down.position.y)
+                            val slop = viewConfiguration.touchSlop
+                            val decided: Int? = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                var r = 0
+                                while (r == 0) {
+                                    val ev = awaitPointerEvent()
+                                    val c = ev.changes.firstOrNull { it.id == down.id }
+                                    r = if (c == null || ev.changes.size > 1) {
+                                        GESTURE_GIVE_UP
+                                    } else if (!c.pressed) {
+                                        GESTURE_TAP
+                                    } else if ((c.position - down.position).getDistance() > slop) {
+                                        if (handle != null) {
+                                            c.consume()
+                                            GESTURE_MOVE
+                                        } else {
+                                            GESTURE_GIVE_UP
+                                        }
+                                    } else {
+                                        0
+                                    }
                                 }
-                                val c = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!c.pressed) {
-                                    if (aiming) vm.aimDone() else vm.measureTap(c.position.x, c.position.y)
-                                    break
-                                }
-                                if (!aiming && (c.position - down.position).getDistance() > viewConfiguration.touchSlop) aiming = true
-                                if (aiming) {
-                                    c.consume()
-                                    vm.aimAt(c.position.x, c.position.y - lift)
+                                r
+                            }
+                            when (decided) {
+                                GESTURE_TAP -> vm.measureTap(down.position.x, down.position.y)
+                                GESTURE_GIVE_UP -> Unit
+                                else -> {
+                                    if (decided == null) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (handle != null) vm.beginDrag(handle, down.position.x, down.position.y) else vm.beginAim(down.position.x, down.position.y)
+                                    var following = true
+                                    while (following) {
+                                        val ev = awaitPointerEvent()
+                                        val c = ev.changes.firstOrNull { it.id == down.id }
+                                        if (c == null || ev.changes.size > 1) {
+                                            vm.cancelAim()
+                                            following = false
+                                        } else if (!c.pressed) {
+                                            vm.aimDone()
+                                            following = false
+                                        } else {
+                                            c.consume()
+                                            vm.aimMove(c.position.x, c.position.y)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -139,7 +173,7 @@ fun CadScreen(vm: CadViewModel, state: CadUiState) {
                     drawImage(frame.bitmap.asImageBitmap())
                 }
             }
-            if (vm.measuring) MeasureOverlay(vm, state.dark)
+            if (vm.measuring) MeasureLayer(vm, state)
         }
         if (state.spaces.size > 1) {
             PrimaryScrollableTabRow(selectedTabIndex = state.space) {
@@ -172,19 +206,31 @@ fun CadScreen(vm: CadViewModel, state: CadUiState) {
             )
         }
         val context = LocalContext.current
-        SoftToolbar {
-            ToolItem("⤢", stringResource(R.string.cad_fit), onClick = vm::fit)
-            ToolItem(
-                "📏",
-                stringResource(if (vm.measuring) R.string.cad_measure_stop else R.string.cad_measure),
-                onClick = { if (vm.measuring) vm.stopMeasuring() else vm.measuring = true },
-            )
-            ToolItem("☰", stringResource(R.string.cad_layers), onClick = { showLayers = true })
-            ToolItem(if (state.dark) "☀" else "☾", stringResource(if (state.dark) R.string.cad_white_sheet else R.string.cad_dark_sheet), onClick = vm::toggleBackground)
-            ToolItem("⇩", stringResource(R.string.cad_save_pdf)) { askPdfArea = true }
-            ToolItem("⇪", stringResource(R.string.share)) { Share.file(context, state.uri, state.fileName, "application/octet-stream") }
+        if (vm.measuring) {
+            SoftToolbar {
+                ToolItem(BadoIcons.List, stringResource(R.string.measure_list), onClick = { showMeasureList = true })
+                ToolItem(BadoIcons.Undo, stringResource(R.string.undo), enabled = vm.canUndo, onClick = vm::undoMeasure)
+                ToolItem(BadoIcons.Redo, stringResource(R.string.redo), enabled = vm.canRedo, onClick = vm::redoMeasure)
+                ToolItem(BadoIcons.Snap, stringResource(R.string.measure_snaps), onClick = { showSnaps = true })
+                ToolItem(BadoIcons.Ruler, stringResource(R.string.measure_units), onClick = { showUnits = true })
+                ToolItem(BadoIcons.Fit, stringResource(R.string.cad_fit), onClick = vm::fit)
+                ToolItem(BadoIcons.Check, stringResource(R.string.cad_measure_stop), onClick = vm::stopMeasuring)
+            }
+        } else {
+            SoftToolbar {
+                ToolItem("⤢", stringResource(R.string.cad_fit), onClick = vm::fit)
+                ToolItem("📏", stringResource(R.string.cad_measure), onClick = vm::startMeasuring)
+                ToolItem("☰", stringResource(R.string.cad_layers), onClick = { showLayers = true })
+                ToolItem(if (state.dark) "☀" else "☾", stringResource(if (state.dark) R.string.cad_white_sheet else R.string.cad_dark_sheet), onClick = vm::toggleBackground)
+                ToolItem("⇩", stringResource(R.string.cad_save_pdf)) { askPdfArea = true }
+                ToolItem("⇪", stringResource(R.string.share)) { Share.file(context, state.uri, state.fileName, "application/octet-stream") }
+            }
         }
     }
+
+    if (showMeasureList) MeasureListSheet(vm, state) { showMeasureList = false }
+    if (showSnaps) SnapSheet(vm, state.dark) { showSnaps = false }
+    if (showUnits) UnitsSheet(vm) { showUnits = false }
 
     if (showLayers) {
         ModalBottomSheet(onDismissRequest = { showLayers = false }) {
@@ -211,70 +257,6 @@ fun CadScreen(vm: CadViewModel, state: CadUiState) {
     }
 }
 
-/** The measured points, the line between them and its length (in drawing units). */
-@Composable
-private fun MeasureOverlay(vm: CadViewModel, dark: Boolean) {
-    val points = vm.measure
-    val accent = if (dark) Color(0xFFFFC107) else Color(0xFFD32F2F)
-    Canvas(Modifier.fillMaxSize()) {
-        val screen = points.mapNotNull { vm.screenOf(it) }.map { Offset(it.first, it.second) }
-        if (screen.size == 2) drawLine(accent, screen[0], screen[1], strokeWidth = 3.dp.toPx())
-        vm.aim?.let { (pt, kind) ->
-            vm.screenOf(pt)?.let { (x, y) ->
-                // The aimed point: a crosshair, its snap marked as a square.
-                val c = Offset(x, y)
-                val r = 16.dp.toPx()
-                drawLine(accent, Offset(c.x - r, c.y), Offset(c.x + r, c.y), 1.5.dp.toPx())
-                drawLine(accent, Offset(c.x, c.y - r), Offset(c.x, c.y + r), 1.5.dp.toPx())
-                if (kind.isNotEmpty()) {
-                    val q = 8.dp.toPx()
-                    drawRect(accent, topLeft = Offset(c.x - q, c.y - q), size = androidx.compose.ui.geometry.Size(2 * q, 2 * q), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
-                }
-                if (screen.size == 1) drawLine(accent.copy(alpha = 0.6f), screen[0], c, strokeWidth = 2.dp.toPx())
-            }
-        }
-        screen.forEachIndexed { i, p ->
-            // A snapped point is a square, as CAD programs mark them; a free one a dot.
-            if (vm.measureSnaps.getOrNull(i).isNullOrEmpty()) {
-                drawCircle(accent, radius = 6.dp.toPx(), center = p)
-                drawCircle(Color.White, radius = 2.5.dp.toPx(), center = p)
-            } else {
-                val r = 7.dp.toPx()
-                drawRect(accent, topLeft = Offset(p.x - r, p.y - r), size = androidx.compose.ui.geometry.Size(2 * r, 2 * r), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
-            }
-        }
-    }
-    val snapNames = mapOf(
-        "Endpoint" to R.string.snap_end, "Midpoint" to R.string.snap_mid, "Center" to R.string.snap_center,
-        "Intersection" to R.string.snap_intersection, "Quadrant" to R.string.snap_quadrant,
-        "Node" to R.string.snap_node, "Insertion" to R.string.snap_insertion,
-    )
-    val lastSnap = (vm.aim?.second ?: vm.measureSnaps.lastOrNull())?.let { snapNames[it] }?.let { stringResource(it) }
-    val text = when (points.size) {
-        0 -> stringResource(R.string.cad_measure_first) + (lastSnap?.let { " · $it" } ?: "")
-        1 -> stringResource(R.string.cad_measure_second) + (lastSnap?.let { " · $it" } ?: "")
-        else -> {
-            val dx = points[1].first - points[0].first
-            val dy = points[1].second - points[0].second
-            stringResource(R.string.cad_measure_result, measureNumber(kotlin.math.hypot(dx, dy)), measureNumber(kotlin.math.abs(dx)), measureNumber(kotlin.math.abs(dy)))
-        }
-    }
-    Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.TopCenter) {
-        Text(
-            text,
-            style = MaterialTheme.typography.titleSmall,
-            color = Color.White,
-            modifier = Modifier.background(Color(0xCC000000), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
-        )
-    }
-}
-
-/** A length with as many decimals as it needs (Turkish decimal comma where the phone uses it). */
-internal fun measureNumber(v: Double): String {
-    val digits = when {
-        v >= 1000 -> 1
-        v >= 10 -> 2
-        else -> 3
-    }
-    return String.format(java.util.Locale.getDefault(), "%,.${digits}f", v)
-}
+private const val GESTURE_TAP = 1
+private const val GESTURE_MOVE = 2
+private const val GESTURE_GIVE_UP = 3

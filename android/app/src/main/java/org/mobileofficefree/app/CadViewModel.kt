@@ -22,6 +22,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.mobileofficefree.engine.CadDocument
 import org.mobileofficefree.engine.CadLayer
+import org.mobileofficefree.engine.CadMeasureKind
+import org.mobileofficefree.engine.CadShape
+import org.mobileofficefree.engine.CadSnapModes
+import org.mobileofficefree.engine.cadInsunitsMeters
 
 data class CadUiState(
     val uri: Uri,
@@ -31,6 +35,8 @@ data class CadUiState(
     val layers: List<CadLayer>,
     val dark: Boolean,
     val notes: List<String>,
+    /** The drawing's INSUNITS code (0: it does not say). */
+    val insunits: Long = 0,
 )
 
 /** Where the drawing is looked at: world centre and pixels per drawing unit. */
@@ -184,9 +190,13 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
             Diagnostics.event("CAD açıldı: süreç tepe belleği (VmHWM) ${CadMemory.label(peakBefore, Locale.ROOT)} → ${CadMemory.label(peakAfter, Locale.ROOT)}")
         }
         doc = next
+        openedInfo = info
         recents.remember(uri, info.name, DocumentKind.CAD, info.size)
-        return CadUiState(uri, info.name, next.spaceNames(), 0, next.layers(), dark = true, notes = next.notes())
+        return CadUiState(uri, info.name, next.spaceNames(), 0, next.layers(), dark = true, notes = next.notes(), insunits = next.insunits())
     }
+
+    /** The file the open document was read from (for its kept measurements). */
+    @Volatile private var openedInfo: FileInfo? = null
 
     /** Puts the outcome of an open on screen. */
     private fun shown(result: Result<CadUiState>) {
@@ -194,10 +204,19 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
         frame = null
         spare = null
         view = null
-        result.fold(onSuccess = { state = it; fit() }, onFailure = { error = it.message ?: it.javaClass.simpleName })
+        resetMeasuring()
+        result.fold(
+            onSuccess = {
+                state = it
+                openedInfo?.let(::loadMeasurements)
+                fit()
+            },
+            onFailure = { error = it.message ?: it.javaClass.simpleName },
+        )
     }
 
     fun close() {
+        resetMeasuring()
         state = null
         frame = null
         spare = null
@@ -294,15 +313,13 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectSpace(index: Int) {
         val s = state ?: return
+        finishActive()
+        cancelAim()
         state = s.copy(space = index)
         renderedFor = null
         fit()
+        if (measuring) startMeasuring()
     }
-
-    /** Measuring: the points tapped so far (world units), at most two. */
-    var measuring by mutableStateOf(false)
-    var measure by mutableStateOf<List<Pair<Double, Double>>>(emptyList())
-        private set
 
     /** The world point under screen point ([x], [y]) of the current view. */
     fun worldAt(x: Float, y: Float): Pair<Double, Double>? {
@@ -318,75 +335,476 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
         return ((p.first - v.centerX) * v.scale + w / 2.0).toFloat() to (-(p.second - v.centerY) * v.scale + h / 2.0).toFloat()
     }
 
-    /** What each measured point snapped to ("Endpoint", …), or "" where it did not. */
-    var measureSnaps by mutableStateOf<List<String>>(emptyList())
+    // ---- Measuring (docs/CAD-OLCUM.md) ----
+    // Snaps and object picks run on the engine thread; the results' geometry (Measurement.measured)
+    // is the bridge's plain arithmetic without a document, cheap enough for every frame of a drag.
+
+    var measuring by mutableStateOf(false)
+        private set
+
+    /** The measuring tool new points start: Mesafe, Zincir, Alan… */
+    var measureKind by mutableStateOf(CadMeasureKind.DISTANCE)
+        private set
+
+    /** Every measurement of this drawing (all tabs), oldest first. */
+    var measurements by mutableStateOf<List<Measurement>>(emptyList())
+        private set
+
+    /** The measurement taking points now, if any. */
+    var activeId by mutableStateOf<Long?>(null)
+        private set
+
+    /** The measurement the result card shows: the last one placed, moved, tapped or shown. */
+    var focusId by mutableStateOf<Long?>(null)
+        private set
+
+    var canUndo by mutableStateOf(false)
+        private set
+    var canRedo by mutableStateOf(false)
+        private set
+
+    var units by mutableStateOf(MeasureUnits())
+        private set
+    var snaps by mutableStateOf(AllSnaps)
         private set
 
     /**
-     * A tap while measuring: the first or second point, or a fresh start after two. The point
-     * snaps to the nearest end, middle, centre or crossing within a fingertip of the tap.
+     * A finger placing a new point ([target] null) or moving point [target] (measurement id,
+     * point index): the point it would set, snapped, and where the finger is (screen pixels).
+     */
+    data class Aim(val point: MeasurePoint, val fingerX: Float, val fingerY: Float, val target: Pair<Long, Int>?)
+
+    var aim by mutableStateOf<Aim?>(null)
+        private set
+
+    private var history = MeasureHistory()
+    private var measureKey: String? = null
+    private var nextId = 1L
+    /** The list as it was when a point started moving (restored if the move is cancelled). */
+    private var dragBefore: List<Measurement>? = null
+    /** The finger's offset from the point it moves, so the point does not jump under it. */
+    private var grab = 0f to 0f
+
+    /** Metres per drawing unit the file states (INSUNITS), null when it does not say. */
+    val fileMeters: Double? get() = state?.insunits?.let { cadInsunitsMeters(it) }
+
+    fun measureFormat(locale: Locale) = MeasureFormat(units, fileMeters, locale)
+
+    fun activeMeasurement(): Measurement? = measurements.firstOrNull { it.id == activeId && !it.complete }
+
+    fun startMeasuring() {
+        measuring = true
+        val s = state ?: return
+        // The spatial index is built once per drawing: here, rather than on the first touch.
+        viewModelScope.launch(engine) {
+            val started = SystemClock.elapsedRealtime()
+            val n = runCatching { doc?.prepareSnaps(s.space.toUInt()) }.getOrNull() ?: return@launch
+            Diagnostics.record("CAD: yakalama dizini ($n nesne)", started)
+        }
+    }
+
+    fun stopMeasuring() {
+        finishActive()
+        measuring = false
+        cancelAim()
+    }
+
+    fun selectMeasureKind(kind: CadMeasureKind) {
+        finishActive()
+        measureKind = kind
+    }
+
+    fun setMeasureUnits(u: MeasureUnits) {
+        units = u
+        save()
+    }
+
+    fun setSnapModes(m: CadSnapModes) {
+        snaps = m
+        save()
+    }
+
+    fun undoMeasure() {
+        cancelAim()
+        if (history.undo()) synced()
+    }
+
+    fun redoMeasure() {
+        cancelAim()
+        if (history.redo()) synced()
+    }
+
+    /** Ends the measurement taking points: kept when it has enough of them, dropped otherwise. */
+    fun finishActive() {
+        val a = activeMeasurement() ?: run { activeId = null; return }
+        activeId = null
+        val items = history.items
+        if (a.points.size >= minPoints(a.kind)) change(items.map { if (it.id == a.id) it.copy(done = true) else it })
+        else change(items.filter { it.id != a.id })
+    }
+
+    fun renameMeasurement(id: Long, name: String) {
+        val n = name.trim().take(80).ifEmpty { return }
+        change(history.items.map { if (it.id == id) it.copy(name = n) else it })
+    }
+
+    fun deleteMeasurement(id: Long) {
+        if (activeId == id) activeId = null
+        change(history.items.filter { it.id != id })
+    }
+
+    fun toggleMeasurementHidden(id: Long) {
+        change(history.items.map { if (it.id == id) it.copy(hidden = !it.hidden) else it })
+    }
+
+    /** Shows measurement [id] filling most of the screen (on its own tab). */
+    fun zoomToMeasurement(id: Long) {
+        val m = history.items.firstOrNull { it.id == id } ?: return
+        val b = measureBounds(m.points) ?: return
+        val s = state ?: return
+        val (w, h) = viewport
+        if (w <= 0) return
+        if (m.space != s.space && m.space in s.spaces.indices) {
+            state = s.copy(space = m.space)
+            renderedFor = null
+        }
+        focusId = id
+        if (m.hidden) toggleMeasurementHidden(id)
+        val bw = (b[2] - b[0]).coerceAtLeast(1e-9)
+        val bh = (b[3] - b[1]).coerceAtLeast(1e-9)
+        // A single point (a coordinate) is shown at the current zoom.
+        val scale = if (b[2] - b[0] < 1e-9 && b[3] - b[1] < 1e-9) view?.scale ?: 1.0 else minOf(w / bw, h / bh) * 0.6
+        view = CadView((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, scale.coerceIn(1e-9, 1e9))
+        render()
+    }
+
+    /** The movable point of a measurement on this tab within a fingertip of screen point ([x], [y]), the nearest. */
+    fun handleAt(x: Float, y: Float): Pair<Long, Int>? {
+        val s = state ?: return null
+        val reach = 28f * density()
+        var best: Triple<Long, Int, Float>? = null
+        for (m in measurements) {
+            if (m.space != s.space || m.hidden || !m.editable) continue
+            m.points.forEachIndexed { i, p ->
+                val (sx, sy) = screenOf(p.x to p.y) ?: return@forEachIndexed
+                // The measurement taking points wins a tie with one beneath it.
+                val d = kotlin.math.hypot(sx - x, sy - y) - if (m.id == activeId) 4f * density() else 0f
+                if (d <= reach && (best == null || d < best!!.third)) best = Triple(m.id, i, d)
+            }
+        }
+        return best?.let { it.first to it.second }
+    }
+
+    /**
+     * A tap while measuring: on a point of an unfinished measurement, that one takes the next
+     * points; elsewhere the next point (snapped). With Alan or Yarıçap and nothing started, a tap
+     * on a closed outline, a hatch, a circle or an arc measures that object whole (a tap that
+     * snaps to a corner starts a polygon instead).
      */
     fun measureTap(x: Float, y: Float) {
+        handleAt(x, y)?.let { (id, index) ->
+            focusId = id
+            val m = history.items.firstOrNull { it.id == id }
+            // Tapping the first corner again closes a polygon (or ends a chain), as in CAD.
+            if (m != null && m.id == activeId && index == 0 && !m.complete && m.points.size >= minPoints(m.kind)) {
+                finishActive()
+                return
+            }
+            if (m?.complete == false) {
+                activeId = id
+                return
+            }
+        }
         val raw = worldAt(x, y) ?: return
-        val s = state ?: return
-        val v = view ?: return
-        val fingertip = 24.0 * getApplication<Application>().resources.displayMetrics.density / v.scale
         viewModelScope.launch {
-            val hit = withContext(engine) { runCatching { doc?.snap(s.space.toUInt(), raw.first, raw.second, fingertip) }.getOrNull() }
-            val p = hit?.let { it.x to it.y } ?: raw
-            val kind = hit?.kind.orEmpty()
-            if (measure.size >= 2) {
-                measure = listOf(p)
-                measureSnaps = listOf(kind)
-            } else {
-                measure = measure + p
-                measureSnaps = measureSnaps + kind
+            val p = snapAt(x, y) ?: return@launch
+            val kind = measureKind
+            if (activeMeasurement() == null && (kind == CadMeasureKind.AREA || kind == CadMeasureKind.RADIUS)) {
+                val specific = p.snap.isNotEmpty() && p.snap != "Nearest"
+                if (!(kind == CadMeasureKind.AREA && specific) && !(kind == CadMeasureKind.RADIUS && p.snap == "Center")) {
+                    val whole = pickShapeAt(x, y)?.let { shapeMeasurement(kind, it, raw) }
+                    if (whole != null) {
+                        focusId = whole.id
+                        change(history.items + whole)
+                        return@launch
+                    }
+                }
+            }
+            addPoint(p)
+        }
+    }
+
+    /** A long press away from any point: aiming a new point, shown in the loupe until the finger lifts. */
+    fun beginAim(x: Float, y: Float) {
+        val raw = worldAt(x, y) ?: return
+        grab = 0f to 0f
+        aim = Aim(MeasurePoint(raw.first, raw.second), x, y, null)
+        requestAim(x, y)
+    }
+
+    /** A point of a measurement starts moving under the finger at ([x], [y]). */
+    fun beginDrag(target: Pair<Long, Int>, x: Float, y: Float) {
+        val m = history.items.firstOrNull { it.id == target.first } ?: return
+        val p = m.points.getOrNull(target.second) ?: return
+        val (sx, sy) = screenOf(p.x to p.y) ?: return
+        grab = (sx - x) to (sy - y)
+        focusId = target.first
+        dragBefore = history.items
+        history.checkpoint()
+        aim = Aim(p, x, y, target)
+    }
+
+    /** The finger moved to ([x], [y]): the point follows at once, then settles on the snap there. */
+    fun aimMove(x: Float, y: Float) {
+        val a = aim ?: return
+        val raw = worldAt(x + grab.first, y + grab.second) ?: return
+        val free = MeasurePoint(raw.first, raw.second)
+        aim = a.copy(point = free, fingerX = x, fingerY = y)
+        a.target?.let { movePoint(it, free, quiet = true) }
+        requestAim(x, y)
+    }
+
+    /** The finger lifted: the aimed point is added, or the moved point stays where it snapped. */
+    fun aimDone() {
+        val a = aim ?: return
+        aim = null
+        aimSeq++
+        val (gx, gy) = grab
+        viewModelScope.launch {
+            // The snap where the finger lifted (the live one may still be on its way).
+            val p = snapAt(a.fingerX + gx, a.fingerY + gy) ?: a.point
+            val target = a.target
+            if (target == null) {
+                addPoint(p)
+                return@launch
+            }
+            movePoint(target, p, quiet = true)
+            if (history.items == dragBefore) history.dropCheckpoint()
+            dragBefore = null
+            synced()
+        }
+    }
+
+    /** A second finger or a cancelled gesture: nothing is added, a moved point goes back. */
+    fun cancelAim() {
+        val a = aim
+        aim = null
+        aimSeq++
+        if (a?.target != null) {
+            dragBefore?.let { history.replaceQuietly(it) }
+            history.dropCheckpoint()
+            dragBefore = null
+            synced()
+        }
+    }
+
+    private var aimSeq = 0
+    private var aimJob: Job? = null
+    private var aimPending: Pair<Float, Float>? = null
+
+    /** Looks up the snap under the aim; one lookup at a time, then only the newest finger position. */
+    private fun requestAim(x: Float, y: Float) {
+        aimPending = x to y
+        if (aimJob?.isActive == true) return
+        aimJob = viewModelScope.launch {
+            while (true) {
+                val (px, py) = aimPending ?: break
+                aimPending = null
+                val seq = aimSeq
+                val p = snapAt(px + grab.first, py + grab.second) ?: break
+                val a = aim
+                if (seq != aimSeq || a == null) break
+                aim = a.copy(point = p)
+                a.target?.let { movePoint(it, p, quiet = true) }
             }
         }
     }
 
-    /** While a finger aims: the point a lift would measure (snapped, with what it snapped to, "" if free). */
-    var aim by mutableStateOf<Pair<Pair<Double, Double>, String>?>(null)
-        private set
-    private var aimSeq = 0
+    private fun movePoint(target: Pair<Long, Int>, p: MeasurePoint, quiet: Boolean) {
+        val next = history.items.map { m ->
+            if (m.id != target.first || target.second !in m.points.indices) m
+            else m.copy(points = m.points.toMutableList().also { it[target.second] = p }, fixedArea = null, fixedPerimeter = null)
+        }
+        if (quiet) history.replaceQuietly(next) else history.change(next)
+        measurements = history.items
+    }
 
-    /** The finger aims at screen point ([x], [y]): the snap there is looked up and shown before it is chosen. */
-    fun aimAt(x: Float, y: Float) {
-        val raw = worldAt(x, y) ?: return
+    private fun addPoint(p: MeasurePoint) {
         val s = state ?: return
-        val v = view ?: return
-        val fingertip = 32.0 * getApplication<Application>().resources.displayMetrics.density / v.scale
-        val seq = ++aimSeq
-        viewModelScope.launch {
-            val hit = withContext(engine) { runCatching { doc?.snap(s.space.toUInt(), raw.first, raw.second, fingertip) }.getOrNull() }
-            // Only the newest answer counts (the finger has moved on otherwise).
-            if (seq == aimSeq) aim = (hit?.let { it.x to it.y } ?: raw) to hit?.kind.orEmpty()
+        val items = history.items
+        val active = activeMeasurement()
+        if (active != null && active.space == s.space) {
+            val updated = active.copy(points = active.points + p)
+            focusId = active.id
+            if (updated.complete) activeId = null
+            change(items.map { if (it.id == active.id) updated else it })
+            return
+        }
+        val kind = measureKind
+        val n = items.count { it.kind == kind } + 1
+        val m = Measurement(nextId++, kind, listOf(p), defaultMeasureName(kindLabel(kind), n), space = s.space)
+        activeId = if (m.complete) null else m.id
+        focusId = m.id
+        change(items + m)
+    }
+
+    /** The whole-object measurement a tap on [shape] gives, or null when [kind] cannot use it. */
+    private fun shapeMeasurement(kind: CadMeasureKind, shape: CadShape, tap: Pair<Double, Double>): Measurement? {
+        val s = state ?: return null
+        val n = history.items.count { it.kind == kind } + 1
+        val name = defaultMeasureName(kindLabel(kind), n)
+        return when {
+            kind == CadMeasureKind.RADIUS && (shape.kind == "Circle" || shape.kind == "Arc") -> {
+                val dx = tap.first - shape.centerX
+                val dy = tap.second - shape.centerY
+                val len = kotlin.math.hypot(dx, dy).takeIf { it > 0 } ?: return null
+                val rim = MeasurePoint(shape.centerX + dx / len * shape.radius, shape.centerY + dy / len * shape.radius, snap = "Nearest")
+                Measurement(nextId++, kind, listOf(MeasurePoint(shape.centerX, shape.centerY, snap = "Center"), rim), name, s.space, done = true)
+            }
+            kind == CadMeasureKind.AREA && shape.closed -> {
+                if (shape.editable && shape.points.size >= 3) {
+                    Measurement(nextId++, kind, shape.points.map { MeasurePoint(it.x, it.y, it.z, "Vertex") }, name, s.space, done = true)
+                } else {
+                    val outline = if (shape.kind == "Circle") {
+                        (0 until 96).map { i ->
+                            val t = i * 2 * Math.PI / 96
+                            MeasurePoint(shape.centerX + shape.radius * kotlin.math.cos(t), shape.centerY + shape.radius * kotlin.math.sin(t))
+                        }
+                    } else {
+                        shape.points.map { MeasurePoint(it.x, it.y, it.z) }
+                    }
+                    Measurement(
+                        nextId++, kind, outline, name, s.space,
+                        fixedArea = shape.area, fixedPerimeter = shape.perimeter, outlineOnly = true, done = true,
+                    )
+                }
+            }
+            else -> null
         }
     }
 
-    /** The finger lifted: the aimed point is measured. */
-    fun aimDone() {
-        val (p, kind) = aim ?: return
-        aim = null
-        aimSeq++
-        if (measure.size >= 2) {
-            measure = listOf(p)
-            measureSnaps = listOf(kind)
-        } else {
-            measure = measure + p
-            measureSnaps = measureSnaps + kind
+    /** The point under screen point ([x], [y]), snapped as the person chose; null without a view. */
+    private suspend fun snapAt(x: Float, y: Float): MeasurePoint? {
+        val raw = worldAt(x, y) ?: return null
+        val s = state ?: return null
+        val v = view ?: return null
+        val modes = snaps
+        val free = MeasurePoint(raw.first, raw.second)
+        if (!(modes.endpoint || modes.midpoint || modes.center || modes.intersection || modes.nearest || modes.vertex)) return free
+        val aperture = 24.0 * density() / v.scale
+        val hit = withContext(engine) {
+            runCatching {
+                Measurements.time("CAD: yakalama sorgusu") { doc?.measureSnap(s.space.toUInt(), raw.first, raw.second, aperture, modes) }
+            }.getOrNull()
+        }
+        return hit?.let { MeasurePoint(it.x, it.y, it.z, it.kind) } ?: free
+    }
+
+    private suspend fun pickShapeAt(x: Float, y: Float): CadShape? {
+        val raw = worldAt(x, y) ?: return null
+        val s = state ?: return null
+        val v = view ?: return null
+        val aperture = 16.0 * density() / v.scale
+        return withContext(engine) {
+            runCatching { Measurements.time("CAD: nesne seçme") { doc?.pickShape(s.space.toUInt(), raw.first, raw.second, aperture) } }.getOrNull()
         }
     }
 
-    fun aimCancel() {
-        aim = null
-        aimSeq++
+    private fun density() = getApplication<Application>().resources.displayMetrics.density
+
+    private fun kindLabel(kind: CadMeasureKind) = getApplication<Application>().getString(measureKindLabel(kind))
+
+    /** A change the person can undo. */
+    private fun change(next: List<Measurement>) {
+        history.change(next)
+        synced()
     }
 
-    fun stopMeasuring() {
+    /** Puts [history] on screen and keeps it. */
+    private fun synced() {
+        measurements = history.items
+        canUndo = history.canUndo
+        canRedo = history.canRedo
+        if (activeId != null && history.items.none { it.id == activeId && !it.complete }) activeId = null
+        save()
+    }
+
+    /** Clears measuring for another drawing (or none). */
+    private fun resetMeasuring() {
         measuring = false
-        measure = emptyList()
-        measureSnaps = emptyList()
+        aim = null
+        aimSeq++
+        activeId = null
+        focusId = null
+        history = MeasureHistory()
+        measurements = emptyList()
+        canUndo = false
+        canRedo = false
+        units = MeasureUnits()
+        snaps = AllSnaps
+        measureKey = null
+        nextId = 1L
+    }
+
+    /** Reads the drawing's kept measurements (by file name and size) from the app's storage. */
+    private fun loadMeasurements(info: FileInfo) {
+        val key = measureKeyOf(info.name, info.size)
+        measureKey = key
+        val file = measureFileOf(key)
+        val gen = generation
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { runCatching { if (file.exists()) MeasureFile.read(file.readText()) else null }.getOrNull() }
+            if (saved == null || gen != generation || measureKey != key) return@launch
+            history = MeasureHistory(saved.items)
+            units = saved.units
+            snaps = saved.snaps
+            nextId = (saved.items.maxOfOrNull { it.id } ?: 0L) + 1
+            measurements = history.items
+            canUndo = false
+            canRedo = false
+        }
+    }
+
+    private val saveLock = Any()
+    private var pendingSave: Pair<java.io.File, String>? = null
+    private var saving = false
+
+    /**
+     * Keeps the measurements, units and snaps in the app's storage (never in the drawing): one
+     * writer at a time, only the newest text, written to a side file and renamed over the old one.
+     * The writer is not tied to this screen, so closing the drawing does not lose the last change.
+     */
+    private fun save() {
+        val key = measureKey ?: return
+        val text = MeasureFile.write(MeasureFile.Saved(history.items, units, snaps))
+        synchronized(saveLock) {
+            pendingSave = measureFileOf(key) to text
+            if (saving) return
+            saving = true
+        }
+        CoroutineScope(Dispatchers.IO).launch {
+            while (true) {
+                val (file, t) = synchronized(saveLock) {
+                    pendingSave.also { pendingSave = null } ?: run { saving = false; null }
+                } ?: break
+                runCatching {
+                    file.parentFile?.mkdirs()
+                    val side = java.io.File(file.parentFile, file.name + ".yeni")
+                    side.writeText(t, Charsets.UTF_8)
+                    if (!side.renameTo(file)) {
+                        file.writeText(t, Charsets.UTF_8)
+                        side.delete()
+                    }
+                }.onFailure { Diagnostics.event("CAD ölçümleri kaydedilemedi: ${it.message}") }
+            }
+        }
+    }
+
+    private fun measureFileOf(key: String) = java.io.File(getApplication<Application>().filesDir, "cad-olcum/$key.txt")
+
+    private fun measureKeyOf(name: String, size: Long): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-1").digest("$name|$size".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { b -> (b.toInt() and 0xff).toString(16).padStart(2, '0') }
     }
 
     /**
