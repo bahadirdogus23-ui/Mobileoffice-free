@@ -993,11 +993,8 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
         RedactSheet(
             marks = pdf.redactionMarks,
             busy = pdf.busy,
-            scannedPages = pdf.scannedPages?.size,
-            ocrProgress = pdf.redactOcrProgress,
-            onOpen = pdf::findScannedPages,
             onDismiss = { showRedact = false },
-            onMark = { kinds, words, readScans -> pdf.markRedactions(kinds, words, readScans) },
+            onMark = pdf::markRedactions,
             onApply = {
                 showRedact = false
                 pdf.applyRedactions()

@@ -8,7 +8,7 @@
 //!
 //! Here the engine still decides what a mark covers (it walks the content, forms and matrices),
 //! but on stand-ins: before it runs, the inline images of the marked pages become image XObjects
-//! drawn the same way ([`inline`]), and every image the marked pages draw is swapped, in place,
+//! drawn the same way ([`crate::inline_images`]), and every image the marked pages draw is swapped, in place,
 //! for a white grey picture of the same proportions that it can always clear. Afterwards the
 //! originals are put back, so an image no mark touched is the very same object, bytes and all,
 //! and every cleared stand-in tells which pixels of its original a mark covers. Those pixels of
@@ -32,7 +32,6 @@ use pdfcraft_cos::{Dict, Document, ImageBudget, ObjRef, Object, Stream};
 
 use crate::PdfError;
 
-mod inline;
 mod jpeg;
 
 /// The key marking a stand-in, and the cleared copies the engine makes of it, with the index of
@@ -51,7 +50,7 @@ pub(crate) const MAX_PIXELS: u64 = 80_000_000;
 const JPEG_QUALITY: u8 = 92;
 
 /// Form XObjects followed below a page.
-const MAX_FORM_DEPTH: usize = 16;
+const MAX_FORM_DEPTH: usize = 50;
 /// XObjects looked at on all the marked pages together.
 const MAX_XOBJECTS: usize = 20_000;
 
@@ -79,10 +78,9 @@ enum Role {
 /// `doc` may be half changed: callers work on a copy.
 pub(crate) fn apply(doc: &mut Document) -> Result<usize, PdfError> {
     let marked = marked_pages(doc)?;
-    for page in &marked {
-        inline::to_xobjects(doc, *page);
-    }
-    let probes = stand_in(doc, &marked);
+    let indices: HashSet<usize> = pdfcraft_redact::marks(doc).iter().map(|m| m.page).collect();
+    crate::inline_images::promote(doc, &indices)?;
+    let probes = stand_in(doc, &marked)?;
     let report = pdfcraft_redact::apply(doc, None).map_err(crate::edit);
     // The originals go back whatever happened, so no stand-in can be saved.
     for p in &probes {
@@ -128,12 +126,12 @@ fn marked_pages(doc: &Document) -> Result<Vec<ObjRef>, PdfError> {
 }
 
 /// Swaps every image the `marked` pages draw for a stand-in; the probes, by index.
-fn stand_in(doc: &mut Document, marked: &[ObjRef]) -> Vec<Probe> {
+fn stand_in(doc: &mut Document, marked: &[ObjRef]) -> Result<Vec<Probe>, PdfError> {
     let mut images = Vec::new();
     let mut seen = HashSet::new();
     for page in marked {
         if let Some(res) = page_resources(doc, *page) {
-            collect_images(doc, &res, 0, &mut seen, &mut images);
+            collect_images(doc, &res, 0, &mut seen, &mut images)?;
         }
     }
     let mut probes = Vec::new();
@@ -161,7 +159,7 @@ fn stand_in(doc: &mut Document, marked: &[ObjRef]) -> Vec<Probe> {
         doc.set(at, Object::Stream(stand_in));
         probes.push(Probe { at, original: original.clone(), pw, ph });
     }
-    probes
+    Ok(probes)
 }
 
 /// Whether the image is redacted through a stand-in. Those sharing JBIG2 globals are left to the
@@ -202,7 +200,7 @@ fn probe_size(w: usize, h: usize) -> (usize, usize) {
 }
 
 /// A page's resources, inherited ones included.
-fn page_resources(doc: &Document, page: ObjRef) -> Option<Dict> {
+pub(crate) fn page_resources(doc: &Document, page: ObjRef) -> Option<Dict> {
     let mut node = page;
     for _ in 0..64 {
         let d = doc.get(node).as_dict()?.clone();
@@ -215,25 +213,34 @@ fn page_resources(doc: &Document, page: ObjRef) -> Option<Dict> {
 }
 
 /// Every image `res` lists, and those of the forms it lists (a form without resources of its own
-/// uses these).
-fn collect_images(doc: &Document, res: &Dict, depth: usize, seen: &mut HashSet<ObjRef>, out: &mut Vec<ObjRef>) {
-    let Some(xobjects) = res.get(b"XObject").and_then(|x| doc.resolve(x).as_dict().cloned()) else { return };
+/// uses these). Past the limits nothing is skipped silently: the redaction is refused (an image
+/// not stood in for would be removed whole).
+fn collect_images(doc: &Document, res: &Dict, depth: usize, seen: &mut HashSet<ObjRef>, out: &mut Vec<ObjRef>) -> Result<(), PdfError> {
+    let Some(xobjects) = res.get(b"XObject").and_then(|x| doc.resolve(x).as_dict().cloned()) else { return Ok(()) };
     for (_, v) in xobjects.iter() {
         let Some(r) = v.as_ref() else { continue };
-        if seen.len() >= MAX_XOBJECTS || !seen.insert(r) {
+        if seen.contains(&r) {
             continue;
         }
+        if seen.len() >= MAX_XOBJECTS {
+            return Err(PdfError::Unredactable(1));
+        }
+        seen.insert(r);
         let obj = doc.get(r);
         let Object::Stream(s) = &*obj else { continue };
         match s.dict.get(b"Subtype").map(|t| doc.resolve(t)).as_deref().and_then(Object::as_name) {
             Some(b"Image") => out.push(r),
-            Some(b"Form") if depth < MAX_FORM_DEPTH => {
+            Some(b"Form") => {
+                if depth >= MAX_FORM_DEPTH {
+                    return Err(PdfError::Unredactable(1));
+                }
                 let own = s.dict.get(b"Resources").and_then(|r| doc.resolve(r).as_dict().cloned());
-                collect_images(doc, own.as_ref().unwrap_or(res), depth + 1, seen, out);
+                collect_images(doc, own.as_ref().unwrap_or(res), depth + 1, seen, out)?;
             }
             _ => {}
         }
     }
+    Ok(())
 }
 
 /// Which pixels of a stand-in a mark covers: its cleared samples are 0.

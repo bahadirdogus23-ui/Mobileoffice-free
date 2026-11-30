@@ -267,17 +267,6 @@
         <item quantity="other">İşaretli yerler %d resmin yalnızca bir kısmını örtüyor ve bu resimler okunamıyor (bozuk ya da 80 milyon pikselden büyük). Resimleri silmek işaretin dışında kalan kısımları da yok edeceği için hiçbir şey karartılmadı; işaretler duruyor.</item>
     </plurals>
     <string name="redact_clear">İşaretleri kaldır</string>
-    <string name="redact_ocr_toggle">Metni tanıyarak karart</string>
-    <plurals name="redact_ocr_offer">
-        <item quantity="one">%d sayfada metin katmanı yok (taranmış sayfa). Bu sayfadaki yazı telefonda okunabilir; bulunan yerler işaretlenir, karartmadan önce sayfada kontrol edersiniz.</item>
-        <item quantity="other">%d sayfada metin katmanı yok (taranmış sayfa). Bu sayfalardaki yazı telefonda okunabilir; bulunan yerler işaretlenir, karartmadan önce sayfada kontrol edersiniz.</item>
-    </plurals>
-    <string name="redact_ocr_progress">Metin tanınıyor: sayfa %1$d / %2$d</string>
-    <plurals name="redact_ocr_marked">
-        <item quantity="one">Taranmış sayfalarda %d yer işaretlendi. Tanıma hatalı olabilir: işaretleri sayfada kontrol edin, eksik yer varsa kelimeyi farklı yazarak yeniden arayın.</item>
-        <item quantity="other">Taranmış sayfalarda %d yer işaretlendi. Tanıma hatalı olabilir: işaretleri sayfada kontrol edin, eksik yer varsa kelimeyi farklı yazarak yeniden arayın.</item>
-    </plurals>
-    <string name="redact_ocr_nothing_read">Taranmış sayfalarda okunabilen bir yazı bulunamadı.</string>
     <string name="images_to_pdf">Resimden PDF</string>
     <string name="images_a4">A4 sayfalara</string>
     <string name="images_own_size">Her sayfa resim boyutunda</string>

@@ -808,80 +808,11 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     var redactionMarks by mutableIntStateOf(0)
         private set
 
-    /**
-     * Pages without a text layer (scans: at most a few letters of text), found when the black-out
-     * sheet opens; null until then. On these, "black out by reading the text" reads the page
-     * picture on the phone instead.
-     */
-    var scannedPages by mutableStateOf<List<Int>?>(null)
-        private set
-
-    /** While scanned pages are read for blacking out: (page being read, of how many); null otherwise. */
-    var redactOcrProgress by mutableStateOf<Pair<Int, Int>?>(null)
-        private set
-
-    /** Finds [scannedPages] (engine thread; the person's file is only read). */
-    fun findScannedPages() {
-        if (state == null) return
-        val session = documentSession
-        viewModelScope.launch {
-            val pages = withContext(engine) {
-                runCatching {
-                    val doc = editor()
-                    (0 until doc.pageCount().toInt()).filter { i ->
-                        runCatching { doc.pageText(i.toUInt()).count { !it.isWhitespace() } <= SCANNED_PAGE_LETTERS }.getOrDefault(false)
-                    }
-                }.getOrDefault(emptyList())
-            }
-            if (session == documentSession) scannedPages = pages
-        }
-    }
-
-    /**
-     * Marks every place of [kinds] and [words] for blacking out: in the text of the pages, and,
-     * with [readScans], on the [scannedPages] by reading their pictures (Turkish text recognition
-     * on the phone). The marks are shown on the pages to check before anything is blacked out.
-     */
-    fun markRedactions(kinds: List<SensitiveKind>, words: List<String>, readScans: Boolean = false) {
-        val scans = if (readScans) scannedPages.orEmpty() else emptyList()
-        edit(after = { if (scans.isNotEmpty()) markOnScans(kinds, words, scans) }) { doc ->
-            val found = doc.markRedactions(kinds, words).size
-            redactionMarks = doc.redactionMarks().toInt()
-            tell(getApplication<Application>().resources.getQuantityString(R.plurals.redact_marked, found, found))
-        }
-    }
-
-    /**
-     * Reads each of [pages] (page pictures as shown: turned and cropped as the page is, so the
-     * word boxes are fractions of the page as shown, which the engine maps to the page itself)
-     * and marks the places of [kinds] and [words] among the words read. One page picture at a time.
-     */
-    private fun markOnScans(kinds: List<SensitiveKind>, words: List<String>, pages: List<Int>) {
-        val app = getApplication<Application>()
-        if (redactOcrProgress != null) return
-        val session = documentSession
-        viewModelScope.launch {
-            val read = ArrayList<Pair<Int, List<org.mobileofficefree.engine.OcrWord>>>()
-            for ((k, page) in pages.withIndex()) {
-                if (session != documentSession) break
-                redactOcrProgress = (k + 1) to pages.size
-                val bmp = renderForPrint(page, OCR_WIDTH_PX) ?: continue
-                val found = runCatching { Ocr.recognizeWords(app, bmp) }.getOrDefault(emptyList())
-                bmp.recycle()
-                if (found.isNotEmpty()) read += page to found
-            }
-            redactOcrProgress = null
-            if (session != documentSession) return@launch
-            if (read.isEmpty()) {
-                tell(app.getString(R.string.redact_ocr_nothing_read))
-                return@launch
-            }
-            var marked = 0
-            edit(after = { tell(app.resources.getQuantityString(R.plurals.redact_ocr_marked, marked, marked)) }) { doc ->
-                for ((page, found) in read) marked += doc.markRedactionsInWords(page.toUInt(), found, kinds, words).size
-                redactionMarks = doc.redactionMarks().toInt()
-            }
-        }
+    /** Marks every place of [kinds] and [words] for blacking out. */
+    fun markRedactions(kinds: List<SensitiveKind>, words: List<String>) = edit { doc ->
+        val found = doc.markRedactions(kinds, words).size
+        redactionMarks = doc.redactionMarks().toInt()
+        tell(getApplication<Application>().resources.getQuantityString(R.plurals.redact_marked, found, found))
     }
 
     /** Drops the marks not yet applied. */
@@ -922,8 +853,6 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
             busy = false
             added = 0
             redactionMarks = 0
-            scannedPages = null
-            redactOcrProgress = null
             dropPick()
             clearSelection()
             formFields = null
@@ -933,12 +862,6 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
 }
 
 private const val MAX_MATCHES = 2_000
-
-/** A page with at most this many letters of text is taken for a scan (no text layer). */
-private const val SCANNED_PAGE_LETTERS = 20
-
-/** Width of the page picture read for blacking out by reading the text (about 300 ppi on A4). */
-private const val OCR_WIDTH_PX = 2480
 /** Pictures of pages: sharp enough to read and print, small enough to send. */
 private const val EXPORT_DPI = 150f
 private const val MAX_EXPORT_SIDE = 3_000

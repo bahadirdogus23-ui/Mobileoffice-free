@@ -218,7 +218,7 @@ fn redacts_checked(name: &str, bytes: Vec<u8>, page: u32, mark: [f64; 4], others
     let inner = [mark[0] + 0.01, mark[1] + 0.01, mark[2] - 0.01, mark[3] - 0.01];
     doc.add_ocr_words(page, &[("Gizli".to_string(), inner), ("Kalacak".to_string(), [0.05, 0.90, 0.25, 0.93])]).unwrap();
     let before = doc.save().unwrap();
-    assert_eq!(doc.mark_redaction_boxes(page, &[mark]).unwrap(), 1);
+    doc.mark_redaction_area(page, mark).unwrap();
     without_boxes(&mut doc);
     let applied = doc.apply_redactions();
     assert_eq!(applied, Ok(1), "{name}: the mark is not applied");
@@ -767,7 +767,7 @@ fn a_picture_that_cannot_be_read_still_refuses_and_changes_nothing() {
     // removed and the person is told.
     let bytes = full_page(1, |d| image(d, 300, 420, Object::name("DeviceRGB"), 8, Some("DCTDecode"), b"\xFF\xD8 not really".to_vec(), &[]));
     let mut doc = PdfDoc::open(bytes, None).unwrap();
-    doc.mark_redaction_boxes(0, &[MARK]).unwrap();
+    doc.mark_redaction_area(0, MARK).unwrap();
     let before = doc.save().unwrap();
     assert_eq!(doc.apply_redactions(), Err(PdfError::Unredactable(1)));
     assert_eq!(doc.save().unwrap(), before);

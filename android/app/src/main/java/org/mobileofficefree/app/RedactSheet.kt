@@ -14,7 +14,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -23,7 +22,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,29 +44,21 @@ private val KINDS = listOf(
 
 /**
  * Finding personal data to black out, then blacking it out for good. [marks] is how many places
- * are marked and waiting. [scannedPages] is how many pages have no text layer (scans; null while
- * that is not known yet): on those the text can be read from the page picture ("black out by
- * reading the text"), offered and chosen by default when there are any. [ocrProgress] is the page
- * being read, of how many. [onOpen] runs once as the sheet opens.
+ * are marked and waiting.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RedactSheet(
     marks: Int,
     busy: Boolean,
-    scannedPages: Int? = null,
-    ocrProgress: Pair<Int, Int>? = null,
-    onOpen: () -> Unit = {},
     onDismiss: () -> Unit,
-    onMark: (List<SensitiveKind>, List<String>, Boolean) -> Unit,
+    onMark: (List<SensitiveKind>, List<String>) -> Unit,
     onApply: () -> Unit,
     onClear: () -> Unit,
 ) {
     val chosen = remember { mutableStateListOf(*KINDS.map { it.first }.toTypedArray()) }
     var words by rememberSaveable { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
-    var readScans by rememberSaveable { mutableStateOf(true) }
-    LaunchedEffect(Unit) { onOpen() }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             Text(stringResource(R.string.redact_title), style = MaterialTheme.typography.titleLarge)
@@ -91,28 +81,9 @@ fun RedactSheet(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             )
             val wordList = words.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            val scans = scannedPages ?: 0
-            if (scans > 0) {
-                BadoCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(pluralStringResource(R.plurals.redact_ocr_offer, scans, scans), style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(8.dp))
-                        BadoChip(
-                            text = stringResource(R.string.redact_ocr_toggle),
-                            selected = readScans,
-                            onClick = { readScans = !readScans },
-                            enabled = ocrProgress == null,
-                        )
-                    }
-                }
-            }
-            ocrProgress?.let { (page, of) ->
-                Text(stringResource(R.string.redact_ocr_progress, page, of), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
-                LinearProgressIndicator(progress = { page.toFloat() / of.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
-            }
             OutlinedButton(
-                onClick = { onMark(chosen.toList(), wordList, readScans && scans > 0) },
-                enabled = !busy && ocrProgress == null && (chosen.isNotEmpty() || wordList.isNotEmpty()),
+                onClick = { onMark(chosen.toList(), wordList) },
+                enabled = !busy && (chosen.isNotEmpty() || wordList.isNotEmpty()),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.redact_find)) }
             if (marks > 0) {
@@ -123,7 +94,7 @@ fun RedactSheet(
                 )
                 Button(
                     onClick = { confirm = true },
-                    enabled = !busy && ocrProgress == null,
+                    enabled = !busy,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(stringResource(R.string.redact_apply)) }

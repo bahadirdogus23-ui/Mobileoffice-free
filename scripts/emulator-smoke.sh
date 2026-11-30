@@ -1740,7 +1740,8 @@ save_redact_scan() {
     sh_adb input keyevent 111 || true
     sleep 1
     tap_label "$step" center-enabled "${REDACT_FIND_LABELS[@]}" || { save_outcome SKIP "no enabled \"Find and mark\""; return 0; }
-    wait_label "$step" 30 enabled "${REDACT_APPLY_LABELS[@]}" || { save_outcome SKIP "nothing was marked: no \"Black out for good\" within 30 s (on screen: $(ui_labels "$xml"))"; return 0; }
+    # Pages with pictures are also read by text recognition first (slow on an emulator).
+    wait_label "$step" 180 enabled "${REDACT_APPLY_LABELS[@]}" || { save_outcome SKIP "nothing was marked: no \"Black out for good\" within 180 s (on screen: $(ui_labels "$xml"))"; return 0; }
     tap_label "$step" center-enabled "${REDACT_APPLY_LABELS[@]}" || { save_outcome SKIP "\"Black out for good\" went away before it could be tapped"; return 0; }
     wait_label "$step" 10 enabled "${REDACT_CONFIRM_LABELS[@]}" || { save_outcome SKIP "no confirmation came up after \"Black out for good\""; return 0; }
     tap_label "$step" center-enabled "${REDACT_CONFIRM_LABELS[@]}" || { save_outcome SKIP "the confirmation's \"Black out\" could not be tapped"; return 0; }
