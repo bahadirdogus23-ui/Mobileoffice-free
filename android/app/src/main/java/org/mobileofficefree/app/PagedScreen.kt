@@ -925,11 +925,15 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp)) {
                     Text(stringResource(R.string.redact_draw_hint), style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 8.dp))
-                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                        TextButton(onClick = closeArea, enabled = !pdf.busy) { Text(stringResource(R.string.cancel)) }
-                        TextButton(enabled = areaDraft != null && !pdf.busy, onClick = {
-                            areaDraft?.let { (page, rect) -> pdf.markRedactionArea(page, rect, closeArea) }
-                        }) { Text(stringResource(R.string.redact_mark_area)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        BadoButton(stringResource(R.string.cancel), onClick = closeArea, kind = BadoButtonKind.QUIET, enabled = !pdf.busy)
+                        BadoButton(
+                            stringResource(R.string.redact_mark_area),
+                            onClick = { areaDraft?.let { (page, rect) -> pdf.markRedactionArea(page, rect, closeArea) } },
+                            icon = BadoIcons.Redact,
+                            kind = BadoButtonKind.PRIMARY,
+                            enabled = areaDraft != null && !pdf.busy,
+                        )
                     }
                 }
             }

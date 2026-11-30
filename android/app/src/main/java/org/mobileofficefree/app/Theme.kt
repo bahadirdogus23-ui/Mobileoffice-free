@@ -173,11 +173,8 @@ class ThemeSettings private constructor(context: Context) {
         private const val DENSITY = "density"
 
         /** A saved look that is no longer offered falls back to İznik. */
-        internal fun savedLook(saved: String?): String = when {
-            saved == PHONE || saved == CUSTOM -> saved
-            saved != null && ThemePreset.entries.any { it.name == saved } -> saved
-            else -> ThemePreset.IZNIK.name
-        }
+        internal fun savedLook(saved: String?): String =
+            saved?.takeIf { s -> s == PHONE || s == CUSTOM || ThemePreset.entries.any { it.name == s } } ?: ThemePreset.IZNIK.name
 
         @Volatile private var instance: ThemeSettings? = null
         fun get(context: Context): ThemeSettings = instance ?: synchronized(this) { instance ?: ThemeSettings(context).also { instance = it } }
