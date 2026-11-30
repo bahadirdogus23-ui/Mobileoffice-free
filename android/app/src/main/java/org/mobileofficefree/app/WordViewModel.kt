@@ -112,6 +112,32 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
     /** The opened file: "Save as" opens in its folder where it can. */
     val openedUri: Uri? get() = source
 
+    /** What "Save as" offers: an opened UYAP UDF saves as UDF or as Word, the rest as Word. */
+    val saveAsFormats: List<ExportFormat>
+        get() = if (fileName.substringAfterLast('.', "").lowercase(Locale.ROOT) == "udf") listOf(UDF_FORMAT, DOCX_FORMAT) else listOf(DOCX_FORMAT)
+
+    /** A save waiting for the person's answer: the file would not keep [lost] (one line each). */
+    class SaveWarning(val dest: Uri, val name: String, val lost: List<String>, val then: () -> Unit) {
+        val ext: String get() = name.substringAfterLast('.', "")
+    }
+
+    /** Set when a save waits for "Save anyway" (see [SaveLossDialog]). */
+    var saveWarning by mutableStateOf<SaveWarning?>(null)
+        private set
+
+    /** "Save anyway": the waiting save goes ahead. */
+    fun confirmSaveWarning() {
+        val w = saveWarning ?: return
+        saveWarning = null
+        save(w.dest, w.name, w.then, confirmed = true)
+    }
+
+    /** "Cancel": nothing is written. */
+    fun dismissSaveWarning() {
+        saveWarning?.let { android.util.Log.i(SAVE_LOG_TAG, "Word save cancelled: ${it.name} would not keep everything") }
+        saveWarning = null
+    }
+
     fun startEditing() {
         editing = true
         if (caret == null) command("caret.docStart", changes = false)
@@ -289,8 +315,12 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
         save(uri, fileName, then)
     }
 
-    /** Writes the document into the new file [dest] named [name] (its extension picks the format). */
-    fun save(dest: Uri, name: String, then: () -> Unit = {}) {
+    /**
+     * Writes the document into the new file [dest] named [name] (its extension picks the format).
+     * When that format cannot keep everything (a UDF: lists, links, its e-signature…), nothing is
+     * written until the person answers [saveWarning]; [confirmed] is that answer.
+     */
+    fun save(dest: Uri, name: String, then: () -> Unit = {}, confirmed: Boolean = false) {
         val d = doc ?: return
         val app = getApplication<Application>()
         android.util.Log.i(SAVE_LOG_TAG, "Word save requested: $name, over the opened file=${dest == source}, read whole=${!incomplete}")
@@ -301,6 +331,14 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
             return
         }
         viewModelScope.launch {
+            if (!confirmed) {
+                val lost = withContext(engine) { runCatching { d.saveLosses(name) }.getOrDefault(emptyList()) }
+                if (lost.isNotEmpty()) {
+                    android.util.Log.i(SAVE_LOG_TAG, "Word save of $name asks first: it would not keep $lost")
+                    saveWarning = SaveWarning(dest, name, lost.map { app.getString(saveLossText(it)) }.distinct(), then)
+                    return@launch
+                }
+            }
             val result = withContext(engine) {
                 runCatching {
                     val bytes = Measurements.time("Word: kaydetme") { d.export(name) }
@@ -357,6 +395,9 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
     override fun restoreFrom(name: String, bytes: ByteArray): List<Pair<Float, Float>> {
         OfficeFonts.forWord(getApplication<Application>())
         val next = WordDocument.open(name, bytes, null)
+        // The recovered edits go on over the opened file: a UDF keeps its other parts and says
+        // again that its e-signature would go.
+        doc?.let { runCatching { next.adoptOriginal(it) } }
         doc?.close()
         doc = next
         // Recovered edits are not in the file yet: saving stays to be done.
@@ -427,6 +468,7 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
         source = null
         incomplete = false
         viewModelScope.launch {
+            saveWarning = null
             editing = false
             caret = null
             selection = emptyList()
@@ -446,11 +488,27 @@ private fun lossText(loss: WordLoss): Int = when (loss) {
     WordLoss.PICTURES -> R.string.word_loss_pictures
     WordLoss.FORMS -> R.string.word_loss_forms
     WordLoss.WEB_CONTENT -> R.string.word_loss_web
+    WordLoss.FORMATTING -> R.string.word_loss_formatting
+    WordLoss.SIGNATURE -> R.string.save_loss_signature
     WordLoss.OTHER -> R.string.word_loss_other
+}
+
+/** What the person is told, before saving, for each thing the saved file would not keep. */
+private fun saveLossText(loss: WordLoss): Int = when (loss) {
+    WordLoss.DAMAGED -> R.string.save_loss_damaged
+    WordLoss.NOTES -> R.string.save_loss_notes
+    WordLoss.COMMENTS -> R.string.save_loss_comments
+    WordLoss.SHAPES -> R.string.save_loss_shapes
+    WordLoss.OBJECTS -> R.string.save_loss_objects
+    WordLoss.PICTURES -> R.string.save_loss_pictures
+    WordLoss.FORMS -> R.string.save_loss_forms
+    WordLoss.FORMATTING -> R.string.save_loss_formatting
+    WordLoss.SIGNATURE -> R.string.save_loss_signature
+    WordLoss.OTHER_FORMAT, WordLoss.WEB_CONTENT, WordLoss.OTHER -> R.string.save_loss_other
 }
 
 /** Pictures go in this wide (points) at most: a little under an A4 page's text width. */
 private const val PICTURE_WIDTH_PT = 400.0
 
 /** Formats the engine writes back without losing what it read. */
-private val IN_PLACE = setOf("docx", "docm", "odt", "rtf", "md", "txt", "html", "htm")
+private val IN_PLACE = setOf("docx", "docm", "odt", "rtf", "md", "txt", "html", "htm", "udf")

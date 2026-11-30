@@ -32,7 +32,7 @@ Uygulama (`WordViewModel`, `SlidesViewModel`, `SheetViewModel`) böyle bir dosya
   kapatırken sorulan soruda (`UnsavedChangesDialog`) "Kaydet" yerine bu neden yazar, "Farklı kaydet", "Kaydetmeden çık",
   "Vazgeç" kalır (2026-11-16);
 - "Farklı kaydet" ile asıl dosya seçilirse yazmaz, `save_over_incomplete` / `save_over_truncated` iletisini gösterir;
-- motorun kendi biçiminde yazamadığı dosyada (`.xls`, `.xlsb`, `.ods`, `.csv`; `.doc`, `.udf`…; `.ppt`, `.odp`)
+- motorun kendi biçiminde yazamadığı dosyada (`.xls`, `.xlsb`, `.ods`, `.csv`; `.doc`…; `.ppt`, `.odp`)
   "Kaydet" önce kısa bir açıklama gösterir (`SaveAsCopyDialog`: "Bu dosya eski Excel (.xls) biçiminde… yeni bir .xlsx
   kopyası oluşturulacak; asıl dosya değişmez", "Farklı kaydet (.xlsx)" / "Vazgeç"); seçici aynı adı yeni uzantıyla,
   açılan dosyanın klasöründe (sağlayıcı izin verirse) önerir. "Farklı kaydet" yeni bir .xlsx/.xlsm, Word'ün kendi
@@ -44,10 +44,11 @@ Uygulama (`WordViewModel`, `SlidesViewModel`, `SheetViewModel`) böyle bir dosya
 
 Tam açılan dosyalarda davranış değişmedi (testler: motorun örnek DOCX/PPTX'i, boş belgeler, düz RTF/HTML/MD).
 
-## Kelime işlemci (`WordViewModel`, `IN_PLACE` = docx, docm, odt, rtf, md, txt, html, htm)
+## Kelime işlemci (`WordViewModel`, `IN_PLACE` = docx, docm, odt, rtf, md, txt, html, htm, udf)
 
 "Kaydet" dosyayı **kendi uzantısının yazıcısıyla** yazar (`WordDoc::export(fileName)` → `save_bytes`); DOCX bayt
-olarak `.odt`'ye yazılmaz. `.doc`, `.dotx`, `.udf`, e-posta/e-kitap vb. her zaman "Farklı kaydet" (DOCX).
+olarak `.odt`'ye yazılmaz. `.doc`, `.dotx`, e-posta/e-kitap vb. her zaman "Farklı kaydet" (DOCX). `.udf` 2026-11-28'den
+beri kendi biçiminde kaydedilir (`mo-word/src/udf/write.rs`, aşağıda "UYAP UDF").
 
 | Biçim | Kısmi açılma riski (üst kaynak) | Durum |
 |---|---|---|
@@ -57,8 +58,44 @@ olarak `.odt`'ye yazılmaz. `.doc`, `.dotx`, `.udf`, e-posta/e-kitap vb. her zam
 | RTF | Dipnot, açıklama, nesne, şekil (`shpinst`, `do`), dizin girdileri atlanır (`crates/formats/src/rtf/word.rs:287-292`); PNG/JPEG dışı resim (WMF/EMF) düşer (`rtf/text.rs:151`); 512'den derin grup | **Düzeltildi** (WMF yalnızca `nonshppict` yedeğiyse sayılmaz) |
 | HTML/HTM | Baytlardan açıldığından başka dosyadaki resimler yüklenemez, yalnızca `alt` metni kalır (`crates/formats/src/lib.rs:54`, `html/builder.rs:613`); `script`, `style`, `link`, `head` atılır (`html/builder.rs:511`) | **Düzeltildi**: `Loss::WebContent` (yalnızca satır içi biçimli basit sayfalar üzerine kaydedilir) |
 | Markdown | Başka dosyadaki resim alt metni olur, dışa aktarım her resmi yer tutucu yazar (`crates/formats/src/markdown.rs:7-10`); ön bilgi (front matter) ve HTML korunmaz | **Düzeltildi**: `Pictures`, `Other`, `WebContent` |
+| UDF | WordCraft'ın UDF okuyucusu yok; `mo-word/src/udf.rs` belgeyi kurar, `udf/write.rs` geri yazar. Okuyucunun tanımadığı gövde öğesi ya da özniteliği (`TabSet`, `Bulleted`…, bilinmeyen öğe), çözülemeyen resim kaydedilen dosyada olmazdı | **Düzeltildi**: `losses.rs` `udf()` → `Formatting`, `Other`, `Pictures`; üst/alt bilgi, `<properties>`, `<styles>` ve diğer zip girdileri olduğu gibi korunur. Kaydetmeden önce ayrıca `save_losses` (aşağıda) |
 | TXT | `.txt` Metin ekranında açılır (aşağıda); kelime işlemciye gelmez | Güvenli |
 | Kalan | Tam okunan DOCX/ODT/RTF'de bile yazıcı her şeyi aynen geri yazmaz (tema bağları vb., [KAYIPSIZ-KAYIT-KORPUSU.md](KAYIPSIZ-KAYIT-KORPUSU.md)); ODT/RTF yazıcıları alt kümedir (`odt.rs:3-8`, `rtf.rs:3-8`), stiller sadeleşir. 50.000'den fazla üst bilgi/not/açıklama parçası (`docx/src/read.rs:54`) algılanmıyor (gerçekçi değil). Büyük harf duyarsız yinelenen zip adları (`package.rs:286`) algılanmıyor | **Kalan**: bilinen yazıcı kayıpları korpus betiğinde izleniyor; algılama yalnızca okuma tarafını kapsar |
+
+### UYAP UDF (2026-11-28)
+
+Sahibinin bildirimi: "UDF'ler düzenlendikten sonra UDF olarak kaydolmuyor." Artık açılan bir `.udf` "Kaydet" ile kendi
+üzerine (tüm dosya `"wt"` ile, bayt dizisi önce bellekte hazırlanır) UDF olarak yazılır; "Farklı kaydet" UDF ya da DOCX
+sunar (`SaveFormatDialog`). Kurtarma kopyası DOCX olarak tutulur; geri yüklenince `WordDocument.adoptOriginal` ile asıl
+UDF'in parçaları ve e-imza bilgisi yeni belgeye geçer.
+
+- **Okuma** (`udf.rs`): HTML'e çevirmek yerine WordCraft belgesi doğrudan kurulur; böylece okunan her özellik yazılabilir.
+  Ofsetler UTF-16 birimidir (UYAP Java Swing), her paragrafın son parçası `\n`'ini kapsar. Swing `StyleConstants` adları:
+  `family`, `size`, `bold`, `italic`, `underline`, `strikethrough`, `superscript`, `subscript`, `foreground`, `background`
+  (Java ARGB), `Alignment` (0 sol, 1 orta, 2 sağ, 3 iki yana), `LeftIndent`, `RightIndent`, `FirstLineIndent`,
+  `SpaceAbove`, `SpaceBelow` (punto), `LineSpacing` (ek satır oranı); paragrafın `resolver` stili yazı tipini verir.
+  Tablolar (`columnSpans` oranları, `colspan`, `borderNone`), base64 resimler (PNG/JPEG/GIF…), `page-break`, sayfa
+  (`pageFormat` kenar boşlukları, yön, üst/alt bilgi uzaklığı).
+- **Yazma** (`udf/write.rs`): her parça çözümlenmiş yazı tipi/boyut/biçimiyle `<content>`, sekme `<tab>`, resim bir
+  boşluk üzerinde `<image>`; satır/sütun/sayfa sonu paragrafı böler (sayfa sonu `<page-break/>`). Asıl dosyanın zip
+  girdileri aynı sırayla ham kopyalanır, `content.xml` yerinde yeniden yazılır; `sign.sgn` (e-imza) eski metni
+  imzaladığı için **bırakılır** ve bu kaydetmeden önce söylenir. `<template>` öznitelikleri, `<properties>` (kenar
+  boşlukları güncellenerek), `<styles>` korunur; üst/alt bilgi öğeleri metinleri gövdeden sonra eklenip ofsetleri
+  taşınarak aynen yazılır. CDATA içindeki `]]>` bölünür; geçersiz öznitelik adları yazılmaz.
+- **Kaydetmeden önce uyarı**: `WordDocument.saveLosses(name)` (UDF için; diğer biçimlerde boş) belgede UDF'in
+  tutamayacaklarını verir: listeler, sekme durakları, bağlantılar, paragraf kenarlığı/gölgesi, punto cinsinden satır
+  aralığı, A4 dışı kâğıt, birden çok sayfa düzeni, yüzen resim (`Formatting`); açıklama, dipnot, şekil, nesne, form;
+  belgede oluşturulan üst/alt bilgi ve izlenen değişiklikler (`Other`); açılışta okunamayanlar; e-imza (`Signature`).
+  Doluysa `WordViewModel.save` yazmadan önce `SaveLossDialog` gösterir ("Yine de kaydet" / "İptal").
+- **Testler** (`mo-word/src/udf_tests.rs`): "İşçi ğüşıöç" yazıp kalın aç/kapat → yaz → oku aynı görünür; ikinci yazım
+  bayt bayt aynı; geçerli XML; aynı zip girdileri ve sıra; UTF-16 ofsetleri (😀); paragraf/karakter biçimi, tablo,
+  resim, sayfa, üst bilgi korunması; satır/sayfa sonu; e-imza; liste/bağlantı uyarısı; kurtarma; bozuk UDF'ler açılıyorsa
+  kaydedilip yeniden açılır. JVM: `WordDocumentTest.savesAnEditedUdfAsUdf`.
+- **Kalan / doğrulanmamış**: gerçek UYAP örneği depoda yok; biçim okuyucu ve kamuya açık bilgiyle sentetik örneklerden
+  çıkarıldı. UYAP Doküman Editörü'nün yazılan dosyayı açtığı cihazda denenmedi. `page-break` öğe adı, `columnSpans`
+  biriminin punto sayılması ve resim genişliğinin punto sayılması okuyucunun varsayımlarıdır. Tablo sütun oranları tam
+  sayıya yuvarlanır (ilk yazımda ±1 punto). Okuyucunun bilmediği öznitelikler (ör. `TabSet`) "üzerine kaydetme"yi kapatır,
+  "Farklı kaydet" ile UDF yine yazılabilir (o biçimler olmadan, uyarıyla).
 
 ## Hesap tablosu (`SheetViewModel`, yalnızca `.xlsx` ve `.xlsm` üzerine kaydedilir)
 

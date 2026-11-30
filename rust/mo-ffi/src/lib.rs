@@ -678,6 +678,10 @@ pub enum WordLoss {
     Forms,
     /// A web page's scripts, style sheets, media and pictures from other files.
     WebContent,
+    /// Formatting the format has no place for (a UDF's lists, tab stops, links…); the text stays.
+    Formatting,
+    /// An e-signature (a UDF's): it signs the old text, so saving leaves it out.
+    Signature,
     Other,
 }
 
@@ -694,6 +698,8 @@ impl From<mo_word::Loss> for WordLoss {
             L::Pictures => WordLoss::Pictures,
             L::Forms => WordLoss::Forms,
             L::WebContent => WordLoss::WebContent,
+            L::Formatting => WordLoss::Formatting,
+            L::Signature => WordLoss::Signature,
             L::Other => WordLoss::Other,
         }
     }
@@ -731,6 +737,23 @@ impl WordDocument {
     /// Whether opening left out something the file holds (see [`WordDocument::losses`]).
     pub fn opened_incomplete(&self) -> bool {
         self.doc().opened_incomplete()
+    }
+
+    /// What saving as `file_name` would leave out of the file (for a UDF: lists, links, comments,
+    /// its e-signature…), to tell the person before writing it. Empty for the other formats.
+    pub fn save_losses(&self, file_name: String) -> Vec<WordLoss> {
+        self.doc().save_losses(&file_name).iter().map(|&l| l.into()).collect()
+    }
+
+    /// For a document restored from a recovery copy of `original`'s edits: takes over the file
+    /// `original` was opened from (a UDF's other parts and e-signature), so saving in place
+    /// keeps them.
+    pub fn adopt_original(&self, original: std::sync::Arc<WordDocument>) {
+        if std::ptr::eq(self, &*original) {
+            return;
+        }
+        let from = original.doc();
+        self.doc().adopt_original(&from);
     }
 
     /// The names of the files carried inside (an e-mail's attachments).
@@ -816,7 +839,8 @@ impl WordDocument {
         Ok(self.doc().render_page(page, scale, dark)?.into())
     }
 
-    /// The document in the format `file_name`'s extension names (pdf, docx, odt, rtf, txt, md, html).
+    /// The document in the format `file_name`'s extension names (pdf, docx, odt, rtf, txt, md,
+    /// html, udf).
     pub fn export(&self, file_name: String) -> Result<Vec<u8>, MoError> {
         Ok(self.doc().export(&file_name)?)
     }

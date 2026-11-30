@@ -205,17 +205,43 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
     }
     val addPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) pdf?.appendPdf(uri) }
     val editedName = convertedName(state.fileName, "pdf").removeSuffix(".pdf") + "-duzenlendi.pdf"
-    // Word: save over the opened file when its format allows, else as a new DOCX.
+    // Word: save over the opened file when its format allows, else as a new DOCX (an opened UDF
+    // offers UDF or DOCX first).
     var closeAfterWordSave by remember { mutableStateOf(false) }
-    val wordName = convertedName(state.fileName, "docx")
+    var wordSaveFormat by remember { mutableStateOf(DOCX_FORMAT) }
+    var pickWordFormat by remember { mutableStateOf(false) }
     val saveWordAs = rememberLauncherForActivityResult(CreateFile()) { uri ->
         val close = closeAfterWordSave
         closeAfterWordSave = false
-        if (uri != null) word?.save(uri, wordName, then = { if (close) vm.answerClose(true) })
+        val name = convertedName(state.fileName, wordSaveFormat.ext)
+        if (uri != null) word?.save(uri, name, then = { if (close) vm.answerClose(true) })
+    }
+    val launchWordSaveAs = { format: ExportFormat ->
+        wordSaveFormat = format
+        saveWordAs.launch(CreateFile.Request(convertedName(state.fileName, format.ext), format.mime, near = word?.openedUri))
     }
     val startWordSaveAs = { close: Boolean ->
         closeAfterWordSave = close
-        saveWordAs.launch(CreateFile.Request(wordName, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", near = word?.openedUri))
+        val formats = word?.saveAsFormats ?: listOf(DOCX_FORMAT)
+        if (formats.size > 1) pickWordFormat = true else launchWordSaveAs(formats.first())
+    }
+    if (pickWordFormat) {
+        SaveFormatDialog(
+            formats = word?.saveAsFormats ?: listOf(DOCX_FORMAT),
+            fileName = state.fileName,
+            onPick = {
+                pickWordFormat = false
+                launchWordSaveAs(it)
+            },
+            onCancel = {
+                pickWordFormat = false
+                closeAfterWordSave = false
+            },
+        )
+    }
+    // A format that cannot keep everything (a UDF): what it leaves out, before anything is written.
+    word?.saveWarning?.let { w ->
+        SaveLossDialog(ext = w.ext, lost = w.lost, onSave = { word?.confirmSaveWarning() }, onCancel = { word?.dismissSaveWarning() })
     }
     // Word and slides in another format (.doc, .ppt, .odp…): "Save" first explains that a new
     // .docx/.pptx copy is made and the original stays as it is (whether to close afterwards).

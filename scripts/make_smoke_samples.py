@@ -556,6 +556,7 @@ NS_X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
 # cell edit itself works, so a missing Save button there means the guard, not a lost edit.
 SAVE_CASES = [
     ("mo-save-docx.docx", DOCX_MIME, "save-docx", "docx"),
+    ("mo-save-udf.udf", "application/octet-stream", "save-udf", "udf"),
     ("mo-save-xlsx.xlsx", XLSX_MIME, "save-xlsx", "xlsx"),
     ("mo-save-pptx.pptx", PPTX_MIME, "save-pptx", "pptx"),
     ("mo-save-utf8.txt", "text/plain", "save-txt-utf8", "txt-utf8"),
@@ -691,9 +692,33 @@ def make_recovery_samples(out):
     return [(name, mime, "filter", "viewer", "small", step, case) for name, mime, step, case in RECOVERY_CASES]
 
 
+def make_udf(path):
+    """A UYAP UDF as its editor writes it: content.xml (text in CDATA, runs by UTF-16 offset,
+    each paragraph's last run covering its line end) and documentproperties.xml in a ZIP."""
+    lines = ["Duman testi", TURKISH]
+    text = "".join(line + "\n" for line in lines)
+    paras, at = [], 0
+    for i, line in enumerate(lines):
+        n = len((line + "\n").encode("utf-16-le")) // 2
+        bold = ' bold="true"' if i == 0 else ""
+        paras.append(f'<paragraph Alignment="{1 if i == 0 else 3}"><content family="Times New Roman" size="12"{bold} startOffset="{at}" length="{n}"/></paragraph>')
+        at += n
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8" ?>\n\n<template format_id="1.8">\n'
+        f"<content><![CDATA[{text}]]></content>\n"
+        '<properties><pageFormat mediaSizeName="1" leftMargin="42.5" rightMargin="42.5" topMargin="42.5" bottomMargin="42.5" paperOrientation="1" headerFOffset="20.0" footerFOffset="20.0"/></properties>\n'
+        f'<elements resolver="hvl-default">\n{"".join(paras)}\n</elements>\n'
+        '<styles><style name="hvl-default" family="Times New Roman" size="12" description="Gövde"/></styles>\n</template>\n'
+    )
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("content.xml", xml.encode("utf-8"))
+        z.writestr("documentproperties.xml", b"<properties/>")
+
+
 def make_save_samples(out):
     """Writes the save pass's files into `out`; returns the rows of samples-save.tsv."""
     make_docx(out / "mo-save-docx.docx")
+    make_udf(out / "mo-save-udf.udf")
     make_xlsx(out / "mo-save-xlsx.xlsx")
     # Three slides, so the check can tell that the slides not edited were kept.
     make_big_pptx(out / "mo-save-pptx.pptx", REPO / "rust/mo-deck/testdata/grouped-text.pptx", slides=3)

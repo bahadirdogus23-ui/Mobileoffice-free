@@ -12,7 +12,7 @@ A free office app that opens, edits and converts Word, Excel, PowerPoint, PDF, U
 - Tap Edit and type where you tap. If the keyboard closes, tap the page or the ⌨ Keyboard button.
 - Hold a word and drag to select; widen the selection with the handles. Bold, colour, alignment, lists, styles and A−/A+ are on the toolbar.
 - Insert adds pictures, tables (choose their size) and page breaks. Page setup sets the paper, orientation and margins.
-- Save writes over DOCX/ODT/RTF files; DOC and UDF files are saved as a new DOCX.
+- Save writes over DOCX/ODT/RTF/UDF files; DOC files are saved as a new DOCX. Save as offers UDF or DOCX for a UDF; anything a UDF cannot keep (lists, links, the e-signature…) is named before saving.
 # Excel spreadsheets
 - Tap a cell and type in the formula bar. Numbers use the Turkish form: 1.250,5. While you type a formula, the cells it refers to are framed in colour.
 - Tabs: Format (bold, fill, borders, merge, currency), Insert (table, chart, note, drop-down list), Edit (copy, paste), Data (Σ, sort, filter, remove duplicates), Rows and columns.

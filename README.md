@@ -8,13 +8,21 @@ Android için **ücretsiz, reklamsız, hesapsız ve internetsiz** çalışan ofi
 - Görsel, metin, arşiv ve e-kitap dosyalarını açma; Türkiye'ye özgü UYAP UDF ve e-Fatura XML desteği
 
 **Durum:** Faz 2–3 (düzenleme). Çalışan parçalar:
-- **Word** (WordCraft): görüntüleme; yazma, kalın/italik/altı çizili, yazı tipi ve boyut, hizalama, madde/numara, başlık stilleri; resim, tablo, sayfa sonu ekleme; sürükleyerek seçme, kes/kopyala/yapıştır (biçimli), bul-değiştir; geri al/yinele; DOCX/ODT/RTF/MD/TXT/HTML olarak kaydetme, PDF'e dönüştürme. UYAP UDF görüntüleme ve dönüştürme.
+- **Word** (WordCraft): görüntüleme; yazma, kalın/italik/altı çizili, yazı tipi ve boyut, hizalama, madde/numara, başlık stilleri; resim, tablo, sayfa sonu ekleme; sürükleyerek seçme, kes/kopyala/yapıştır (biçimli), bul-değiştir; geri al/yinele; DOCX/ODT/RTF/MD/TXT/HTML olarak kaydetme, PDF'e dönüştürme. UYAP UDF görüntüleme, düzenleme ve **yine UDF olarak kaydetme**.
 - **Excel** (GridCraft): hücre düzenleme, **Türkçe sayı ve formül girişi** (`1.250,5`, `=TOPLA(A1;A2)`, EĞER, DÜŞEYARA…), formül önerileri ve formül tuşları; hücre biçimleri (kalın, renk, dolgu, hizalama, ₺, %), satır/sütun ekleme-silme, Türk alfabesine göre sıralama, sayfa ekleme/yeniden adlandırma/silme; XLSX kaydetme, sayfa yapısıyla PDF.
 - **PowerPoint** (DeckCraft): görüntüleme, tam ekran sunum (lazer noktası, süre, notlar), slayt metnini düzenleme, slayt ekleme/çoğaltma/taşıma/silme, PPTX kaydetme, PDF.
 - **PDF** (PdfRenderer + PdfCraft): sayfa araçları (döndürme, silme, ayıklama, birleştirme), elle imza ve kayıtlı imzalar, kalem/fosforlu kalem/not, form doldurma (Türkçe harflerle), parola koyma/kaldırma ve parolalı PDF açma, küçültme, **kişisel veri karartma** (T.C. kimlik no, IBAN, telefon, e-posta), Türkçe duyarlı arama ve sesli okuma (tüm Android sürümlerinde), TXT ve JPEG'e dönüştürme.
 - **Tarama ve oluşturma:** kamerayla belge tarama (köşe düzeltme, belge/siyah-beyaz görünüm), resimlerden PDF.
 - **Diğer:** DWG/DXF görüntüleme (CADCraft), GİB e-Fatura/e-Arşiv/e-İrsaliye görüntüleme, görsel, düz metin (kodlama seçimi ve onarımı), ZIP; gece modu, sesli okuma, ses tuşlarıyla sayfa çevirme, yazdırma; ana ekranda Türkçe duyarsız dosya araması ve Türkiye'ye özel dosya filtreleri.
 - **Dosya yönetimi** (ana ekran; satırın ⋮ düğmesi ve basılı tutup seçme aynı eylem listesini aynı sırayla açar): aç, düzenlemede aç, paylaş (birden çok dosya da), başka uygulamayla aç, yeniden adlandır, kopyasını oluştur, PDF'leri birleştir, dosya bilgisi, sil (onaydan sonra; Android 11+ çöp kutusuna, bildirimdeki **Geri al** ile hemen geri alınabilir). Ana ekrandaki **Çöp kutusu** bölümü silinen belgeleri asıl klasörü, boyutu ve kalan gün sayısıyla listeler: geri yükle, kalıcı olarak sil, çöp kutusunu boşalt (30 gün sonra Android kendisi siler; Android 10 ve öncesinde çöp kutusu yoktur, silme kalıcıdır). *English:* file management on the home list (the row's ⋮ and long-press selection offer the same actions in the same order): open, open for editing, share (several files too), open with another app, rename, make a copy, merge PDFs, file details, delete (after confirmation; to the trash on Android 11+, with **Undo** in the snackbar). The home screen's **Trash** lists deleted documents with their original folder, size and days left: restore, delete permanently, empty trash (Android removes them after 30 days; Android 10 and earlier have no trash, so deleting is permanent).
+
+**Kelime işlemci kaydetme biçimleri / Word save formats**
+
+| Açılan / Opened | "Kaydet" / "Save" | "Farklı kaydet" / "Save as" | Not / Note |
+|---|---|---|---|
+| DOCX, DOCM, ODT, RTF, MD, HTML | Aynı dosyanın üzerine / over the same file | DOCX | Tam okunmayan dosya yalnızca "Farklı kaydet" / a file not read whole: "Save as" only |
+| UDF (UYAP) | Aynı `.udf` dosyasının üzerine / over the same `.udf` | UDF ya da DOCX / UDF or DOCX | UDF'te yeri olmayanlar (liste, bağlantı, açıklama, e-imza…) kaydetmeden önce söylenir / anything a UDF cannot hold (lists, links, comments, the e-signature…) is named before saving ([docs/KAYIP-DENETIMI.md](docs/KAYIP-DENETIMI.md)) |
+| DOC, DOTX, e-posta, e-kitap / e-mail, e-book | Yeni DOCX kopyası / a new DOCX copy | DOCX | Asıl dosya değişmez / the original stays as it is |
 
 Kapsamlı rapor ve proje planı: [docs/RAPOR-VE-PLAN.md](docs/RAPOR-VE-PLAN.md)
 

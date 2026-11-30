@@ -50,6 +50,8 @@
 # Third pass, "Kaydetme" (saving; AGENTS.md invariant 4): back in English, the files in
 # SAMPLES_DIR/samples-save.tsv are edited through the UI and saved over, and the file is then
 # pulled with adb and checked on the host. Each case is a cold start (open_document), then:
+#   - save-udf (a UYAP UDF): the same as save-docx; the pulled file must be a UDF again (the same
+#     ZIP entries in the same order, the typed word and the old text in content.xml's CDATA).
 #   - save-docx: "Edit", `input text` at the caret (the start of the document), Ctrl+S
 #     (`input keycombination`); if the file did not change, Back out of editing and the top bar's
 #     "Save". The pulled file must differ, be a valid ZIP and hold the typed word and the old text.
@@ -1079,6 +1081,16 @@ if case == "docx":
         text = "".join(re.findall(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>", part(z, "word/document.xml")))
         check(word in text, f"holds the typed \"{word}\"", f"the typed \"{word}\" is not in word/document.xml")
         check("Duman testi" in text and "İstanbul" in text, "the old text is kept", "the old text (\"Duman testi\", \"İstanbul\") is missing")
+elif case == "udf":
+    # Saved over in its own format: the same ZIP entries in the same order, the text in content.xml's CDATA.
+    z = package(["content.xml", "documentproperties.xml"])
+    if z:
+        check(z.namelist() == zipfile.ZipFile(original).namelist(), "the same entries in the same order", "entries changed: " + ", ".join(z.namelist()))
+        xml = part(z, "content.xml")
+        text = "".join(re.findall(r"<!\[CDATA\[(.*?)\]\]>", xml, re.S))
+        check("<template" in xml and "<elements" in xml, "still a UDF content.xml", "content.xml is not a UDF template")
+        check(word in text, f"holds the typed \"{word}\"", f"the typed \"{word}\" is not in content.xml")
+        check("Duman testi" in text and "İstanbul" in text, "the old text is kept", "the old text (\"Duman testi\", \"İstanbul\") is missing")
 elif case == "xlsx":
     z = package(["[Content_Types].xml", "xl/workbook.xml"])
     if z:
@@ -1715,7 +1727,7 @@ save_case() {
     # A driver leaves its outcome in S_RESULT and returns 0: under set -e any other status would
     # end the whole run.
     case "$case" in
-        docx) save_word "$step" "$name" "$old" ;;
+        docx | udf) save_word "$step" "$name" "$old" ;;
         xlsx) save_sheet "$step" "$name" "$old" ;;
         pptx) save_slides "$step" "$name" "$old" ;;
         txt-utf8 | txt-1254) save_text "$step" "$name" "$old" ;;
@@ -1742,7 +1754,7 @@ save_case() {
     fi
     if [ "$S_RESULT" = FAIL ]; then
         case "$case" in
-            docx | pptx | block-docx | block-pptx | pdf | block-pdf-open)
+            docx | udf | pptx | block-docx | block-pptx | pdf | block-pdf-open)
                 why=$(app_log "$SAVE_LOG_TAG" "$name")
                 [ -z "$why" ] || save_note "app log: $why"
                 ;;

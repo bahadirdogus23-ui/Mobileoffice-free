@@ -1,4 +1,5 @@
-//! UYAP's UDF documents (Turkish court and e-Devlet files) read into a WordCraft document.
+//! UYAP's UDF documents (Turkish court and e-Devlet files): read into a WordCraft document and
+//! written back (`write.rs`).
 //!
 //! A `.udf` file is a ZIP holding `content.xml`:
 //!
@@ -18,18 +19,33 @@
 //! </template>
 //! ```
 //!
-//! Elements point into the CDATA text by `startOffset`/`length` in UTF-16 units (UYAP's editor
-//! is Java). The reader turns the elements into HTML with inline styles and hands that to
-//! WordCraft's HTML importer on the UDF's own page setup, so layout, search, reading aloud and
-//! PDF/DOCX export all come from the engine. A `sign.sgn` entry means the document carries an
-//! e-signature; it is reported, not verified.
+//! UYAP's editor is a Java Swing styled-text editor and the attribute names are Swing's
+//! `StyleConstants` names: character attributes in lower case (`family`, `size`, `bold`,
+//! `italic`, `underline`, `strikethrough`, `superscript`, `subscript`, `foreground`,
+//! `background`; colours are Java ARGB ints), paragraph attributes capitalised (`Alignment` 0 left,
+//! 1 centre, 2 right, 3 justified; `LeftIndent`, `RightIndent`, `FirstLineIndent`, `SpaceAbove`,
+//! `SpaceBelow` in points; `LineSpacing` the extra spacing as a fraction of a line). Elements
+//! point into the CDATA text by `startOffset`/`length` in UTF-16 units (Java strings), and each
+//! paragraph's last run covers its `\n`.
+//!
+//! The reader builds the WordCraft document directly (paragraphs, runs, tables, pictures, the
+//! page setup), so every property it reads is one the writer can write again: layout, search,
+//! reading aloud, editing and PDF/DOCX export all come from the engine. A `sign.sgn` entry means
+//! the document carries an e-signature; it is reported, not verified.
 
-use std::fmt::Write as _;
 use std::io::Read as _;
+use std::sync::Arc;
 
 use quick_xml::events::{BytesStart, Event};
-use wordcraft_doc::props::LineSpacing;
-use wordcraft_doc::{Block, Document, SectionProps};
+use wordcraft_doc::para::{Float, OBJ};
+use wordcraft_doc::props::{Border, BorderStyle, Borders, LineSpacing, Underline, VertAlign};
+use wordcraft_doc::{
+    Align, Block, Blocks, Cell, CharProps, Document, InlineObject, ParaProps, Paragraph, Rgb, Row, Run, SectionProps, Table, TextColor, para_block,
+};
+
+mod write;
+
+pub use write::{unsupported, write};
 
 /// What a UDF file holds beyond its text.
 pub struct Udf {
@@ -38,26 +54,35 @@ pub struct Udf {
     pub signed: bool,
 }
 
-/// One XML element with its attributes and children; text is not kept (it lives in the CDATA).
-#[derive(Default)]
-struct El {
-    name: String,
-    attrs: Vec<(String, String)>,
-    kids: Vec<El>,
+/// One XML element with its attributes and children (the document text lives in the CDATA).
+#[derive(Default, Clone, Debug)]
+pub(crate) struct El {
+    pub name: String,
+    pub attrs: Vec<(String, String)>,
+    pub kids: Vec<El>,
+    /// Text directly inside (outside the document text, UDF elements hold none; kept so saving
+    /// writes back what it does not know as it was).
+    pub text: String,
 }
 
 impl El {
-    fn attr(&self, key: &str) -> Option<&str> {
+    pub fn attr(&self, key: &str) -> Option<&str> {
         self.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.as_str())
     }
-    fn num(&self, key: &str) -> Option<f32> {
+    pub fn num(&self, key: &str) -> Option<f32> {
         self.attr(key).and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite())
     }
-    fn flag(&self, key: &str) -> bool {
-        self.attr(key).is_some_and(|v| v.eq_ignore_ascii_case("true"))
+    fn flag(&self, key: &str) -> Option<bool> {
+        self.attr(key).map(|v| v.trim().eq_ignore_ascii_case("true"))
     }
-    fn kid(&self, name: &str) -> Option<&El> {
+    pub fn kid(&self, name: &str) -> Option<&El> {
         self.kids.iter().find(|k| k.name == name)
+    }
+    pub fn set_attr(&mut self, key: &str, value: String) {
+        match self.attrs.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
+            Some((_, v)) => *v = value,
+            None => self.attrs.push((key.to_string(), value)),
+        }
     }
 }
 
@@ -65,49 +90,70 @@ pub fn is_udf(bytes: &[u8]) -> bool {
     zip::ZipArchive::new(std::io::Cursor::new(bytes)).is_ok_and(|z| z.index_for_name("content.xml").is_some())
 }
 
-/// Reads a UDF file.
-pub fn read(bytes: &[u8]) -> Result<Udf, String> {
+/// The name of the content entry and the e-signature entry.
+pub(crate) const CONTENT: &str = "content.xml";
+pub(crate) const SIGNATURE: &str = "sign.sgn";
+
+/// A UDF's `content.xml`, parsed: the `<template>` element and the CDATA text as UTF-16 units.
+pub(crate) struct Parsed {
+    pub template: El,
+    pub text: Vec<u16>,
+}
+
+/// Reads and parses `content.xml` out of a UDF file; also whether it is signed.
+pub(crate) fn parse_file(bytes: &[u8]) -> Result<(Parsed, bool), String> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("UDF: {e}"))?;
-    let signed = zip.index_for_name("sign.sgn").is_some();
+    let signed = zip.index_for_name(SIGNATURE).is_some();
     let mut raw = Vec::new();
-    zip.by_name("content.xml")
+    zip.by_name(CONTENT)
         .map_err(|_| "UDF: content.xml is missing".to_string())?
         .take(64 << 20)
         .read_to_end(&mut raw)
         .map_err(|e| format!("UDF: {e}"))?;
     let xml = xml_text(&raw);
-    let (root, text) = parse(&xml)?;
-    let text = Text { units: &text, left: std::cell::Cell::new(text.len().saturating_mul(4).saturating_add(1 << 20)) };
-    let (html, page) = to_html(&root, &text);
-    let mut doc = wordcraft_formats::import_on("html", html.as_bytes(), &page)
-        .unwrap_or_else(|| Err("no HTML importer".into()))
-        .map_err(|e| format!("UDF: {e}"))?;
-    // UYAP's editor sets text single-spaced with no space between paragraphs; without this the
-    // engine's Word defaults (space after, 1.08 lines) push documents onto an extra page.
+    let (template, text) = parse(&xml)?;
+    Ok((Parsed { template, text }, signed))
+}
+
+/// Reads a UDF file.
+pub fn read(bytes: &[u8]) -> Result<Udf, String> {
+    let (parsed, signed) = parse_file(bytes)?;
+    let t = &parsed.template;
+    let page = page_of(t);
+    let mut doc = Document::new();
+    doc.last_section = page.clone();
+    // The document's base font, from the style its elements resolve to.
+    let resolver = t.kid("elements").and_then(|e| e.attr("resolver")).unwrap_or("hvl-default");
+    let styles: Vec<&El> = t.kid("styles").map(|s| s.kids.iter().filter(|k| k.name == "style").collect()).unwrap_or_default();
+    let base = styles.iter().find(|st| st.attr("name") == Some(resolver)).copied();
+    let mut normal_chr = CharProps { font: Some("Times New Roman".into()), size: Some(12.0), ..CharProps::default() };
+    if let Some(b) = base {
+        apply_char(b, &mut normal_chr);
+    }
+    doc.styles.default_chr.lang = Some("tr-TR".into());
     if let Some(normal) = doc.styles.get_mut("Normal") {
+        // UYAP's editor sets text single-spaced with no space between paragraphs, in its base font.
         normal.para.space_before = Some(0.0);
         normal.para.space_after = Some(0.0);
         normal.para.line_spacing = Some(LineSpacing::Multiple(1.0));
+        normal.chr.overlay(&normal_chr);
     }
-    // The HTML importer splits tables evenly; give the body's tables UYAP's column proportions.
-    let spans = root.kid("elements").map(|e| e.kids.iter().filter(|k| k.name == "table").map(column_spans).collect::<Vec<_>>());
-    let tables = doc.body.iter_mut().filter_map(|b| match std::sync::Arc::make_mut(b) {
-        Block::Table(t) => Some(t),
-        Block::Para(_) => None,
-    });
-    for (t, spans) in tables.zip(spans.unwrap_or_default()) {
-        let total: f32 = t.grid.iter().sum();
-        let sum: f32 = spans.iter().sum();
-        if spans.len() == t.grid.len() && total > 0.0 && sum > 0.0 {
-            t.grid = spans.iter().map(|s| s / sum * total).collect();
-            for row in &mut t.rows {
-                for (cell, w) in row.cells.iter_mut().zip(&t.grid) {
-                    cell.props.width = Some(*w);
-                    cell.props.width_pct = None;
-                }
-            }
-        }
-    }
+    let text_width = (page.page_w - page.margin_left - page.margin_right).max(72.0);
+    let mut b = Builder {
+        text: &parsed.text,
+        left: parsed.text.len().saturating_mul(4).saturating_add(1 << 20),
+        styles,
+        default: resolver.to_string(),
+        doc: &mut doc,
+        page_break: false,
+    };
+    let body = match t.kid("elements") {
+        Some(elements) => b.blocks(&elements.kids, text_width, 0),
+        None => Vec::new(),
+    };
+    doc.body = body;
+    doc.ensure_nonempty();
+    doc.normalize_runs();
     Ok(Udf { doc, signed })
 }
 
@@ -139,13 +185,8 @@ fn xml_text(raw: &[u8]) -> String {
 /// adds three).
 const MAX_DEPTH: usize = 128;
 
-/// The document text (UTF-16 units) and how much more of it runs may still copy out. Each run
-/// copies its range, so without a bound a few kilobytes of runs that all name the whole text
-/// would make gigabytes of HTML.
-struct Text<'a> {
-    units: &'a [u16],
-    left: std::cell::Cell<usize>,
-}
+/// Tables nested in table cells this deep at most (the engine's own limit).
+const MAX_TABLE_DEPTH: usize = wordcraft_doc::table::MAX_TABLE_DEPTH;
 
 /// The element tree under `<template>` and the CDATA text as UTF-16 units.
 fn parse(xml: &str) -> Result<(El, Vec<u16>), String> {
@@ -184,6 +225,25 @@ fn parse(xml: &str) -> Result<(El, Vec<u16>), String> {
             }
             Event::CData(c) if in_content_text => text.push_str(&String::from_utf8_lossy(&c.into_inner())),
             Event::Text(t) if in_content_text => text.push_str(&t.decode().map_err(|e| format!("UDF: {e}"))?),
+            Event::Text(t) => {
+                if let Some(top) = stack.last_mut().filter(|e| e.text.len() < 1 << 20) {
+                    top.text.push_str(&t.decode().map_err(|e| format!("UDF: {e}"))?);
+                }
+            }
+            Event::CData(c) => {
+                if let Some(top) = stack.last_mut().filter(|e| e.text.len() < 1 << 20) {
+                    top.text.push_str(&String::from_utf8_lossy(&c.into_inner()));
+                }
+            }
+            Event::GeneralRef(r) if in_content_text => {
+                // `&amp;` and friends in a text (not CDATA) content.
+                let name = r.decode().map_err(|e| format!("UDF: {e}"))?;
+                if let Some(c) = r.resolve_char_ref().ok().flatten() {
+                    text.push(c);
+                } else if let Some(s) = quick_xml::escape::resolve_predefined_entity(&name) {
+                    text.push_str(s);
+                }
+            }
             Event::Eof => break,
             _ => {}
         }
@@ -205,194 +265,295 @@ fn element(e: &BytesStart<'_>) -> El {
             )
         })
         .collect();
-    El { name, attrs, kids: Vec::new() }
+    El { name, attrs, kids: Vec::new(), text: String::new() }
 }
 
-/// The page from `<pageFormat>` (points; A4 unless it says otherwise) and the body as HTML.
-fn to_html(t: &El, text: &Text<'_>) -> (String, SectionProps) {
-    let mut page = SectionProps { page_w: 595.3, page_h: 841.9, ..SectionProps::default() };
+/// The page from `<pageFormat>` (points; A4 unless it says otherwise).
+fn page_of(t: &El) -> SectionProps {
+    let mut page = SectionProps { page_w: A4.0, page_h: A4.1, ..SectionProps::default() };
     if let Some(pf) = t.kid("properties").and_then(|p| p.kid("pageFormat")) {
         for (key, slot) in [
             ("leftMargin", &mut page.margin_left),
             ("rightMargin", &mut page.margin_right),
             ("topMargin", &mut page.margin_top),
             ("bottomMargin", &mut page.margin_bottom),
+            ("headerFOffset", &mut page.header),
+            ("footerFOffset", &mut page.footer),
         ] {
             if let Some(v) = pf.num(key).filter(|v| (0.0..300.0).contains(v)) {
                 *slot = v;
             }
         }
         // paperOrientation 1 is portrait, 2 landscape (UYAP editor's own numbering).
-        if pf.attr("paperOrientation") == Some("2") {
+        if pf.attr("paperOrientation").map(str::trim) == Some("2") {
             page.landscape = true;
             std::mem::swap(&mut page.page_w, &mut page.page_h);
         }
     }
-    // The document's base font, from the style its elements resolve to.
-    let resolver = t.kid("elements").and_then(|e| e.attr("resolver")).unwrap_or("hvl-default");
-    let base = t.kid("styles").and_then(|s| s.kids.iter().find(|st| st.attr("name") == Some(resolver)));
-    let family = base.and_then(|b| b.attr("family")).unwrap_or("Times New Roman");
-    let size = base.and_then(|b| b.num("size")).map_or(12.0, font_size);
-    let mut html = format!("<html><body style=\"font-family:'{}';font-size:{size}pt\">", esc(family));
-    if let Some(elements) = t.kid("elements") {
-        blocks(&elements.kids, text, &mut html);
-    }
-    html.push_str("</body></html>");
-    (html, page)
+    page
 }
 
-fn blocks(els: &[El], text: &Text<'_>, out: &mut String) {
-    for el in els {
-        match el.name.as_str() {
-            "paragraph" => paragraph(el, text, out),
-            "table" => table(el, text, out),
-            "page-break" | "pageBreak" => out.push_str("<p style=\"page-break-before:always\"></p>"),
-            // Headers and footers of the page are not part of the body text.
-            "header" | "footer" => {}
-            _ => blocks(&el.kids, text, out),
-        }
-    }
-}
+/// A4 in points: the only paper UYAP's editor offers (`mediaSizeName="1"`).
+pub(crate) const A4: (f32, f32) = (595.3, 841.9);
 
-fn paragraph(p: &El, text: &Text<'_>, out: &mut String) {
-    let mut style = String::new();
-    match p.attr("Alignment") {
-        Some("1") => style.push_str("text-align:center;"),
-        Some("2") => style.push_str("text-align:right;"),
-        Some("3") => style.push_str("text-align:justify;"),
+/// The character attributes of `el` over `c`.
+pub(crate) fn apply_char(el: &El, c: &mut CharProps) {
+    if let Some(f) = el.attr("family").map(str::trim).filter(|f| !f.is_empty()) {
+        c.font = Some(f.chars().take(64).collect());
+    }
+    if let Some(s) = el.num("size") {
+        c.size = Some(font_size(s));
+    }
+    if let Some(b) = el.flag("bold") {
+        c.bold = Some(b);
+    }
+    if let Some(i) = el.flag("italic") {
+        c.italic = Some(i);
+    }
+    if let Some(u) = el.flag("underline") {
+        c.underline = Some(if u { Underline::Single } else { Underline::None });
+    }
+    if let Some(s) = el.flag("strikethrough") {
+        c.strike = Some(s);
+    }
+    match (el.flag("superscript"), el.flag("subscript")) {
+        (Some(true), _) => c.vert_align = Some(VertAlign::Superscript),
+        (_, Some(true)) => c.vert_align = Some(VertAlign::Subscript),
+        (Some(false), _) | (_, Some(false)) => c.vert_align = Some(VertAlign::Baseline),
         _ => {}
     }
-    for (attr, css) in [
-        ("LeftIndent", "margin-left"),
-        ("RightIndent", "margin-right"),
-        ("FirstLineIndent", "text-indent"),
-        ("SpaceAbove", "margin-top"),
-        ("SpaceBelow", "margin-bottom"),
+    if let Some(rgb) = el.attr("foreground").and_then(java_rgb) {
+        // Black is the default anyway.
+        c.color = Some(if rgb == Rgb(0, 0, 0) { TextColor::Auto } else { TextColor::Rgb(rgb) });
+    }
+    if let Some(rgb) = el.attr("background").and_then(java_rgb) {
+        c.shading = Some(rgb);
+    }
+}
+
+/// A Java ARGB int ("-16777216") as its colour.
+fn java_rgb(v: &str) -> Option<Rgb> {
+    let c = v.trim().parse::<i64>().ok()?;
+    let c = c as u32;
+    Some(Rgb((c >> 16) as u8, (c >> 8) as u8, c as u8))
+}
+
+/// The paragraph attributes of `el` over `p`.
+fn apply_para(el: &El, p: &mut ParaProps) {
+    if let Some(a) = el.attr("Alignment") {
+        p.align = Some(match a.trim() {
+            "1" => Align::Center,
+            "2" => Align::Right,
+            "3" => Align::Justify,
+            _ => Align::Left,
+        });
+    }
+    for (attr, slot, min) in [
+        ("LeftIndent", &mut p.indent_left, -MAX_LENGTH),
+        ("RightIndent", &mut p.indent_right, -MAX_LENGTH),
+        ("FirstLineIndent", &mut p.indent_first, -MAX_LENGTH),
+        ("SpaceAbove", &mut p.space_before, 0.0),
+        ("SpaceBelow", &mut p.space_after, 0.0),
     ] {
-        if let Some(v) = p.num(attr).filter(|v| *v != 0.0).map(|v| v.clamp(-MAX_LENGTH, MAX_LENGTH)) {
-            let _ = write!(style, "{css}:{v}pt;");
+        if let Some(v) = el.num(attr) {
+            *slot = Some(v.clamp(min, MAX_LENGTH));
         }
     }
-    if let Some(ls) = p.num("LineSpacing").filter(|v| *v > 0.0).map(|v| v.min(10.0)) {
+    if let Some(ls) = el.num("LineSpacing") {
         // UYAP stores extra spacing as a fraction (0.5 = one and a half lines).
-        let _ = write!(style, "line-height:{};", 1.0 + ls);
+        p.line_spacing = Some(LineSpacing::Multiple(1.0 + ls.clamp(0.0, 10.0)));
     }
-    if let Some(f) = p.attr("family") {
-        let _ = write!(style, "font-family:'{}';", esc(f));
-    }
-    if let Some(s) = p.num("size").map(font_size) {
-        let _ = write!(style, "font-size:{s}pt;");
-    }
-    // pre-wrap keeps tabs and runs of spaces, which UYAP documents align their labels with.
-    let _ = write!(out, "<p style=\"margin-top:0;margin-bottom:0;white-space:pre-wrap;{style}\">");
-    let mut any = false;
-    for run in &p.kids {
-        any |= self::run(run, text, out);
-    }
-    if !any {
-        out.push_str("&nbsp;");
-    }
-    out.push_str("</p>");
 }
 
-/// One piece of a paragraph; returns whether it put anything visible in.
-fn run(r: &El, text: &Text<'_>, out: &mut String) -> bool {
-    if r.name == "image" {
-        if let Some(data) = r.attr("imageData").filter(|d| !d.is_empty()) {
-            let size = match (r.num("width"), r.num("height")) {
-                (Some(w), Some(h)) => format!(" width=\"{}\" height=\"{}\"", w.clamp(1.0, MAX_LENGTH), h.clamp(1.0, MAX_LENGTH)),
-                _ => String::new(),
-            };
-            let _ = write!(out, "<img src=\"data:image/png;base64,{}\"{size}>", esc(data.trim()));
-            return true;
-        }
-        return false;
-    }
-    let (Some(start), Some(len)) = (r.num("startOffset"), r.num("length")) else { return false };
-    let (start, len) = (start.max(0.0) as usize, len.max(0.0) as usize);
-    let end = start.saturating_add(len).min(text.units.len());
-    if start >= end || end - start > text.left.get() {
-        return false;
-    }
-    text.left.set(text.left.get() - (end - start));
-    let piece = String::from_utf16_lossy(&text.units[start..end]);
-    // The paragraph's own line end belongs to the paragraph, not to its text.
-    let piece = piece.trim_end_matches(['\n', '\r']);
-    if piece.is_empty() {
-        return false;
-    }
-    let mut style = String::new();
-    if r.flag("bold") {
-        style.push_str("font-weight:bold;");
-    }
-    if r.flag("italic") {
-        style.push_str("font-style:italic;");
-    }
-    if r.flag("underline") {
-        style.push_str("text-decoration:underline;");
-    }
-    if r.flag("strikethrough") {
-        style.push_str("text-decoration:line-through;");
-    }
-    if let Some(f) = r.attr("family") {
-        let _ = write!(style, "font-family:'{}';", esc(f));
-    }
-    if let Some(s) = r.num("size").map(font_size) {
-        let _ = write!(style, "font-size:{s}pt;");
-    }
-    if let Some(c) = r.attr("foreground").and_then(|c| c.trim().parse::<i64>().ok()) {
-        // A Java ARGB int: keep the RGB part; black is the default anyway.
-        let rgb = (c as u32) & 0x00FF_FFFF;
-        if rgb != 0 {
-            let _ = write!(style, "color:#{rgb:06x};");
-        }
-    }
-    let body = esc(piece).replace('\n', "<br>");
-    if style.is_empty() {
-        out.push_str(&body);
-    } else {
-        let _ = write!(out, "<span style=\"{style}\">{body}</span>");
-    }
-    true
-}
-
-/// A table's `columnSpans` ("100,300"): relative column widths.
-fn column_spans(t: &El) -> Vec<f32> {
-    t.attr("columnSpans").map(|s| s.split(',').filter_map(|v| v.trim().parse().ok()).collect()).unwrap_or_default()
-}
-
-fn table(t: &El, text: &Text<'_>, out: &mut String) {
-    let bordered = t.attr("border").is_none_or(|b| !b.eq_ignore_ascii_case("borderNone"));
-    let spans = column_spans(t);
-    let total: f32 = spans.iter().sum();
-    let _ = write!(out, "<table{} style=\"border-collapse:collapse;width:100%\">", if bordered { " border=\"1\"" } else { "" });
-    for row in t.kids.iter().filter(|k| k.name == "row") {
-        out.push_str("<tr>");
-        for (i, cell) in row.kids.iter().filter(|k| k.name == "cell").enumerate() {
-            let width = spans.get(i).filter(|_| total > 0.0).map(|w| format!(" width=\"{:.0}%\"", w * 100.0 / total)).unwrap_or_default();
-            // A colspan of 1e30 would have the engine make that many cells.
-            let span = cell.num("colspan").filter(|c| *c > 1.0).map(|c| format!(" colspan=\"{:.0}\"", c.min(MAX_COLSPAN))).unwrap_or_default();
-            let _ = write!(out, "<td{width}{span}>");
-            blocks(&cell.kids, text, out);
-            out.push_str("</td>");
-        }
-        out.push_str("</tr>");
-    }
-    out.push_str("</table>");
-}
-
-/// The largest length (points) passed on: indents, picture sizes. Values from a damaged file
+/// The largest length (points) taken: indents, picture sizes. Values from a damaged file
 /// (1e30) would otherwise reach the layout engine.
-const MAX_LENGTH: f32 = 2000.0;
+pub(crate) const MAX_LENGTH: f32 = 2000.0;
 
 /// A font size the layout engine can lay out (UYAP's own range is far inside it).
-fn font_size(pt: f32) -> f32 {
+pub(crate) fn font_size(pt: f32) -> f32 {
     pt.clamp(1.0, 400.0)
 }
 
 /// The widest a cell may span (UYAP tables have a few columns).
-const MAX_COLSPAN: f32 = 64.0;
+const MAX_COLSPAN: f32 = 63.0;
 
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+/// Builds the document's blocks from the elements.
+struct Builder<'a> {
+    text: &'a [u16],
+    /// How much more text runs may still copy out. Each run copies its range, so without a
+    /// bound a few kilobytes of runs that all name the whole text would make gigabytes.
+    left: usize,
+    styles: Vec<&'a El>,
+    /// The style the elements resolve to (already the Normal style).
+    default: String,
+    doc: &'a mut Document,
+    /// A page break came before the next paragraph.
+    page_break: bool,
+}
+
+impl Builder<'_> {
+    fn blocks(&mut self, els: &[El], width: f32, tables: usize) -> Blocks {
+        let mut out = Blocks::new();
+        for el in els {
+            match el.name.as_str() {
+                "paragraph" => out.push(para_block(self.paragraph(el))),
+                "table" if tables < MAX_TABLE_DEPTH => {
+                    let t = self.table(el, width, tables + 1);
+                    out.push(Arc::new(Block::Table(t)));
+                }
+                "page-break" | "pageBreak" => self.page_break = true,
+                // Headers and footers of the page are not part of the body text; saving keeps
+                // them as the file has them (write.rs).
+                "header" | "footer" => {}
+                _ => out.extend(self.blocks(&el.kids, width, tables)),
+            }
+        }
+        out
+    }
+
+    fn paragraph(&mut self, p: &El) -> Paragraph {
+        let mut para = Paragraph::new();
+        apply_para(p, &mut para.props);
+        if std::mem::take(&mut self.page_break) {
+            para.props.page_break_before = Some(true);
+        }
+        // The paragraph's own style (when it names one other than the document's) and its
+        // character attributes are the base of its runs.
+        let mut base = CharProps::default();
+        if let Some(name) = p.attr("resolver").filter(|r| *r != self.default)
+            && let Some(st) = self.styles.iter().find(|s| s.attr("name") == Some(name))
+        {
+            apply_char(st, &mut base);
+        }
+        apply_char(p, &mut base);
+        let mut mark: Option<CharProps> = None;
+        for r in &p.kids {
+            let mut props = base.clone();
+            apply_char(r, &mut props);
+            if r.name == "image" {
+                if let Some(obj) = self.image(r) {
+                    push_text(&mut para, &OBJ.to_string(), &props);
+                    para.objects.push(obj);
+                    mark = Some(props);
+                }
+                continue;
+            }
+            let (Some(start), Some(len)) = (r.num("startOffset"), r.num("length")) else { continue };
+            let (start, len) = (start.max(0.0) as usize, len.max(0.0) as usize);
+            let end = start.saturating_add(len).min(self.text.len());
+            if start >= end || end - start > self.left {
+                continue;
+            }
+            self.left -= end - start;
+            let piece = String::from_utf16_lossy(&self.text[start..end]);
+            // The paragraph's own line end belongs to the paragraph, not to its text; control
+            // characters other than tabs and line breaks (and the object mark) are not text.
+            let piece = piece.trim_end_matches(['\n', '\r']);
+            let piece: String =
+                piece.chars().filter(|&c| c == '\t' || c == '\n' || (c >= ' ' && c != OBJ && c != '\u{FFFE}' && c != '\u{FFFF}')).collect();
+            mark = Some(props.clone());
+            if !piece.is_empty() {
+                push_text(&mut para, &piece, &props);
+            }
+        }
+        para.mark = mark.unwrap_or(base);
+        para
+    }
+
+    /// A picture: base64 PNG/JPEG/GIF bytes, `width`×`height` points (its own size when absent).
+    fn image(&mut self, r: &El) -> Option<InlineObject> {
+        let data = r.attr("imageData")?.trim();
+        if data.is_empty() {
+            return None;
+        }
+        let clean: String = data.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+        let bytes = wordcraft_formats::model::base64_decode(&clean)?;
+        let ext = wordcraft_formats::model::sniff_image(&bytes)?;
+        let (pw, ph) = wordcraft_formats::model::image_px(&bytes).map(|(w, h)| (w as f32, h as f32)).unwrap_or((72.0, 72.0));
+        let (w, h) = match (r.num("width").filter(|v| *v > 0.0), r.num("height").filter(|v| *v > 0.0)) {
+            (Some(w), Some(h)) => (w, h),
+            (Some(w), None) => (w, w * ph.max(1.0) / pw.max(1.0)),
+            (None, Some(h)) => (h * pw.max(1.0) / ph.max(1.0), h),
+            (None, None) => (pw, ph),
+        };
+        let media = self.doc.add_media(bytes, ext);
+        Some(InlineObject::Image {
+            media,
+            w: w.clamp(1.0, MAX_LENGTH),
+            h: h.clamp(1.0, MAX_LENGTH),
+            alt: String::new(),
+            float: Float::default(),
+            crop: [0.0; 4],
+            ole: None,
+        })
+    }
+
+    fn table(&mut self, t: &El, width: f32, depth: usize) -> Table {
+        let bordered = t.attr("border").is_none_or(|b| !b.trim().eq_ignore_ascii_case("borderNone"));
+        let rows_el: Vec<&El> = t.kids.iter().filter(|k| k.name == "row").take(wordcraft_doc::table::MAX_ROWS).collect();
+        let cols_in = |r: &El| -> usize { r.kids.iter().filter(|k| k.name == "cell").map(colspan).sum() };
+        let spans = column_spans(t);
+        let count = t.num("columnCount").map(|c| c.clamp(0.0, MAX_COLSPAN) as usize).unwrap_or(0);
+        let cols = rows_el.iter().map(|r| cols_in(r)).max().unwrap_or(0).max(count).max(spans.len()).clamp(1, wordcraft_doc::table::MAX_COLS);
+        // UYAP's column proportions, stretched over the text column; even columns without them.
+        let sum: f32 = spans.iter().sum();
+        let grid: Vec<f32> =
+            if spans.len() == cols && sum > 0.0 { spans.iter().map(|s| s / sum * width).collect() } else { vec![width / cols as f32; cols] };
+        let mut table = Table::new(1, cols, width);
+        table.grid = grid.clone();
+        if !bordered {
+            table.props.style = None;
+            table.props.borders = Some(Borders::all(Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0 }));
+        }
+        table.rows = rows_el
+            .iter()
+            .map(|r| {
+                let mut at = 0usize;
+                let cells = r
+                    .kids
+                    .iter()
+                    .filter(|k| k.name == "cell")
+                    .take(wordcraft_doc::table::MAX_COLS)
+                    .map(|c| {
+                        let span = colspan(c).min(cols.saturating_sub(at).max(1));
+                        let w: f32 = grid.iter().skip(at).take(span).sum();
+                        at += span;
+                        let mut blocks = self.blocks(&c.kids, w.max(12.0), depth);
+                        if blocks.last().is_none_or(|b| matches!(**b, Block::Table(_))) {
+                            blocks.push(para_block(Paragraph::new()));
+                        }
+                        let mut cell = Cell::empty();
+                        cell.props.span = span as u32;
+                        cell.props.width = Some(w);
+                        cell.blocks = blocks;
+                        cell
+                    })
+                    .collect::<Vec<_>>();
+                Row { cells: if cells.is_empty() { vec![Cell::empty()] } else { cells }, ..Row::default() }
+            })
+            .collect();
+        if table.rows.is_empty() {
+            table.rows.push(Row { cells: vec![Cell::empty()], ..Row::default() });
+        }
+        table
+    }
+}
+
+/// A cell's `colspan` (1 when absent).
+fn colspan(c: &El) -> usize {
+    // A colspan of 1e30 would have the engine make that many cells.
+    c.num("colspan").filter(|c| *c > 1.0).map_or(1, |c| c.min(MAX_COLSPAN) as usize)
+}
+
+/// Appends `s` to the paragraph's text in a run with `props`.
+fn push_text(p: &mut Paragraph, s: &str, props: &CharProps) {
+    p.text.push_str(s);
+    p.runs.push(Run { len: s.len(), props: props.clone() });
+}
+
+/// A table's `columnSpans` ("100,300"): relative column widths.
+pub(crate) fn column_spans(t: &El) -> Vec<f32> {
+    t.attr("columnSpans")
+        .map(|s| s.split(',').filter_map(|v| v.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v >= 0.0)).take(64).collect())
+        .unwrap_or_default()
 }
