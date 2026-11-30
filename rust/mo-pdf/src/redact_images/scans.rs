@@ -4,6 +4,8 @@
 //! out so the picture itself shows: inside the mark the picture must be black, outside it the
 //! page must look as before, and other pages must not change at all.
 
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+
 use std::sync::Arc;
 
 use pdfcraft_cos::{Dict, Document, ObjRef, Object, PdfString, SaveOptions, Stream};
@@ -137,10 +139,11 @@ fn without_boxes(doc: &mut PdfDoc) {
         let Some(Object::Array(list)) = doc.doc.get(p).as_dict().and_then(|d| d.get(b"Annots").cloned()) else { continue };
         for a in list.iter().filter_map(Object::as_ref) {
             if doc.doc.get(a).as_dict().is_some_and(|d| d.name(b"Subtype") == Some(b"Redact".as_slice())) {
-                doc.doc.update_dict(a, |d| {
-                    d.remove(b"IC");
-                })
-                .unwrap();
+                doc.doc
+                    .update_dict(a, |d| {
+                        d.remove(b"IC");
+                    })
+                    .unwrap();
             }
         }
     }
@@ -228,7 +231,12 @@ fn redacts_checked(name: &str, bytes: Vec<u8>, page: u32, mark: [f64; 4], others
     let had = outcome(&rb, &rb, mark).content;
     assert!(o.black > 0.97, "{name}: only {:.1} % of the marked place is black", o.black * 100.0);
     assert!(o.content > had * 0.95, "{name}: the page lost its picture ({:.1} % not white, was {:.1} %)", o.content * 100.0, had * 100.0);
-    assert!(o.outside_kept > 0.97 && o.outside_diff < 8.0, "{name}: the page changed outside the mark: {:.1} % kept, mean {:.1}", o.outside_kept * 100.0, o.outside_diff);
+    assert!(
+        o.outside_kept > 0.97 && o.outside_diff < 8.0,
+        "{name}: the page changed outside the mark: {:.1} % kept, mean {:.1}",
+        o.outside_kept * 100.0,
+        o.outside_diff
+    );
     for &p in &others {
         let (b, a) = (render(&before, p), render(&after, p));
         let diff: u64 = b.px.iter().zip(&a.px).map(|(x, y)| u64::from(x.abs_diff(*y))).sum();
@@ -261,36 +269,78 @@ fn a_phone_photo_made_into_a_pdf() {
 fn jpeg_scans_in_every_colour_space() {
     let (w, h): (usize, usize) = (300, 420);
     let cases: Vec<(&str, Box<dyn Fn(&mut Document) -> ObjRef>)> = vec![
-        ("grey", Box::new(move |d| image(d, w, h, Object::name("DeviceGray"), 8, Some("DCTDecode"), jpeg(&paper(w, h), w, h, jpeg_encoder::ColorType::Luma, false), &[]))),
-        ("rgb", Box::new(move |d| image(d, w, h, Object::name("DeviceRGB"), 8, Some("DCTDecode"), jpeg(&paper_rgb(w, h), w, h, jpeg_encoder::ColorType::Rgb, false), &[]))),
+        (
+            "grey",
+            Box::new(move |d| {
+                image(d, w, h, Object::name("DeviceGray"), 8, Some("DCTDecode"), jpeg(&paper(w, h), w, h, jpeg_encoder::ColorType::Luma, false), &[])
+            }),
+        ),
+        (
+            "rgb",
+            Box::new(move |d| {
+                image(
+                    d,
+                    w,
+                    h,
+                    Object::name("DeviceRGB"),
+                    8,
+                    Some("DCTDecode"),
+                    jpeg(&paper_rgb(w, h), w, h, jpeg_encoder::ColorType::Rgb, false),
+                    &[],
+                )
+            }),
+        ),
         (
             "progressive",
-            Box::new(move |d| image(d, w, h, Object::name("DeviceRGB"), 8, Some("DCTDecode"), jpeg(&paper_rgb(w, h), w, h, jpeg_encoder::ColorType::Rgb, true), &[])),
+            Box::new(move |d| {
+                image(d, w, h, Object::name("DeviceRGB"), 8, Some("DCTDecode"), jpeg(&paper_rgb(w, h), w, h, jpeg_encoder::ColorType::Rgb, true), &[])
+            }),
         ),
         (
             "negative grey",
             Box::new(move |d| {
                 let neg: Vec<u8> = paper(w, h).iter().map(|v| 255 - v).collect();
-                image(d, w, h, Object::name("DeviceGray"), 8, Some("DCTDecode"), jpeg(&neg, w, h, jpeg_encoder::ColorType::Luma, false), &[("Decode", nums(&[1.0, 0.0]))])
+                image(
+                    d,
+                    w,
+                    h,
+                    Object::name("DeviceGray"),
+                    8,
+                    Some("DCTDecode"),
+                    jpeg(&neg, w, h, jpeg_encoder::ColorType::Luma, false),
+                    &[("Decode", nums(&[1.0, 0.0]))],
+                )
             }),
         ),
         (
             "cmyk (Adobe, inverted)",
             Box::new(move |d| {
                 // jpeg-encoder stores CMYK inverted, as Photoshop does; the decode array says so.
-                image(d, w, h, Object::name("DeviceCMYK"), 8, Some("DCTDecode"), jpeg(&paper_cmyk(w, h), w, h, jpeg_encoder::ColorType::Cmyk, false), &[(
-                    "Decode",
-                    nums(&[1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]),
-                )])
+                image(
+                    d,
+                    w,
+                    h,
+                    Object::name("DeviceCMYK"),
+                    8,
+                    Some("DCTDecode"),
+                    jpeg(&paper_cmyk(w, h), w, h, jpeg_encoder::ColorType::Cmyk, false),
+                    &[("Decode", nums(&[1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]))],
+                )
             }),
         ),
         (
             "ycck",
             Box::new(move |d| {
-                image(d, w, h, Object::name("DeviceCMYK"), 8, Some("DCTDecode"), jpeg(&paper_cmyk(w, h), w, h, jpeg_encoder::ColorType::CmykAsYcck, false), &[(
-                    "Decode",
-                    nums(&[1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]),
-                )])
+                image(
+                    d,
+                    w,
+                    h,
+                    Object::name("DeviceCMYK"),
+                    8,
+                    Some("DCTDecode"),
+                    jpeg(&paper_cmyk(w, h), w, h, jpeg_encoder::ColorType::CmykAsYcck, false),
+                    &[("Decode", nums(&[1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]))],
+                )
             }),
         ),
         (
@@ -312,10 +362,16 @@ fn jpeg_scans_in_every_colour_space() {
                 icc.set(b"Alternate".to_vec(), Object::name("DeviceCMYK"));
                 let icc = d.add(Object::Stream(Stream::flate(icc, b"not a real profile")));
                 let cs = Object::Array(vec![Object::name("ICCBased"), Object::Ref(icc)]);
-                image(d, w, h, cs, 8, Some("DCTDecode"), jpeg(&paper_cmyk(w, h), w, h, jpeg_encoder::ColorType::Cmyk, false), &[(
-                    "Decode",
-                    nums(&[1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]),
-                )])
+                image(
+                    d,
+                    w,
+                    h,
+                    cs,
+                    8,
+                    Some("DCTDecode"),
+                    jpeg(&paper_cmyk(w, h), w, h, jpeg_encoder::ColorType::Cmyk, false),
+                    &[("Decode", nums(&[1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]))],
+                )
             }),
         ),
     ];
@@ -347,7 +403,18 @@ fn lossless_scans_in_every_colour_space() {
             Box::new(move |d| {
                 let palette = Object::String(PdfString::literal(vec![250, 250, 245, 30, 30, 40, 200, 200, 210, 120, 120, 130]));
                 let cs = Object::Array(vec![Object::name("Indexed"), Object::name("DeviceRGB"), Object::Int(3), palette]);
-                let idx: Vec<u8> = paper(w, h).iter().map(|v| if *v < 100 { 1 } else if *v > 225 { 0 } else { 2 }).collect();
+                let idx: Vec<u8> = paper(w, h)
+                    .iter()
+                    .map(|v| {
+                        if *v < 100 {
+                            1
+                        } else if *v > 225 {
+                            0
+                        } else {
+                            2
+                        }
+                    })
+                    .collect();
                 image(d, w, h, cs, 8, None, idx, &[])
             }),
         ),
@@ -356,7 +423,18 @@ fn lossless_scans_in_every_colour_space() {
             Box::new(move |d| {
                 let palette = Object::String(PdfString::literal(vec![255, 255, 255, 230, 230, 230, 0, 0, 0]));
                 let cs = Object::Array(vec![Object::name("Indexed"), Object::name("DeviceRGB"), Object::Int(2), palette]);
-                let idx: Vec<u8> = paper(w, h).iter().map(|v| if *v < 100 { 2 } else if *v > 225 { 0 } else { 1 }).collect();
+                let idx: Vec<u8> = paper(w, h)
+                    .iter()
+                    .map(|v| {
+                        if *v < 100 {
+                            2
+                        } else if *v > 225 {
+                            0
+                        } else {
+                            1
+                        }
+                    })
+                    .collect();
                 let mut packed = vec![0u8; w.div_ceil(2) * h];
                 for y in 0..h {
                     for x in 0..w {
@@ -367,7 +445,12 @@ fn lossless_scans_in_every_colour_space() {
             }),
         ),
         ("cmyk flate", Box::new(move |d| image(d, w, h, Object::name("DeviceCMYK"), 8, None, paper_cmyk(w, h), &[]))),
-        ("negative grey flate", Box::new(move |d| image(d, w, h, Object::name("DeviceGray"), 8, None, paper(w, h).iter().map(|v| 255 - v).collect(), &[("Decode", nums(&[1.0, 0.0]))]))),
+        (
+            "negative grey flate",
+            Box::new(move |d| {
+                image(d, w, h, Object::name("DeviceGray"), 8, None, paper(w, h).iter().map(|v| 255 - v).collect(), &[("Decode", nums(&[1.0, 0.0]))])
+            }),
+        ),
         (
             "ccitt group 4",
             Box::new(move |d| {
@@ -388,7 +471,16 @@ fn lossless_scans_in_every_colour_space() {
                 parms.set(b"Columns".to_vec(), Object::Int(w as i64));
                 parms.set(b"Rows".to_vec(), Object::Int(h as i64));
                 parms.set(b"BlackIs1".to_vec(), Object::Bool(true));
-                image(d, w, h, Object::name("DeviceGray"), 1, Some("CCITTFaxDecode"), g4, &[("DecodeParms", Object::Dict(parms)), ("Decode", nums(&[1.0, 0.0]))])
+                image(
+                    d,
+                    w,
+                    h,
+                    Object::name("DeviceGray"),
+                    1,
+                    Some("CCITTFaxDecode"),
+                    g4,
+                    &[("DecodeParms", Object::Dict(parms)), ("Decode", nums(&[1.0, 0.0]))],
+                )
             }),
         ),
         (
@@ -414,11 +506,16 @@ fn jbig2_pages_sharing_globals() {
     for y in 0..h {
         for x in 0..w {
             let (cx, cy) = (x % 10, y % 16);
-            let letter = x > 20 && x < w - 20 && (y / 16) % 2 == 1 && (2..8).contains(&cx) && (3..13).contains(&cy) && match (x / 10) % 3 {
-                0 => cx == 2 || cy == 3 || cy == 8,
-                1 => cx == 7 || cy == 12,
-                _ => cy == 3 || cx == 4,
-            };
+            let letter = x > 20
+                && x < w - 20
+                && (y / 16) % 2 == 1
+                && (2..8).contains(&cx)
+                && (3..13).contains(&cy)
+                && match (x / 10) % 3 {
+                    0 => cx == 2 || cy == 3 || cy == 8,
+                    1 => cx == 7 || cy == 12,
+                    _ => cy == 3 || cx == 4,
+                };
             if letter {
                 bits[y * row + x / 8] |= 0x80 >> (x % 8);
             }
@@ -444,7 +541,9 @@ fn jbig2_pages_sharing_globals() {
 #[test]
 fn scans_drawn_through_forms_shared_or_inherited() {
     let (w, h): (usize, usize) = (300, 420);
-    let rgb = |d: &mut Document| image(d, w, h, Object::name("DeviceRGB"), 8, Some("DCTDecode"), jpeg(&paper_rgb(w, h), w, h, jpeg_encoder::ColorType::Rgb, false), &[]);
+    let rgb = |d: &mut Document| {
+        image(d, w, h, Object::name("DeviceRGB"), 8, Some("DCTDecode"), jpeg(&paper_rgb(w, h), w, h, jpeg_encoder::ColorType::Rgb, false), &[])
+    };
     let form = |d: &mut Document, content: &str, list: &[(&str, ObjRef)], matrix: Option<[f64; 6]>| {
         let mut fd = Dict::new();
         fd.set(b"Type".to_vec(), Object::name("XObject"));
@@ -533,7 +632,16 @@ fn copier_pages_in_strips_and_layers() {
     let names = ["S0", "S1", "S2", "S3"];
     for (k, name) in names.iter().enumerate() {
         let rows = &all[k * (h / 4) * w * 3..(k + 1) * (h / 4) * w * 3];
-        let im = image(&mut doc, w, h / 4, Object::name("DeviceRGB"), 8, Some("DCTDecode"), jpeg(rows, w, h / 4, jpeg_encoder::ColorType::Rgb, false), &[]);
+        let im = image(
+            &mut doc,
+            w,
+            h / 4,
+            Object::name("DeviceRGB"),
+            8,
+            Some("DCTDecode"),
+            jpeg(rows, w, h / 4, jpeg_encoder::ColorType::Rgb, false),
+            &[],
+        );
         list.push((*name, im));
         content.push_str(&format!("q 595 0 0 210.5 0 {} cm /{name} Do Q\n", PH - 210.5 * (k + 1) as f64));
     }
@@ -569,7 +677,9 @@ fn copier_pages_in_strips_and_layers() {
 #[test]
 fn turned_and_cropped_pages() {
     let (w, h): (usize, usize) = (300, 420);
-    let rgb = |d: &mut Document| image(d, w, h, Object::name("DeviceRGB"), 8, Some("DCTDecode"), jpeg(&paper_rgb(w, h), w, h, jpeg_encoder::ColorType::Rgb, false), &[]);
+    let rgb = |d: &mut Document| {
+        image(d, w, h, Object::name("DeviceRGB"), 8, Some("DCTDecode"), jpeg(&paper_rgb(w, h), w, h, jpeg_encoder::ColorType::Rgb, false), &[])
+    };
     for turn in [90, 180, 270] {
         let mut doc = pdfcraft_create::blank(PW, PH, 2).unwrap();
         for i in 0..2 {
@@ -596,7 +706,16 @@ fn odd_dictionaries() {
     // Size given by reference, and as a real number.
     let mut doc = pdfcraft_create::blank(PW, PH, 1).unwrap();
     let wr = doc.add(Object::Int(w as i64));
-    let im = image(&mut doc, w, h, Object::name("DeviceRGB"), 8, Some("DCTDecode"), raw.clone(), &[("Width", Object::Ref(wr)), ("Height", Object::Real(h as f64))]);
+    let im = image(
+        &mut doc,
+        w,
+        h,
+        Object::name("DeviceRGB"),
+        8,
+        Some("DCTDecode"),
+        raw.clone(),
+        &[("Width", Object::Ref(wr)), ("Height", Object::Real(h as f64))],
+    );
     page(&mut doc, 0, "q 595 0 0 842 0 0 cm /Im0 Do Q", &[("Im0", im)], |_| {});
     redacts("size by reference", saved(&doc), 0, MARK, &[]);
     // A JPEG with a soft mask (a scan cut out of its background).
@@ -636,7 +755,9 @@ fn jpeg_2000_scans_are_blackened_and_stored_losslessly() {
 fn a_large_scan_is_blackened_through_a_coarser_stand_in() {
     // More pixels than a stand-in has (16 million): 4,200 × 4,300 grey.
     let (w, h) = (4200, 4300);
-    let bytes = full_page(1, |d| image(d, w, h, Object::name("DeviceGray"), 8, Some("DCTDecode"), jpeg(&paper(w, h), w, h, jpeg_encoder::ColorType::Luma, false), &[]));
+    let bytes = full_page(1, |d| {
+        image(d, w, h, Object::name("DeviceGray"), 8, Some("DCTDecode"), jpeg(&paper(w, h), w, h, jpeg_encoder::ColorType::Luma, false), &[])
+    });
     redacts("large", bytes, 0, MARK, &[]);
 }
 

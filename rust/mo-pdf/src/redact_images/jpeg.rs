@@ -168,7 +168,14 @@ pub(super) fn blackened_jpeg(doc: &Document, s: &Stream, data: &[u8], cover: &Co
 /// JPEG 2000 `data` of image `s` with the covered pixels blackened for `role`, stored with
 /// Flate; with the soft mask its alpha channel gave, if it had one the picture uses
 /// (`/SMaskInData`).
-pub(super) fn blackened_jpx(doc: &Document, s: &Stream, data: &[u8], cover: &Cover<'_>, role: Role, budget: &mut ImageBudget) -> Option<(Stream, Option<Stream>)> {
+pub(super) fn blackened_jpx(
+    doc: &Document,
+    s: &Stream,
+    data: &[u8],
+    cover: &Cover<'_>,
+    role: Role,
+    budget: &mut ImageBudget,
+) -> Option<(Stream, Option<Stream>)> {
     let img = hayro_jpeg2000::Image::new(data, &hayro_jpeg2000::DecodeSettings::default()).ok()?;
     let (w, h) = (img.width() as usize, img.height() as usize);
     if (dim(doc, &s.dict, b"Width")?, dim(doc, &s.dict, b"Height")?) != (w, h) || (w as u64) * (h as u64) > MAX_PIXELS {
