@@ -2753,7 +2753,7 @@ PY
 # which the home screen leaves out while the keyboard is up and which scrolls away with the list:
 # when the segment is not on screen the keyboard is closed and the list dragged back to its top.
 files_segment() {
-    local step=$1 try w h
+    local step=$1 try
     shift
     for try in 1 2 3; do
         if wait_label "$step" $((try == 1 ? 10 : 4)) exact "$@"; then
@@ -2761,13 +2761,12 @@ files_segment() {
             return
         fi
         [ "$try" -lt 3 ] || break
+        # No downward swipes here: with anything but the app in front they open the shade.
         app_to_front
         hide_keyboard
-        w=$(screen_width)
-        h=$(screen_height)
-        sh_adb input touchscreen swipe $((w / 2)) $((h * 35 / 100)) $((w / 2)) $((h * 85 / 100)) 250 || true
-        sh_adb input touchscreen swipe $((w / 2)) $((h * 35 / 100)) $((w / 2)) $((h * 85 / 100)) 250 || true
-        sleep 1
+        collapse_shade
+        sh_adb monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1 || true
+        sleep 2
     done
     return 1
 }
