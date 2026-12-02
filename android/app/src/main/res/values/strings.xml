@@ -1077,4 +1077,34 @@
     <string name="update_play">Updates come from Google Play</string>
     <string name="update_play_hint">Update in the Play Store.</string>
     <string name="update_off_build">This build does not update itself.</string>
+    <!-- Measuring on PDF pages with a set scale (docs/PDF-OLCUM.md) -->
+    <string name="pdf_measure">Measure</string>
+    <string name="pdf_measure_scale">Scale</string>
+    <string name="pdf_scale_title">Scale and units</string>
+    <string name="pdf_scale_none">No scale set: sizes on paper are shown. Set the scale.</string>
+    <string name="pdf_scale_this_page">Page %1$d: %2$s</string>
+    <string name="pdf_scale_of_document">%1$s (whole document)</string>
+    <string name="pdf_scale_not_set">not set</string>
+    <string name="pdf_scale_paper">Page on paper: %1$s</string>
+    <string name="pdf_scale_from_points">Set from two points</string>
+    <string name="pdf_scale_from_points_hint">Tap both ends of a length you know (a dimension line, a grid square, the scale bar), then type its real length. The most reliable way for scans.</string>
+    <string name="pdf_scale_ratio">Drawing ratio</string>
+    <string name="pdf_scale_ratio_hint">A ratio is right only when the page is the paper the plan was drawn on (an A1 sheet scanned as an A1 page). If unsure, set the scale from two points.</string>
+    <string name="pdf_scale_custom">Other ratio (1:…)</string>
+    <string name="pdf_scale_bad_ratio">Enter a positive number, such as 1:250</string>
+    <string name="pdf_scale_all_pages">For all pages</string>
+    <string name="pdf_scale_all_pages_hint">Off: only this page. Pages with a scale of their own keep it unless this is on.</string>
+    <string name="pdf_scale_remove">Remove this page\'s scale</string>
+    <string name="pdf_calibrate_first">Tap the first end of the known length</string>
+    <string name="pdf_calibrate_second">Tap the second end</string>
+    <string name="pdf_calibrate_adjust">Drag the ends to adjust, then enter the length</string>
+    <string name="pdf_calibrate_enter">Enter length</string>
+    <string name="pdf_calibrate_title">Real length</string>
+    <string name="pdf_calibrate_length">Length</string>
+    <string name="pdf_calibrate_bad">The length must be a positive number and the two points apart</string>
+    <string name="pdf_measure_list_empty">No measurements yet. They are kept for this document on this phone, never written into the PDF.</string>
+    <string name="pdf_measure_csv_header">Name;Type;Result;Second;Other;Points (mm on paper from top left);Page;Scale</string>
+    <string name="pdf_measure_page">Page %1$d</string>
+    <string name="measure_save_csv">Save CSV</string>
+    <string name="a11y_pdf_measure_overlay">%1$d measurements on this page</string>
 </resources>

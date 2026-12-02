@@ -133,7 +133,7 @@ fun rememberMeasureWords(): MeasureWords {
 }
 
 @Composable
-private fun currentLocale(): Locale = LocalConfiguration.current.locales[0]
+internal fun currentLocale(): Locale = LocalConfiguration.current.locales[0]
 
 /** The measurement colour on the dark or the white sheet. */
 fun measureAccent(dark: Boolean) = if (dark) Color(0xFFFFC107) else Color(0xFFD32F2F)
@@ -168,7 +168,15 @@ fun MeasureOverlay(vm: CadViewModel, state: CadUiState) {
         if (vm.view == null) return@Canvas
         for (m in items) {
             val shown = if (aim != null && aim.target == null && m.id == active?.id) m.copy(points = m.points + aim.point) else m
-            drawMeasurement(vm, shown, accent, m.id == vm.activeId, format, words, measurer, labelStyle)
+            drawMeasurement(
+                shown,
+                { p -> vm.screenOf(p.x to p.y)?.let { Offset(it.first, it.second) } },
+                accent,
+                m.id == vm.activeId,
+                resultLines(shown, shown.measured(), format, words),
+                measurer,
+                labelStyle,
+            )
         }
         if (aim != null) {
             val p = vm.screenOf(aim.point.x to aim.point.y) ?: return@Canvas
@@ -179,17 +187,20 @@ fun MeasureOverlay(vm: CadViewModel, state: CadUiState) {
     }
 }
 
-private fun DrawScope.drawMeasurement(
-    vm: CadViewModel,
+/**
+ * One measurement over a drawing or a PDF page: [screen] places its points, [lines] are its
+ * results (the first one is the label), [active] rings the points of the one taking points.
+ */
+internal fun DrawScope.drawMeasurement(
     m: Measurement,
+    screen: (MeasurePoint) -> Offset?,
     accent: Color,
     active: Boolean,
-    format: MeasureFormat,
-    words: MeasureWords,
+    lines: List<Pair<String, String>>,
     measurer: androidx.compose.ui.text.TextMeasurer,
     labelStyle: TextStyle,
 ) {
-    val pts = m.points.mapNotNull { p -> vm.screenOf(p.x to p.y)?.let { Offset(it.first, it.second) } }
+    val pts = m.points.mapNotNull(screen)
     if (pts.size != m.points.size) return
     val line = 2.5.dp.toPx()
     val dash = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
@@ -231,7 +242,7 @@ private fun DrawScope.drawMeasurement(
         else -> for (i in 1 until pts.size) drawLine(accent, pts[i - 1], pts[i], line)
     }
     // The label: the main result next to the measurement.
-    val main = resultLines(m, m.measured(), format, words).firstOrNull()?.second
+    val main = lines.firstOrNull()?.second
     if (main != null && pts.isNotEmpty()) {
         val anchor = when (m.kind) {
             CadMeasureKind.AREA -> Offset(pts.map { it.x }.average().toFloat(), pts.map { it.y }.average().toFloat())
@@ -241,7 +252,7 @@ private fun DrawScope.drawMeasurement(
             else -> (pts[0] + pts[pts.size - 1]) / 2f
         }
         val text = if (m.kind == CadMeasureKind.COORDINATE) {
-            resultLines(m, m.measured(), format, words).joinToString("\n") { "${it.first} ${it.second}" }
+            lines.joinToString("\n") { "${it.first} ${it.second}" }
         } else {
             main
         }

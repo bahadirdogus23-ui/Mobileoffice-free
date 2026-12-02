@@ -1076,4 +1076,34 @@
     <string name="update_play">Güncellemeler Google Play\'den gelir</string>
     <string name="update_play_hint">Play Store\'dan güncelleyin.</string>
     <string name="update_off_build">Bu yapı kendini güncellemez.</string>
+    <!-- PDF sayfasında ölçek ayarlı ölçüm (docs/PDF-OLCUM.md) -->
+    <string name="pdf_measure">Ölç</string>
+    <string name="pdf_measure_scale">Ölçek</string>
+    <string name="pdf_scale_title">Ölçek ve birimler</string>
+    <string name="pdf_scale_none">Ölçek ayarlanmadı: kâğıt üzerindeki boyutlar gösteriliyor. Ölçeği ayarlayın.</string>
+    <string name="pdf_scale_this_page">Sayfa %1$d: %2$s</string>
+    <string name="pdf_scale_of_document">%1$s (bütün belge)</string>
+    <string name="pdf_scale_not_set">ayarlanmadı</string>
+    <string name="pdf_scale_paper">Sayfanın kâğıt boyutu: %1$s</string>
+    <string name="pdf_scale_from_points">İki noktayla ayarla</string>
+    <string name="pdf_scale_from_points_hint">Uzunluğunu bildiğiniz bir ölçünün (ölçü çizgisi, ızgara karesi, ölçek çubuğu) iki ucuna dokunun, sonra gerçek uzunluğunu yazın. Taranmış paftalarda en güvenilir yol budur.</string>
+    <string name="pdf_scale_ratio">Çizim ölçeği</string>
+    <string name="pdf_scale_ratio_hint">Oran yalnızca sayfa, çizimin basıldığı kâğıtla aynı boyuttaysa doğrudur (A1 pafta A1 sayfa olarak taranmışsa). Emin değilseniz iki noktayla ayarlayın.</string>
+    <string name="pdf_scale_custom">Başka oran (1:…)</string>
+    <string name="pdf_scale_bad_ratio">Pozitif bir sayı yazın, örneğin 1:250</string>
+    <string name="pdf_scale_all_pages">Bütün sayfalar için</string>
+    <string name="pdf_scale_all_pages_hint">Kapalıyken yalnız bu sayfa. Kendi ölçeği olan sayfalar, bu açık değilse ölçeklerini korur.</string>
+    <string name="pdf_scale_remove">Bu sayfanın ölçeğini kaldır</string>
+    <string name="pdf_calibrate_first">Bilinen uzunluğun ilk ucuna dokunun</string>
+    <string name="pdf_calibrate_second">İkinci ucuna dokunun</string>
+    <string name="pdf_calibrate_adjust">Uçları sürükleyerek düzeltin, sonra uzunluğu girin</string>
+    <string name="pdf_calibrate_enter">Uzunluğu gir</string>
+    <string name="pdf_calibrate_title">Gerçek uzunluk</string>
+    <string name="pdf_calibrate_length">Uzunluk</string>
+    <string name="pdf_calibrate_bad">Uzunluk pozitif bir sayı olmalı ve iki nokta ayrı olmalı</string>
+    <string name="pdf_measure_list_empty">Henüz ölçüm yok. Ölçümler bu belge için bu telefonda saklanır, PDF dosyasına asla yazılmaz.</string>
+    <string name="pdf_measure_csv_header">Ad;Tür;Sonuç;İkinci;Diğer;Noktalar (kâğıtta mm, sol üstten);Sayfa;Ölçek</string>
+    <string name="pdf_measure_page">Sayfa %1$d</string>
+    <string name="measure_save_csv">CSV kaydet</string>
+    <string name="a11y_pdf_measure_overlay">Bu sayfada %1$d ölçüm</string>
 </resources>

@@ -184,8 +184,9 @@ object MeasureFile {
 
     data class Saved(val items: List<Measurement>, val units: MeasureUnits, val snaps: CadSnapModes)
 
-    fun write(s: Saved): String = buildString {
-        append(HEADER).append('\n')
+    /** [header] names the kind of file (the PDF viewer keeps its own: [PdfMeasureFile]). */
+    fun write(s: Saved, header: String = HEADER): String = buildString {
+        append(header).append('\n')
         val u = s.units
         append("units\t").append(u.drawingMeters?.toString() ?: "-").append('\t').append(u.length.name).append('\t').append(u.area.name)
             .append('\t').append(u.decimals).append('\t').append(u.scale).append('\n')
@@ -208,9 +209,9 @@ object MeasureFile {
     }
 
     /** The measurements in [text]; what cannot be read is skipped (an older or damaged file loses only those lines). */
-    fun read(text: String): Saved? {
+    fun read(text: String, header: String = HEADER): Saved? {
         val lines = text.split('\n')
-        if (lines.firstOrNull()?.trim() != HEADER) return null
+        if (lines.firstOrNull()?.trim() != header) return null
         var units = MeasureUnits()
         var snaps = AllSnaps
         val items = ArrayList<Measurement>()
@@ -324,16 +325,37 @@ fun resultLines(m: Measurement, r: CadMeasured, f: MeasureFormat, w: MeasureWord
  * Excel expects with decimal commas), every field quoted, a byte-order mark so Excel reads the
  * Turkish letters, one row per measurement with its points in drawing coordinates.
  */
-fun measurementsCsv(items: List<Measurement>, f: MeasureFormat, w: MeasureWords): String = buildString {
+fun measurementsCsv(items: List<Measurement>, f: MeasureFormat, w: MeasureWords): String =
+    measurementsCsv(items, w, { f }, ::resultLines)
+
+/** The label–value result lines of a measurement in its format ([resultLines] for drawings, [pdfResultLines] for PDF pages). */
+typealias ResultLinesOf = (Measurement, CadMeasured, MeasureFormat, MeasureWords) -> List<Pair<String, String>>
+
+/** A point as the CSV's points column writes it: the drawing's coordinates. */
+fun drawingPointText(f: MeasureFormat, p: MeasurePoint): String =
+    listOfNotNull(f.coordinate(p.x), f.coordinate(p.y), p.z?.let { f.coordinate(it) }).joinToString(" ")
+
+/**
+ * The CSV of [measurementsCsv] with each measurement in its own format ([formatOf]: a PDF page's
+ * scale), its results from [linesOf] and its points written by [pointText]; [extra] adds columns
+ * after the standard ones (their names end [MeasureWords.header]).
+ */
+fun measurementsCsv(
+    items: List<Measurement>,
+    w: MeasureWords,
+    formatOf: (Measurement) -> MeasureFormat,
+    linesOf: ResultLinesOf,
+    pointText: (MeasureFormat, MeasurePoint) -> String = ::drawingPointText,
+    extra: (Measurement) -> List<String> = { emptyList() },
+): String = buildString {
     append('\uFEFF')
     append(w.header.joinToString(";") { csvField(it) }).append("\r\n")
     for (m in items) {
-        val lines = resultLines(m, m.measured(), f, w)
+        val f = formatOf(m)
+        val lines = linesOf(m, m.measured(), f, w)
         val main = lines.getOrNull(0)
         val second = lines.getOrNull(1)
-        val points = m.points.joinToString(" | ") { p ->
-            listOfNotNull(f.coordinate(p.x), f.coordinate(p.y), p.z?.let { f.coordinate(it) }).joinToString(" ")
-        }
+        val points = m.points.joinToString(" | ") { p -> pointText(f, p) }
         val row = listOf(
             m.name,
             w.kinds[m.kind] ?: m.kind.name,
@@ -341,15 +363,19 @@ fun measurementsCsv(items: List<Measurement>, f: MeasureFormat, w: MeasureWords)
             second?.let { "${it.first} ${it.second}".trim() } ?: "",
             lines.drop(2).joinToString("; ") { "${it.first} ${it.second}".trim() },
             points,
-        )
+        ) + extra(m)
         append(row.joinToString(";") { csvField(it) }).append("\r\n")
     }
 }
 
 /** The measurements as plain text to copy: "Name — Kind: main result (others)" per line. */
 fun measurementsText(items: List<Measurement>, f: MeasureFormat, w: MeasureWords): String =
+    measurementsText(items, w, { f }, ::resultLines)
+
+/** [measurementsText] with each measurement in its own format and its results from [linesOf]. */
+fun measurementsText(items: List<Measurement>, w: MeasureWords, formatOf: (Measurement) -> MeasureFormat, linesOf: ResultLinesOf): String =
     items.joinToString("\n") { m ->
-        val lines = resultLines(m, m.measured(), f, w)
+        val lines = linesOf(m, m.measured(), formatOf(m), w)
         val rest = lines.drop(1).joinToString(", ") { "${it.first} ${it.second}".trim() }
         "${m.name} — ${w.kinds[m.kind] ?: m.kind.name}: " + lines.firstOrNull()?.let { "${it.first} ${it.second}".trim() }.orEmpty() +
             (if (rest.isNotEmpty()) " ($rest)" else "")
