@@ -1725,14 +1725,67 @@ pub fn cad_insunits_meters(code: i64) -> Option<f64> {
 /// standing for `scale` times itself).
 #[uniffi::export]
 pub fn cad_length_in(value: f64, meters_per_unit: f64, scale: f64, unit: CadLengthUnit) -> f64 {
-    use mo_cad::measure::LengthUnit as L;
-    let u = match unit {
-        CadLengthUnit::Millimeter => L::Millimeter,
-        CadLengthUnit::Centimeter => L::Centimeter,
-        CadLengthUnit::Meter => L::Meter,
-        CadLengthUnit::Kilometer => L::Kilometer,
-    };
-    mo_cad::measure::length_in(value, meters_per_unit, scale, u)
+    mo_measure::length_in(value, meters_per_unit, scale, unit.into())
+}
+
+impl From<CadLengthUnit> for mo_measure::LengthUnit {
+    fn from(unit: CadLengthUnit) -> Self {
+        use mo_measure::LengthUnit as L;
+        match unit {
+            CadLengthUnit::Millimeter => L::Millimeter,
+            CadLengthUnit::Centimeter => L::Centimeter,
+            CadLengthUnit::Meter => L::Meter,
+            CadLengthUnit::Kilometer => L::Kilometer,
+        }
+    }
+}
+
+// ---- Measuring on PDF pages (docs/PDF-OLCUM.md) ----
+// A page measures in points (1/72 inch); a scale is metres on the ground per point, after which
+// the same measuring geometry and units as drawings apply (`cad_measure`, `cad_length_in` and
+// `cad_area_in` with that as the unit and scale 1). Plain arithmetic: no document, any thread.
+
+/// One PDF point (1/72 inch) in metres: what a point is on paper, the scale of a page at 1:1.
+#[uniffi::export]
+pub fn pdf_point_meters() -> f64 {
+    mo_measure::scale::PDF_POINT_METERS
+}
+
+/// Metres per point for a plan drawn at 1:`ratio` whose page is the paper it was drawn on (an A1
+/// sheet scanned as an A1 page); `None` for a ratio that is not a positive number.
+#[uniffi::export]
+pub fn pdf_scale_from_ratio(ratio: f64) -> Option<f64> {
+    mo_measure::scale::from_ratio(ratio, mo_measure::scale::PDF_POINT_METERS)
+}
+
+/// Metres per point when the line from (`x1`, `y1`) to (`x2`, `y2`) (page points) is
+/// `real_length` `unit`s long on the ground; `None` when the points coincide or the length is not
+/// a positive number.
+#[uniffi::export]
+pub fn pdf_scale_from_reference(x1: f64, y1: f64, x2: f64, y2: f64, real_length: f64, unit: CadLengthUnit) -> Option<f64> {
+    mo_measure::scale::from_reference((x1, y1), (x2, y2), real_length, unit.into())
+}
+
+/// The ratio a scale of `meters_per_point` amounts to on paper (the 100 of 1:100).
+#[uniffi::export]
+pub fn pdf_scale_ratio(meters_per_point: f64) -> f64 {
+    mo_measure::scale::ratio_of(meters_per_point, mo_measure::scale::PDF_POINT_METERS)
+}
+
+/// A page's size on paper.
+#[derive(uniffi::Record)]
+pub struct PdfPaperSize {
+    pub width_mm: f64,
+    pub height_mm: f64,
+    /// "A0" … "A6" when the page is one of those sheets (either way round), else `None`.
+    pub sheet: Option<String>,
+}
+
+/// The paper size of a page `width_pt` × `height_pt` points.
+#[uniffi::export]
+pub fn pdf_paper_size(width_pt: f64, height_pt: f64) -> PdfPaperSize {
+    let (w, h) = (width_pt * mo_measure::scale::PDF_POINT_MM, height_pt * mo_measure::scale::PDF_POINT_MM);
+    PdfPaperSize { width_mm: w, height_mm: h, sheet: mo_measure::scale::iso_sheet(w, h).map(str::to_owned) }
 }
 
 /// An area of `value` square drawing units in `unit` (lengths scaled as in [`cad_length_in`]).

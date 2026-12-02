@@ -2345,6 +2345,7 @@ dependencies = [
  "cadcraft-io",
  "cadcraft-render",
  "mo-fuzz",
+ "mo-measure",
  "thiserror 2.0.21",
 ]
 
@@ -2393,6 +2394,7 @@ dependencies = [
  "mo-convert",
  "mo-deck",
  "mo-grid",
+ "mo-measure",
  "mo-pdf",
  "mo-word",
  "serde_json",
@@ -2422,6 +2424,10 @@ dependencies = [
  "wordcraft-fonts",
  "zip 3.0.0",
 ]
+
+[[package]]
+name = "mo-measure"
+version = "0.1.0"
 
 [[package]]
 name = "mo-pdf"
