@@ -39,8 +39,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 
 /**
- * Ways to support the app. The app itself has no internet permission: links open in the
- * person's browser, and nothing is sent from here.
+ * Ways to support the app. Links open in the person's browser, and nothing is sent from here
+ * (the app goes online only for its update check, ADR-0007).
  */
 object Support {
     const val PROJECT_URL = "https://github.com/bahadirdogus23-ui/Mobileoffice-free"

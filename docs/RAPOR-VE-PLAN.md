@@ -213,7 +213,7 @@ Bu genel bir değerlendirmedir; sürümler ve fiyatlar değişebilir.
 ### 5.1 On ilke
 
 1. **Ücretsiz ve reklamsız, her zaman.** "Premium" ya da kilitli özellik yok.
-2. **Hesap yok, internet izni yok.** Manifestte `INTERNET` izni bulunmaz; belgeler cihazdan çıkmaz. Bu iddia herkes tarafından doğrulanabilir.
+2. **Hesap yok, belgeler cihazdan çıkmaz.** İnternet yalnızca GitHub sürümlerinden güncelleme denetimi için kullanılır ve kapatılabilir; Google Play paketinin manifestinde `INTERNET` izni bulunmaz (ADR-0007, 2 Aralık 2026). Bu iddia herkes tarafından doğrulanabilir.
 3. **Çevrimdışı öncelikli.** Her özellik internetsiz çalışır.
 4. **Önce görüntüle, sonra düzenle.** Dosya anında görüntüleme modunda açılır; kalem düğmesiyle düzenlemeye geçilir.
 5. **Veri kaybı yok.** Otomatik kayıt, çökme kurtarma, orijinali koruma ve "kaydederken kaybolacaklar" uyarısı.
@@ -902,7 +902,7 @@ Geliştirme planın sırasından hızlı ilerledi; Faz 3 ve 4'ün bazı işleri 
 | R6 | Büyük dosyalarda bellek yetmemesi (GridCraft akışlı okuma yapmıyor) | Orta | Orta | Boyut sınırı + salt okunur hızlı görünüm; upstream'e akış katkısı; `onTrimMemory` |
 | R7 | Türkçe klavye/IME uyumsuzlukları | Orta | Yüksek | Özel InputConnection katmanı; Gboard/Samsung/SwiftKey test matrisi |
 | R8 | DWG uyumluluğu (ön-alfa CADCraft, acadrust) | Orta | Orta | Yalnız görüntüleme; DXF yolu; gerçek DWG korpusu; desteklenmeyen nesneler için bilgi notu |
-| R9 | Google Play politikaları (izinler, hedef API, 16 KB) | Orta | Yüksek | SAF öncelikli tasarım; internet izni yok; yıllık hedef API takvimi; CI'da 16 KB kontrolü |
+| R9 | Google Play politikaları (izinler, hedef API, 16 KB) | Orta | Yüksek | SAF öncelikli tasarım; Play paketinde internet izni ve kendini güncelleme yok (ADR-0007); yıllık hedef API takvimi; CI'da 16 KB kontrolü |
 | R10 | Kötü niyetli belgelerle saldırı | Orta | Yüksek | Ayrı süreç, makro/JS kapalı, fuzzing, boyut sınırları, hızlı güncelleme |
 | R11 | Lisans veya marka hatası | Düşük | Yüksek | cargo-deny + Gradle lisans raporu, lisans ekranı, ArtCraft markasını kullanmama, hukuki gözden geçirme |
 | R12 | İnsan kaynağı yetersizliği, motivasyon kaybı | Orta | Yüksek | Küçük ve sık sürümler, net MVP, topluluk, yapay zekâ destekli geliştirme |

@@ -35,8 +35,8 @@ jobs:
         run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
       - name: Tests
         run: cargo test --manifest-path rust/Cargo.toml --workspace
-      - name: Test Android package validation
-        run: python3 -m unittest discover -s scripts -p 'test_android_packages.py'
+      - name: Test Android package validation and version.json
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Verify saved PDF redaction with an independent reader
         run: |
           sudo apt-get update
@@ -120,7 +120,8 @@ jobs:
           build_backup="$(mktemp -d "$RUNNER_TEMP/mobileoffice-apks-reports.XXXXXX")"
           cp -a app/build/outputs/apk "$build_backup/apk"
           cp -a app/build/reports "$build_backup/reports"
-          ./gradlew clean bundleRelease -Pmo.abiSplits=false --console=plain
+          # The Play bundle has no self-update and no internet permission (ADR-0007, docs/GOOGLE-PLAY.md).
+          ./gradlew clean bundleRelease -Pmo.abiSplits=false -Pmo.selfUpdate=false --console=plain
           test -s app/build/outputs/bundle/release/app-release.aab
           restore_outputs
           for abi in arm64-v8a armeabi-v7a x86_64 universal; do
@@ -253,6 +254,10 @@ jobs:
 
   # Every green push replaces the APK on the "gelistirme" pre-release, so there is one fixed link:
   # https://github.com/<owner>/<repo>/releases/download/gelistirme/MobileOffice-Free.apk
+  # version.json beside the APKs is what the app's update check reads (ADR-0007): versionCode,
+  # versionName, build time, the change notes (fastlane changelogs) and, for each APK, its build
+  # type, ABI, size and SHA-256. It is uploaded after the APKs, so it never names a file that is
+  # not there yet; if writing it fails, the APKs are published all the same.
   release:
     name: Publish test build
     needs: [rust, android]
@@ -265,6 +270,15 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: gelistirme
     steps:
+      # Only for version.json; without it the APKs are still published.
+      - uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          path: src
+          sparse-checkout: |
+            scripts/make_version_json.py
+            fastlane/metadata/android
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
           name: mobileoffice-debug-apk
@@ -291,13 +305,39 @@ jobs:
           Gerekli: Android 8.0 veya üstü.
 
           Automatic test build; it may have bugs."
+          # What the app's update check reads; the same version as build.gradle.kts gives the APKs.
+          version_json=""
+          if python3 src/scripts/make_version_json.py \
+              --version-code "$GITHUB_RUN_NUMBER" --version-name "0.1.0-dev.${GITHUB_RUN_NUMBER}" \
+              --commit "${GITHUB_SHA::7}" \
+              --notes tr=src/fastlane/metadata/android/tr/changelogs/default.txt \
+              --notes en=src/fastlane/metadata/android/en-US/changelogs/default.txt \
+              --out version.json \
+              MobileOffice-Free.apk:debug:arm64-v8a \
+              MobileOffice-Free-eski-32bit.apk:debug:armeabi-v7a \
+              MobileOffice-Free-x86_64.apk:debug:x86_64 \
+              MobileOffice-Free-hepsi-bir-arada.apk:debug:universal \
+              MobileOffice-Free-yayin-denemesi.apk:release:arm64-v8a; then
+            version_json=version.json
+          else
+            echo "::warning title=version.json::could not write version.json; the APKs are published without it"
+          fi
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            # The old version.json would name the old files' hashes while the new ones upload.
+            gh release delete-asset "$TAG" version.json --yes > /dev/null 2>&1 || true
             gh release upload "$TAG" "${apks[@]}" --clobber
             gh release edit "$TAG" --notes "$notes"
           else
             gh release create "$TAG" "${apks[@]}" --target "$GITHUB_SHA" --prerelease \
               --title "Geliştirme sürümü (test)" --notes "$notes"
+          fi
+          if [ -n "$version_json" ]; then
+            if gh release upload "$TAG" version.json --clobber; then
+              echo "https://github.com/$GH_REPO/releases/download/$TAG/version.json" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning title=version.json::could not attach version.json to the $TAG release"
+            fi
           fi
           echo "https://github.com/$GH_REPO/releases/download/$TAG/MobileOffice-Free.apk" >> "$GITHUB_STEP_SUMMARY"
 

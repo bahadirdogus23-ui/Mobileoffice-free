@@ -1,0 +1,777 @@
+package org.mobileofficefree.app
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import androidx.core.content.edit
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Logcat tag of the update check (checked, offered, downloaded, verified, install status). */
+internal const val UPDATE_LOG_TAG = "BadoUpdate"
+
+/**
+ * Where updates come from (ADR-0007): the project's own GitHub pre-release, nothing else. The
+ * check reads version.json there; the download follows GitHub's redirect to its download host.
+ */
+object UpdateConfig {
+    private const val BASE = "https://github.com/bahadirdogus23-ui/Mobileoffice-free/releases"
+    const val MANIFEST_URL = "$BASE/download/gelistirme/version.json"
+    const val DOWNLOAD_BASE = "$BASE/download/gelistirme/"
+    const val RELEASES_PAGE = "$BASE/tag/gelistirme"
+    const val PLAY_STORE = "com.android.vending"
+
+    /**
+     * An extra on any intent to the main screen that turns the automatic check off, for the
+     * emulator tests (`am start ... --ez <this> true`; scripts/emulator-smoke.sh). Honoured only
+     * while USB debugging is on, so an ordinary app cannot use it to stop someone's updates.
+     */
+    const val EXTRA_NO_UPDATE_CHECK = "org.mobileofficefree.app.extra.NO_UPDATE_CHECK"
+
+    /** Set by the update notification: the home screen shows the update's details. */
+    const val EXTRA_SHOW_UPDATE = "org.mobileofficefree.app.extra.SHOW_UPDATE"
+
+    const val CHANNEL = "updates"
+    const val NOTIFICATION_ID = 7001
+    const val JOB_ID = 7002
+    const val ACTION_SKIP = "org.mobileofficefree.app.action.UPDATE_SKIP"
+    const val ACTION_LATER = "org.mobileofficefree.app.action.UPDATE_LATER"
+    const val ACTION_INSTALL_STATUS = "org.mobileofficefree.app.action.UPDATE_INSTALL_STATUS"
+    const val EXTRA_CODE = "org.mobileofficefree.app.extra.UPDATE_CODE"
+}
+
+/** The update choices and what the last check found, kept across launches. */
+class UpdateSettings private constructor(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("updates", Context.MODE_PRIVATE)
+
+    var auto by mutableStateOf(prefs.getBoolean(AUTO, true))
+        private set
+    var wifiOnly by mutableStateOf(prefs.getBoolean(WIFI_ONLY, true))
+        private set
+    var notify by mutableStateOf(prefs.getBoolean(NOTIFY, true))
+        private set
+    var lastCheck by mutableStateOf(prefs.getLong(LAST_CHECK, 0L))
+        private set
+    var lastOutcome by mutableStateOf(prefs.getString(LAST_OUTCOME, null))
+        private set
+    var lastDetail by mutableStateOf(prefs.getString(LAST_DETAIL, null))
+        private set
+    val skippedCode: Int get() = prefs.getInt(SKIPPED, 0)
+    val firstSeen: Long get() = prefs.getLong(FIRST_SEEN, 0L)
+    val cachedManifest: String? get() = prefs.getString(MANIFEST, null)
+
+    fun updateAuto(on: Boolean) {
+        auto = on
+        prefs.edit { putBoolean(AUTO, on) }
+    }
+
+    fun updateWifiOnly(on: Boolean) {
+        wifiOnly = on
+        prefs.edit { putBoolean(WIFI_ONLY, on) }
+    }
+
+    fun updateNotify(on: Boolean) {
+        notify = on
+        prefs.edit { putBoolean(NOTIFY, on) }
+    }
+
+    fun skip(code: Int) = prefs.edit { putInt(SKIPPED, code) }
+
+    /** Notes the first start (the first automatic check waits an hour after it). */
+    fun markFirstSeen(now: Long) {
+        if (firstSeen == 0L) prefs.edit { putLong(FIRST_SEEN, now) }
+    }
+
+    fun recordCheck(now: Long, outcome: String, detail: String?, manifestText: String?) {
+        lastCheck = now
+        lastOutcome = outcome
+        lastDetail = detail
+        prefs.edit {
+            putLong(LAST_CHECK, now)
+            putString(LAST_OUTCOME, outcome)
+            putString(LAST_DETAIL, detail)
+            if (manifestText != null) putString(MANIFEST, manifestText)
+        }
+    }
+
+    companion object {
+        private const val AUTO = "auto"
+        private const val WIFI_ONLY = "wifi_only"
+        private const val NOTIFY = "notify"
+        private const val LAST_CHECK = "last_check"
+        private const val LAST_OUTCOME = "last_outcome"
+        private const val LAST_DETAIL = "last_detail"
+        private const val SKIPPED = "skipped_code"
+        private const val FIRST_SEEN = "first_seen"
+        private const val MANIFEST = "manifest"
+
+        const val LATEST = "latest"
+        const val AVAILABLE = "available"
+        const val NO_APK = "no_apk"
+        const val FAILED = "failed"
+
+        @Volatile private var instance: UpdateSettings? = null
+
+        fun get(context: Context): UpdateSettings =
+            instance ?: synchronized(this) { instance ?: UpdateSettings(context).also { instance = it } }
+    }
+}
+
+/** Whether this installation may update itself, and what it runs as. */
+object UpdatePolicy {
+    /** Installed by Google Play: Play's rules allow updates only through Play (docs/GOOGLE-PLAY.md). */
+    fun installedByPlay(context: Context): Boolean {
+        val pm = context.packageManager
+        val installer = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                pm.getInstallSourceInfo(context.packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstallerPackageName(context.packageName)
+            }
+        }.getOrNull()
+        return installer == UpdateConfig.PLAY_STORE
+    }
+
+    /**
+     * Whether the check, the download and the installation are on at all: never in a build made
+     * without them (`-Pmo.selfUpdate=false`, the Play bundle; it has no internet permission
+     * either) and never when Play installed the app.
+     */
+    fun selfUpdateAllowed(context: Context): Boolean = BuildConfig.SELF_UPDATE && !installedByPlay(context)
+
+    /** The ABI the app runs as (a 32-bit build on a 64-bit phone runs as 32-bit). */
+    fun runningAbi(): String {
+        val list = if (android.os.Process.is64Bit()) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS
+        return list.firstOrNull() ?: Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"
+    }
+
+    fun onMeteredNetwork(context: Context): Boolean =
+        context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
+
+    /** The automatic check may be turned off from adb only while USB debugging is on (UpdateConfig.EXTRA_NO_UPDATE_CHECK). */
+    fun adbEnabled(context: Context): Boolean =
+        runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1 }.getOrDefault(false)
+}
+
+/** HTTPS to GitHub only: redirects are followed by hand and each address is checked. */
+internal object UpdateHttp {
+    private const val MAX_REDIRECTS = 5
+
+    /** Opens [url] (after GitHub's redirects) and returns the connection with its response read. */
+    fun open(url: String, from: Long = 0L): HttpURLConnection {
+        var target = URL(url)
+        var hops = 0
+        while (true) {
+            if (target.protocol != "https" || !UpdateCore.isAllowedHost(target.host)) throw IOException("address not allowed: ${target.host}")
+            val c = target.openConnection() as HttpURLConnection
+            c.instanceFollowRedirects = false
+            c.connectTimeout = 15_000
+            c.readTimeout = 20_000
+            c.useCaches = false
+            // Nothing that says who the person is: the app's name and version only, no cookies.
+            c.setRequestProperty("User-Agent", "BadoOffice/${BuildConfig.VERSION_NAME}")
+            c.setRequestProperty("Accept-Encoding", "identity")
+            if (from > 0L) c.setRequestProperty("Range", "bytes=$from-")
+            val code = c.responseCode
+            if (code in 300..399 && code != 304) {
+                val location = c.getHeaderField("Location")
+                c.disconnect()
+                if (location == null || ++hops > MAX_REDIRECTS) throw IOException("bad redirect")
+                target = URL(target, location)
+                continue
+            }
+            return c
+        }
+    }
+
+    /** Reads at most [max] bytes; more is an error (version.json is tiny). */
+    fun readCapped(input: InputStream, max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            if (out.size() + n > max) throw IOException("response too large")
+            out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
+    }
+}
+
+/** A later build and the APK of it that fits this installation. */
+data class UpdateOffer(val manifest: UpdateManifest, val apk: UpdateApk) {
+    val code: Int get() = manifest.versionCode
+    val shortName: String get() = UpdateCore.shortName(manifest.versionName)
+}
+
+/** Where an update stands while the person waits for it. */
+sealed interface UpdatePhase {
+    data object Idle : UpdatePhase
+    data class Downloading(val done: Long, val total: Long) : UpdatePhase
+    data object Installing : UpdatePhase
+}
+
+/** Why an update did not go ahead; each has its own explanation on screen. */
+sealed interface UpdateProblem {
+    data object NeedsInstallPermission : UpdateProblem
+    data object Metered : UpdateProblem
+    data object SignatureMismatch : UpdateProblem
+    data object HashMismatch : UpdateProblem
+    data object NoApk : UpdateProblem
+    data class DownloadFailed(val message: String) : UpdateProblem
+    data class InstallFailed(val message: String) : UpdateProblem
+}
+
+/** What a check found. */
+sealed interface CheckOutcome {
+    data object Latest : CheckOutcome
+    data class Available(val offer: UpdateOffer) : CheckOutcome
+    data object NoApk : CheckOutcome
+    data class Failed(val message: String) : CheckOutcome
+}
+
+/**
+ * The update check, download and installation, and their state for the screens. One for the
+ * process; network and file work run on [Dispatchers.IO], never on the main thread.
+ */
+object UpdateController {
+    /** A later build that fits this installation, from the last check (or the one kept from it). */
+    var offer by mutableStateOf<UpdateOffer?>(null)
+        private set
+    var checking by mutableStateOf(false)
+        private set
+    var phase by mutableStateOf<UpdatePhase>(UpdatePhase.Idle)
+        private set
+    var problem by mutableStateOf<UpdateProblem?>(null)
+    /** "Later" on the home card: hidden until the next start. */
+    var dismissed by mutableStateOf(false)
+    /** The details dialog is open (from the card, Settings or the notification). */
+    var showDetails by mutableStateOf(false)
+    /** The person skipped this version: no card or notification for it. */
+    var skippedCode by mutableStateOf(0)
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var started = false
+    private var work: Job? = null
+
+    private fun currentCode(): Long = BuildConfig.VERSION_CODE.toLong()
+
+    private fun offerFrom(manifest: UpdateManifest): UpdateOffer? {
+        if (!UpdateCore.isNewer(manifest, currentCode())) return null
+        val apk = UpdateCore.select(manifest, BuildConfig.BUILD_TYPE, UpdatePolicy.runningAbi()) ?: return null
+        return UpdateOffer(manifest, apk)
+    }
+
+    /** Once per process, from the first screen: the kept offer, old downloads, the daily check. */
+    fun start(context: Context) {
+        val app = context.applicationContext
+        if (started) return
+        started = true
+        scope.launch {
+            if (!UpdatePolicy.selfUpdateAllowed(app)) return@launch
+            val settings = UpdateSettings.get(app)
+            val now = System.currentTimeMillis()
+            settings.markFirstSeen(now)
+            val kept = settings.cachedManifest?.let { runCatching { UpdateCore.parse(it) }.getOrNull() }?.let { offerFrom(it) }
+            withContext(Dispatchers.Main) {
+                skippedCode = settings.skippedCode
+                if (offer == null) offer = kept
+            }
+            UpdateDownloads.cleanup(app, kept)
+            if (settings.auto) UpdateJob.schedule(app) else UpdateJob.cancel(app)
+            if (settings.auto && UpdateCore.autoCheckDue(now, settings.lastCheck, settings.firstSeen)) check(app)
+        }
+    }
+
+    /** Asks GitHub for version.json now (Settings → "Check for updates", or the daily check). */
+    suspend fun check(context: Context): CheckOutcome {
+        val app = context.applicationContext
+        val settings = UpdateSettings.get(app)
+        withContext(Dispatchers.Main) { checking = true }
+        val outcome = withContext(Dispatchers.IO) {
+            runCatching {
+                val c = UpdateHttp.open(UpdateConfig.MANIFEST_URL)
+                try {
+                    if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
+                    val text = c.inputStream.use { UpdateHttp.readCapped(it, UpdateCore.MAX_MANIFEST_BYTES) }.decodeToString()
+                    val manifest = UpdateCore.parse(text)
+                    text to manifest
+                } finally {
+                    c.disconnect()
+                }
+            }.fold(
+                onSuccess = { (text, manifest) ->
+                    val found = offerFrom(manifest)
+                    val result = when {
+                        found != null -> CheckOutcome.Available(found)
+                        UpdateCore.isNewer(manifest, currentCode()) -> CheckOutcome.NoApk
+                        else -> CheckOutcome.Latest
+                    }
+                    val code = when (result) {
+                        is CheckOutcome.Available -> UpdateSettings.AVAILABLE
+                        CheckOutcome.NoApk -> UpdateSettings.NO_APK
+                        else -> UpdateSettings.LATEST
+                    }
+                    settings.recordCheck(System.currentTimeMillis(), code, manifest.versionName, text)
+                    result
+                },
+                onFailure = {
+                    val message = it.message ?: it.javaClass.simpleName
+                    settings.recordCheck(System.currentTimeMillis(), UpdateSettings.FAILED, message, null)
+                    CheckOutcome.Failed(message)
+                },
+            )
+        }
+        Log.i(UPDATE_LOG_TAG, "check: $outcome")
+        withContext(Dispatchers.Main) {
+            checking = false
+            when (outcome) {
+                is CheckOutcome.Available -> {
+                    if (offer?.code != outcome.offer.code) dismissed = false
+                    offer = outcome.offer
+                }
+                CheckOutcome.Latest, CheckOutcome.NoApk -> offer = null
+                is CheckOutcome.Failed -> Unit
+            }
+        }
+        if (outcome is CheckOutcome.Available) UpdateDownloads.cleanup(app, outcome.offer)
+        return outcome
+    }
+
+    /** Settings → "Check for updates": checks, and opens the details when there is something. */
+    fun checkFromSettings(context: Context) {
+        if (checking) return
+        scope.launch {
+            val outcome = check(context)
+            if (outcome is CheckOutcome.Available) withContext(Dispatchers.Main) { showDetails = true }
+        }
+    }
+
+    /** The daily job: checks, notifies and, on Wi-Fi (or when allowed on mobile data), downloads ahead. */
+    suspend fun backgroundCheck(context: Context) {
+        val app = context.applicationContext
+        if (!UpdatePolicy.selfUpdateAllowed(app)) return
+        val settings = UpdateSettings.get(app)
+        val now = System.currentTimeMillis()
+        settings.markFirstSeen(now)
+        if (!settings.auto || !UpdateCore.autoCheckDue(now, settings.lastCheck, settings.firstSeen)) return
+        val outcome = check(app)
+        if (outcome !is CheckOutcome.Available || outcome.offer.code == settings.skippedCode) return
+        if (!settings.wifiOnly || !UpdatePolicy.onMeteredNetwork(app)) {
+            runCatching { UpdateDownloads.download(app, outcome.offer) { _, _ -> } }
+                .onFailure { Log.i(UPDATE_LOG_TAG, "download ahead stopped: ${it.message}") }
+        }
+        UpdateNotifier.show(app, outcome.offer)
+    }
+
+    fun later() {
+        dismissed = true
+        showDetails = false
+    }
+
+    fun skip(context: Context, code: Int) {
+        UpdateSettings.get(context).skip(code)
+        skippedCode = code
+        showDetails = false
+        UpdateNotifier.cancel(context)
+    }
+
+    fun cancel() {
+        work?.cancel()
+        work = null
+        phase = UpdatePhase.Idle
+    }
+
+    /**
+     * Downloads, verifies and installs [offer]. Started from the home screen, where no document
+     * is open; the open documents' recovery copies are written first all the same.
+     */
+    fun update(context: Context, offer: UpdateOffer, allowMetered: Boolean) {
+        val app = context.applicationContext
+        if (work?.isActive == true) return
+        problem = null
+        val settings = UpdateSettings.get(app)
+        if (!UpdateInstaller.canInstall(app)) {
+            problem = UpdateProblem.NeedsInstallPermission
+            return
+        }
+        val ready = UpdateDownloads.readyFile(app, offer)
+        if (ready == null && settings.wifiOnly && !allowMetered && UpdatePolicy.onMeteredNetwork(app)) {
+            problem = UpdateProblem.Metered
+            return
+        }
+        UpdateNotifier.cancel(app)
+        work = scope.launch {
+            val result = runCatching {
+                val file = ready ?: run {
+                    withContext(Dispatchers.Main) { phase = UpdatePhase.Downloading(0, offer.apk.size) }
+                    var shown = -1L
+                    UpdateDownloads.download(app, offer, cancelled = { !isActive }) { done, total ->
+                        // About two hundred steps, not one per buffer.
+                        val step = done * 200 / total.coerceAtLeast(1)
+                        if (step != shown) {
+                            shown = step
+                            scope.launch(Dispatchers.Main) { if (phase is UpdatePhase.Downloading) phase = UpdatePhase.Downloading(done, total) }
+                        }
+                    }
+                }
+                ensureActive()
+                withContext(Dispatchers.Main) { phase = UpdatePhase.Installing }
+                // Belt and braces: nothing unsaved is lost if Android ends the app for the update.
+                RecoveryHub.copyAllAndWait(3_000)
+                if (UpdateInstaller.signatureDiffers(app, file)) throw SignatureMismatchException()
+                UpdateInstaller.install(app, file, offer.apk)
+            }
+            withContext(Dispatchers.Main) {
+                val failure = result.exceptionOrNull()
+                if (failure is kotlinx.coroutines.CancellationException) {
+                    phase = UpdatePhase.Idle
+                    return@withContext
+                }
+                if (failure != null) {
+                    phase = UpdatePhase.Idle
+                    problem = when (failure) {
+                        is HashMismatchException -> UpdateProblem.HashMismatch
+                        is SignatureMismatchException -> UpdateProblem.SignatureMismatch
+                        is InstallException -> UpdateProblem.InstallFailed(failure.message.orEmpty())
+                        else -> UpdateProblem.DownloadFailed(failure.message ?: failure.javaClass.simpleName)
+                    }
+                    Log.i(UPDATE_LOG_TAG, "update stopped: $problem")
+                }
+                // On success the installer takes over: the system asks to confirm, then replaces the app.
+            }
+        }
+    }
+
+    /** The installer's answer (UpdateInstallReceiver), on the main thread. */
+    internal fun installStatus(context: Context, status: Int, message: String?) {
+        Log.i(UPDATE_LOG_TAG, "install status $status: $message")
+        when (status) {
+            PackageInstaller.STATUS_SUCCESS -> phase = UpdatePhase.Idle
+            PackageInstaller.STATUS_FAILURE_ABORTED -> phase = UpdatePhase.Idle
+            else -> {
+                phase = UpdatePhase.Idle
+                problem = if (UpdateCore.isSignatureMismatch(status == PackageInstaller.STATUS_FAILURE_CONFLICT, message)) {
+                    UpdateProblem.SignatureMismatch
+                } else {
+                    UpdateProblem.InstallFailed(message ?: status.toString())
+                }
+                showDetails = true
+            }
+        }
+        if (status == PackageInstaller.STATUS_SUCCESS) UpdateDownloads.cleanup(context, null)
+    }
+}
+
+internal class HashMismatchException : IOException("hash mismatch")
+internal class SignatureMismatchException : IOException("signature mismatch")
+internal class InstallException(message: String) : IOException(message)
+
+/** Downloads in the app's cache (`cache/updates`), resumed where they stopped, always verified. */
+internal object UpdateDownloads {
+    private fun dir(context: Context) = File(context.cacheDir, "updates").apply { mkdirs() }
+
+    /** The verified download of [offer], if it is already complete. */
+    fun readyFile(context: Context, offer: UpdateOffer): File? =
+        File(dir(context), UpdateCore.downloadName(offer.code, offer.apk)).takeIf { it.isFile && it.length() == offer.apk.size }
+
+    /**
+     * Downloads [offer]'s APK (continuing a part left by an earlier try) and checks its size and
+     * SHA-256 against version.json. A file that does not match is deleted, never installed.
+     */
+    fun download(
+        context: Context,
+        offer: UpdateOffer,
+        cancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
+        progress: (Long, Long) -> Unit,
+    ): File {
+        val apk = offer.apk
+        val done = File(dir(context), UpdateCore.downloadName(offer.code, apk))
+        if (done.isFile && UpdateCore.verify(done, apk)) return done
+        done.delete()
+        val part = File(done.parentFile, done.name + ".part")
+        if (part.length() > apk.size) part.delete()
+        var have = part.length()
+        if (have < apk.size) {
+            val c = UpdateHttp.open(UpdateConfig.DOWNLOAD_BASE + apk.file, have)
+            try {
+                val append = when (c.responseCode) {
+                    206 -> c.getHeaderField("Content-Range")?.startsWith("bytes $have-") == true
+                    200 -> false
+                    else -> {
+                        if (c.responseCode == 416) part.delete()
+                        throw IOException("HTTP ${c.responseCode}")
+                    }
+                }
+                if (c.responseCode == 206 && !append) {
+                    part.delete()
+                    throw IOException("unexpected range")
+                }
+                if (!append) have = 0L
+                val buffer = ByteArray(64 * 1024)
+                FileOutputStream(part, append).use { out ->
+                    c.inputStream.use { input ->
+                        while (true) {
+                            if (cancelled()) throw IOException("cancelled")
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            if (have + n > apk.size) {
+                                part.delete()
+                                throw HashMismatchException()
+                            }
+                            out.write(buffer, 0, n)
+                            have += n
+                            progress(have, apk.size)
+                        }
+                    }
+                }
+            } finally {
+                c.disconnect()
+            }
+        }
+        if (!part.renameTo(done)) throw IOException("could not finish the download")
+        if (!UpdateCore.verify(done, apk)) {
+            done.delete()
+            Log.w(UPDATE_LOG_TAG, "download did not match version.json: deleted")
+            throw HashMismatchException()
+        }
+        Log.i(UPDATE_LOG_TAG, "downloaded and verified: ${apk.file} (${apk.size} bytes)")
+        return done
+    }
+
+    /** Deletes downloads of builds that are installed or older, and of any build but [keep]. */
+    fun cleanup(context: Context, keep: UpdateOffer?) {
+        val current = BuildConfig.VERSION_CODE
+        val keepName = keep?.let { UpdateCore.downloadName(it.code, it.apk) }
+        dir(context).listFiles()?.forEach { f ->
+            val code = UpdateCore.downloadCode(f.name)
+            val kept = keepName != null && (f.name == keepName || f.name == "$keepName.part")
+            if (code == null || code <= current || !kept) f.delete()
+        }
+    }
+}
+
+/** Hands a verified APK to Android's package installer (Android asks the person to confirm). */
+internal object UpdateInstaller {
+    fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    /** Settings → "Install unknown apps" for this app. */
+    fun permissionIntent(context: Context): Intent =
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+
+    /**
+     * Whether [file] is signed with a key the installed app does not have (Android would refuse
+     * it). False when it matches or cannot be told (before Android 9 the installer says so).
+     */
+    fun signatureDiffers(context: Context, file: File): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        val pm = context.packageManager
+        return runCatching {
+            val archive = pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: return false
+            if (archive.packageName != context.packageName) return true
+            val info = archive.signingInfo ?: return false
+            val signers = if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
+            val list = signers ?: return false
+            if (list.isEmpty()) return false
+            list.none { pm.hasSigningCertificate(context.packageName, it.toByteArray(), PackageManager.CERT_INPUT_RAW_X509) }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Writes [file] into an installer session, hashing it on the way: if what goes in is not the
+     * APK version.json names, the session is abandoned and the file deleted.
+     */
+    fun install(context: Context, file: File, apk: UpdateApk) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(apk.size)
+            setInstallReason(PackageManager.INSTALL_REASON_USER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+        }
+        val id = installer.createSession(params)
+        val session = installer.openSession(id)
+        var committed = false
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            session.openWrite("base.apk", 0, apk.size).use { out ->
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        digest.update(buffer, 0, n)
+                        out.write(buffer, 0, n)
+                    }
+                }
+                session.fsync(out)
+            }
+            if (UpdateCore.hex(digest.digest()) != apk.sha256) {
+                file.delete()
+                throw HashMismatchException()
+            }
+            val intent = Intent(context, UpdateInstallReceiver::class.java).setAction(UpdateConfig.ACTION_INSTALL_STATUS)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+            val pending = PendingIntent.getBroadcast(context, id, intent, flags)
+            session.commit(pending.intentSender)
+            committed = true
+            Log.i(UPDATE_LOG_TAG, "installer session $id committed")
+        } finally {
+            if (!committed) runCatching { session.abandon() }
+            session.close()
+        }
+    }
+}
+
+/** The installer's status, and the notification's "Later" and "Skip this version". */
+class UpdateInstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            UpdateConfig.ACTION_SKIP -> UpdateController.skip(context, intent.getIntExtra(UpdateConfig.EXTRA_CODE, 0))
+            UpdateConfig.ACTION_LATER -> UpdateNotifier.cancel(context)
+            UpdateConfig.ACTION_INSTALL_STATUS -> {
+                val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+                if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    // Android's own "Do you want to update this app?" screen.
+                    val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+                    if (confirm != null) {
+                        confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(confirm) }.onFailure {
+                            UpdateController.installStatus(context, PackageInstaller.STATUS_FAILURE, it.message)
+                        }
+                    }
+                } else {
+                    UpdateController.installStatus(context, status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
+                }
+            }
+        }
+    }
+}
+
+/** "New version ready: dev.NNN", with Update / Later / Skip this version. */
+internal object UpdateNotifier {
+    fun cancel(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(UpdateConfig.NOTIFICATION_ID)
+    }
+
+    fun allowed(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    fun show(context: Context, offer: UpdateOffer) {
+        if (!UpdateSettings.get(context).notify) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(
+            NotificationChannel(UpdateConfig.CHANNEL, context.getString(R.string.update_channel), NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        val open = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(UpdateConfig.EXTRA_SHOW_UPDATE, true)
+        val immutable = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val openIntent = PendingIntent.getActivity(context, 1, open, immutable)
+        fun action(action: String, request: Int) = PendingIntent.getBroadcast(
+            context,
+            request,
+            Intent(context, UpdateInstallReceiver::class.java).setAction(action).putExtra(UpdateConfig.EXTRA_CODE, offer.code),
+            immutable,
+        )
+        val notes = UpdateCore.notes(offer.manifest, context.resources.configuration.locales[0].language)
+        val notification = NotificationCompat.Builder(context, UpdateConfig.CHANNEL)
+            .setSmallIcon(R.drawable.ic_bado_mark)
+            .setContentTitle(context.getString(R.string.update_ready_title, offer.shortName))
+            .setContentText(context.getString(R.string.update_ready_body))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notes ?: context.getString(R.string.update_ready_body)))
+            .setContentIntent(openIntent)
+            .setAutoCancel(true)
+            .addAction(0, context.getString(R.string.update_now), openIntent)
+            .addAction(0, context.getString(R.string.update_later), action(UpdateConfig.ACTION_LATER, 2))
+            .addAction(0, context.getString(R.string.update_skip), action(UpdateConfig.ACTION_SKIP, 3))
+            .build()
+        runCatching { manager.notify(UpdateConfig.NOTIFICATION_ID, notification) }
+    }
+}
+
+/**
+ * The daily check while the app is not open: a JobScheduler job that runs only with a network
+ * (no WorkManager dependency). It is not kept over a restart of the phone (that needs another
+ * permission); the next start of the app schedules it again.
+ */
+class UpdateJobService : JobService() {
+    @Volatile private var worker: Thread? = null
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        val app = applicationContext
+        val thread = Thread {
+            runCatching { kotlinx.coroutines.runBlocking { UpdateController.backgroundCheck(app) } }
+                .onFailure { Log.i(UPDATE_LOG_TAG, "background check failed: ${it.message}") }
+            jobFinished(params, false)
+        }
+        worker = thread
+        thread.start()
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        worker?.interrupt()
+        return false
+    }
+}
+
+internal object UpdateJob {
+    fun schedule(context: Context) {
+        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
+        if (scheduler.getPendingJob(UpdateConfig.JOB_ID) != null) return
+        val job = JobInfo.Builder(UpdateConfig.JOB_ID, ComponentName(context, UpdateJobService::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setPeriodic(UpdateCore.CHECK_EVERY_MS)
+            .build()
+        runCatching { scheduler.schedule(job) }.onFailure { Log.i(UPDATE_LOG_TAG, "could not schedule the daily check: ${it.message}") }
+    }
+
+    fun cancel(context: Context) {
+        context.getSystemService(JobScheduler::class.java)?.cancel(UpdateConfig.JOB_ID)
+    }
+}

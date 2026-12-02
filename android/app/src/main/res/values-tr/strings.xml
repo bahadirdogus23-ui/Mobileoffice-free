@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="new_spreadsheet">Yeni tablo</string>
-    <string name="privacy_note">Bu uygulamanın internet izni yok: dosyaların cihazından hiç çıkmaz.</string>
+    <string name="privacy_note">Dosyaların cihazından hiç çıkmaz. Uygulama internete yalnızca GitHub\'da kendi güncellemesini denetlemek için bağlanır; bunu kapatabilirsin.</string>
     <string name="engine_version">Motor %1$s</string>
     <string name="loading">Açılıyor…</string>
     <string name="back">Geri</string>
@@ -72,7 +72,7 @@
     <string name="all_documents">Tüm belgeler</string>
     <string name="recently_opened">Son açılanlar</string>
     <string name="all_files_title">Telefondaki tüm belgeleri göster</string>
-    <string name="all_files_body">Telefonundaki bütün Word, Excel, PowerPoint ve PDF dosyalarını listelemek için “Tüm dosyalara erişim” iznini ver ya da yalnızca seçtiğin klasörleri listele. Uygulamanın internet izni yok: dosyaların cihazından hiç çıkmaz.</string>
+    <string name="all_files_body">Telefonundaki bütün Word, Excel, PowerPoint ve PDF dosyalarını listelemek için “Tüm dosyalara erişim” iznini ver ya da yalnızca seçtiğin klasörleri listele. Dosyaların cihazından hiç çıkmaz.</string>
     <string name="all_files_button">İzin ver</string>
     <string name="cad_layers">Katmanlar</string>
     <string name="cad_dark_sheet">Koyu zemin</string>
@@ -110,7 +110,7 @@
         <item quantity="other">%1$d dosya</item>
     </plurals>
     <string name="diagnostics">Ölçümler</string>
-    <string name="diagnostics_hint">Telefonun, uygulamanın boyutu, bellek ve açılan dosyaların süreleri. Kayıtlar uygulama kapansa da saklanır, siz temizleyene kadar birikir. Geliştiricilere iletmek için “Paylaş” ya da “E-postayla bildir”e dokunun; uygulama internete hiç bağlanmaz.</string>
+    <string name="diagnostics_hint">Telefonun, uygulamanın boyutu, bellek ve açılan dosyaların süreleri. Kayıtlar uygulama kapansa da saklanır, siz temizleyene kadar birikir. Geliştiricilere iletmek için “Paylaş” ya da “E-postayla bildir”e dokunun; uygulama bunları kendiliğinden hiçbir yere göndermez.</string>
     <string name="refresh">Yenile</string>
     <string name="crash_title">Uygulama beklenmedik şekilde kapandı</string>
     <string name="crash_body">Bunun için özür dileriz. Hata raporunu geliştiriciye e-postayla iletmek ister misiniz? Rapor telefon modelini, Android ve uygulama sürümünü, son işlemleri ve hatanın teknik ayrıntısını içerir; açılabiliyorsa kapanma anının ekran görüntüsü de eklenir (ekranda belge varsa görünebilir, göndermeden önce silebilirsiniz). Göndermeyi siz yaparsınız.</string>
@@ -422,7 +422,7 @@
     <string name="buy_coffee">Bana bir kahve al</string>
     <string name="buy_coffee_hint">Türkiye için Bana Bi Coffee, yurt dışı için Buy Me a Coffee.</string>
     <string name="support_share_app">Arkadaşına öner</string>
-    <string name="support_share_text">BadoOffice: reklamsız, internetsiz, ücretsiz ofis uygulaması. %1$s</string>
+    <string name="support_share_text">BadoOffice: reklamsız, internetsiz çalışan, ücretsiz ofis uygulaması. %1$s</string>
     <string name="support_star">Projeye yıldız ver</string>
     <string name="support_report">Hata ya da öneri bildir</string>
     <string name="support_thanks">Teşekkürler! Her destek uygulamanın ücretsiz kalmasına yardım eder.</string>
@@ -432,7 +432,7 @@
     <string name="about_licenses">Açık kaynak lisansları</string>
     <string name="about_licenses_hint">Uygulamayla gelen yazı tipleri: lisanslar ve telif</string>
     <string name="about_diagnostics_hint">Açılış süreleri ve bellek; hız kontrolü için</string>
-    <string name="about_promise">İnternet izni yok, reklam yok, hesap yok, takip yok.</string>
+    <string name="about_promise">İnternet yalnızca güncelleme denetimi için (kapatılabilir); reklam yok, hesap yok, takip yok.</string>
     <string name="all_formulas">Tüm formüller</string>
     <string name="formula_search">Formül ara</string>
     <string name="formula_point_hint">Formüle eklemek için bir hücreye dokunun</string>
@@ -482,7 +482,7 @@
     <string name="about_developer">Geliştirici</string>
     <string name="about_contact">İletişim</string>
     <string name="about_purpose">Uygulamanın amacı</string>
-    <string name="about_purpose_text">BadoOffice özgür, güvenli ve ücretsiz olsun diye yapıldı. Belgeleriniz yalnızca sizindir: uygulamanın internet izni yoktur, reklam göstermez, hesap istemez ve hiçbir veri toplamaz. Word, Excel, PowerPoint, PDF, UYAP ve e-Fatura dosyalarınızı Türkçeye özen göstererek açar, düzenler ve dönüştürür. Amacı, herkesin para ödemeden ve gizliliğinden ödün vermeden güçlü bir ofis aracına sahip olmasıdır.</string>
+    <string name="about_purpose_text">BadoOffice özgür, güvenli ve ücretsiz olsun diye yapıldı. Belgeleriniz yalnızca sizindir: uygulama internete yalnızca kendi güncellemesini denetlemek için bağlanır (kapatılabilir), reklam göstermez, hesap istemez ve hiçbir veri toplamaz. Word, Excel, PowerPoint, PDF, UYAP ve e-Fatura dosyalarınızı Türkçeye özen göstererek açar, düzenler ve dönüştürür. Amacı, herkesin para ödemeden ve gizliliğinden ödün vermeden güçlü bir ofis aracına sahip olmasıdır.</string>
     <string name="home_title">Belgeler</string>
     <string name="open_short">Aç</string>
     <string name="coffee_pitch">BadoOffice bağımsız olarak geliştiriliyor: reklam yok, veri satışı yok, ücretli sürüm yok ve hep böyle kalsın istiyoruz. Bir kahve parası; yeni özelliklere, hata düzeltmelerine ve uygulamanın herkes için ücretsiz kalmasına doğrudan destek demek. Bugün işinizi kolaylaştırdıysa, bir kahveyle teşekkür etmeye ne dersiniz? ☕</string>
@@ -1023,4 +1023,49 @@
     <string name="table_clear_format">Biçimi temizle</string>
     <string name="a11y_table_cell">Satır %1$d, sütun %2$d</string>
     <string name="a11y_table_range">Satır %1$d–%2$d, sütun %3$d–%4$d</string>
+
+    <!-- Update check and self-update (ADR-0007). -->
+    <string name="update_section">Güncellemeler</string>
+    <string name="update_channel">Uygulama güncellemeleri</string>
+    <string name="update_ready_title">Yeni sürüm hazır: %1$s</string>
+    <string name="update_ready_body">Neler değiştiğini görmek ve güncellemek için dokunun.</string>
+    <string name="update_now">Güncelle</string>
+    <string name="update_later">Sonra</string>
+    <string name="update_skip">Bu sürümü atla</string>
+    <string name="update_card_body">Sizdeki sürüm: %1$s. Güncelleme belgelerinize ve ayarlarınıza dokunmaz.</string>
+    <string name="update_versions">Kurulu: %1$s\nYeni: %2$s · %3$s</string>
+    <string name="update_whats_new">Yenilikler</string>
+    <string name="update_downloading">İndiriliyor… %1$s / %2$s</string>
+    <string name="update_installing">Dosya doğrulanıyor ve kurulum başlatılıyor…</string>
+    <string name="update_install_hint">Android güncellemeyi onaylamanızı isteyecek. Açık belge olmadığı için kaydedilmemiş bir şey kaybolmaz.</string>
+    <string name="update_perm_title">Güncelleme kurmaya izin verin</string>
+    <string name="update_perm_body">Güncellemeyi kurmak için Android\'in izni gerekir: açılacak ekranda BadoOffice için “Bu kaynaktan izin ver”i (Bilinmeyen uygulamaları yükle) açın, sonra geri dönüp yeniden Güncelle\'ye dokunun.</string>
+    <string name="update_perm_open">Ayarları aç</string>
+    <string name="update_metered_title">Mobil veriyle indirilsin mi?</string>
+    <string name="update_metered_body">Wi-Fi\'ye bağlı değilsiniz. Güncelleme %1$s.</string>
+    <string name="update_metered_go">İndir</string>
+    <string name="update_metered_wait">Wi-Fi\'yi bekle</string>
+    <string name="update_signature_title">Güncelleme bu uygulamanın üzerine kurulamıyor</string>
+    <string name="update_signature_body">Bu güncelleme, telefondaki BadoOffice\'ten farklı bir anahtarla imzalanmış (örneğin uygulama başka bir kaynaktan kurulmuş); Android bu yüzden üzerine kurmuyor. BadoOffice\'i bir kez kaldırıp yeni APK\'yı sürüm sayfasından kurun. Belgeleriniz telefonda kalır, etkilenmez; uygulamanın kendi verileri (kurtarma kopyaları, son açılanlar, kayıtlı imzalar, ölçümler ve ayarlar) silinir. Kaldırmadan önce açık işlerinizi kaydedin.</string>
+    <string name="update_open_page">Sürüm sayfasını aç</string>
+    <string name="update_hash_body">İndirilen dosya yayımlanan dosyayla eşleşmedi ve silindi; hiçbir şey kurulmadı. Daha sonra yeniden deneyin.</string>
+    <string name="update_failed_download">Güncelleme indirilemedi: %1$s</string>
+    <string name="update_failed_install">Güncelleme kurulamadı: %1$s</string>
+    <string name="update_no_apk">Bu telefondaki yapı için güncelleme dosyası yok; sürüm sayfasından indirin.</string>
+    <string name="update_check">Güncellemeleri denetle</string>
+    <string name="update_checking">Denetleniyor…</string>
+    <string name="update_never">Henüz denetlenmedi</string>
+    <string name="update_last">Son denetim: %1$s · %2$s</string>
+    <string name="update_result_latest">güncel</string>
+    <string name="update_result_available">%1$s hazır</string>
+    <string name="update_result_no_apk">%1$s var, bu telefona uygun dosya yok</string>
+    <string name="update_result_failed">başarısız (%1$s)</string>
+    <string name="update_auto">Güncellemeleri otomatik denetle</string>
+    <string name="update_auto_hint">Günde en çok bir kez, yalnızca projenin GitHub sayfasından. Sizinle ya da dosyalarınızla ilgili hiçbir şey gönderilmez.</string>
+    <string name="update_wifi">Yalnızca Wi-Fi\'de indir</string>
+    <string name="update_notify">Yeni sürümü bildir</string>
+    <string name="update_notify_denied">BadoOffice için bildirimler kapalı</string>
+    <string name="update_play">Güncellemeler Google Play\'den gelir</string>
+    <string name="update_play_hint">Play Store\'dan güncelleyin.</string>
+    <string name="update_off_build">Bu yapı kendini güncellemez.</string>
 </resources>

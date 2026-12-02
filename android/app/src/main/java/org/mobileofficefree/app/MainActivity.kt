@@ -140,6 +140,14 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == Intent.ACTION_VIEW || intent?.action == Intent.ACTION_EDIT) {
             openRequest = intent.data
         }
+        // The update notification: its details open on the home screen.
+        if (intent?.getBooleanExtra(UpdateConfig.EXTRA_SHOW_UPDATE, false) == true) UpdateController.showDetails = true
+        // The emulator tests turn the automatic update check off (scripts/emulator-smoke.sh);
+        // only while USB debugging is on, so another app cannot do it.
+        if (intent?.getBooleanExtra(UpdateConfig.EXTRA_NO_UPDATE_CHECK, false) == true && UpdatePolicy.adbEnabled(this)) {
+            UpdateSettings.get(this).updateAuto(false)
+            UpdateJob.cancel(this)
+        }
     }
 }
 

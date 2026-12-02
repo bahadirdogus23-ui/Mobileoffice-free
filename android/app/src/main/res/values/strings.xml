@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name" translatable="false">BadoOffice</string>
     <string name="new_spreadsheet">New spreadsheet</string>
-    <string name="privacy_note">This app has no internet permission: your files never leave your device.</string>
+    <string name="privacy_note">Your files never leave your device. The app goes online only to check for its own updates on GitHub, and you can turn that off.</string>
     <string name="engine_version">Engine %1$s</string>
     <string name="loading">Opening…</string>
     <string name="back">Back</string>
@@ -73,7 +73,7 @@
     <string name="all_documents">All documents</string>
     <string name="recently_opened">Recently opened</string>
     <string name="all_files_title">Show all documents on this phone</string>
-    <string name="all_files_body">To list every Word, Excel, PowerPoint and PDF file on your phone, allow “All files access”, or list only the folders you pick. The app has no internet permission: your files never leave your device.</string>
+    <string name="all_files_body">To list every Word, Excel, PowerPoint and PDF file on your phone, allow “All files access”, or list only the folders you pick. Your files never leave your device.</string>
     <string name="all_files_button">Allow access</string>
     <string name="cad_layers">Layers</string>
     <string name="cad_dark_sheet">Dark sheet</string>
@@ -111,7 +111,7 @@
         <item quantity="other">%1$d files</item>
     </plurals>
     <string name="diagnostics">Measurements</string>
-    <string name="diagnostics_hint">Your phone, the app size, memory and how long files took to open. Records are kept when the app closes and gather until you clear them. Tap “Share” or “Report by email” to send them to the developers; the app itself never goes online.</string>
+    <string name="diagnostics_hint">Your phone, the app size, memory and how long files took to open. Records are kept when the app closes and gather until you clear them. Tap “Share” or “Report by email” to send them to the developers; the app never sends them by itself.</string>
     <string name="refresh">Refresh</string>
     <string name="crash_title">The app closed unexpectedly</string>
     <string name="crash_body">Sorry about that. Would you like to e-mail the report to the developer? It holds the phone model, Android and app versions, the last steps and the technical detail of the error; when one could be taken, a picture of the screen at the crash is attached (a document on screen may show; you can remove it before sending). You do the sending.</string>
@@ -423,7 +423,7 @@
     <string name="buy_coffee">Buy me a coffee</string>
     <string name="buy_coffee_hint">Bana Bi Coffee for Turkey, Buy Me a Coffee from abroad.</string>
     <string name="support_share_app">Tell a friend</string>
-    <string name="support_share_text">BadoOffice: a free office app with no ads and no internet. %1$s</string>
+    <string name="support_share_text">BadoOffice: a free office app with no ads that works offline. %1$s</string>
     <string name="support_star">Star the project</string>
     <string name="support_report">Report a problem or idea</string>
     <string name="support_thanks">Thank you! Every bit of support helps the app stay free.</string>
@@ -433,7 +433,7 @@
     <string name="about_licenses">Open source licences</string>
     <string name="about_licenses_hint">Fonts shipped with the app: licences and copyright</string>
     <string name="about_diagnostics_hint">Opening times and memory, for checking speed</string>
-    <string name="about_promise">No internet permission, no ads, no account, no tracking.</string>
+    <string name="about_promise">Internet only for update checks (can be turned off); no ads, no account, no tracking.</string>
     <string name="all_formulas">All formulas</string>
     <string name="formula_search">Search formulas</string>
     <string name="formula_point_hint">Tap a cell to put it in the formula</string>
@@ -483,7 +483,7 @@
     <string name="about_developer">Developer</string>
     <string name="about_contact">Contact</string>
     <string name="about_purpose">Why this app</string>
-    <string name="about_purpose_text">BadoOffice was made to be free, safe and at no cost. Your documents are yours alone: the app has no internet permission, shows no ads, asks for no account and collects nothing. It opens, edits and converts Word, Excel, PowerPoint, PDF, UYAP and e-invoice files with care for Turkish, so that everyone can have a capable office tool without paying and without giving up their privacy.</string>
+    <string name="about_purpose_text">BadoOffice was made to be free, safe and at no cost. Your documents are yours alone: the app goes online only to check for its own updates (you can turn that off), shows no ads, asks for no account and collects nothing. It opens, edits and converts Word, Excel, PowerPoint, PDF, UYAP and e-invoice files with care for Turkish, so that everyone can have a capable office tool without paying and without giving up their privacy.</string>
     <string name="home_title">Documents</string>
     <string name="open_short">Open</string>
     <string name="coffee_pitch">BadoOffice is made independently, with no ads, no selling of data and no paid version — and it should stay that way. The price of a coffee goes straight into new features, fixes and keeping the app free for everyone. If it made your work easier today, how about thanking it with a coffee? ☕</string>
@@ -1024,4 +1024,49 @@
     <string name="table_clear_format">Clear formatting</string>
     <string name="a11y_table_cell">Row %1$d, column %2$d</string>
     <string name="a11y_table_range">Rows %1$d–%2$d, columns %3$d–%4$d</string>
+
+    <!-- Update check and self-update (ADR-0007). -->
+    <string name="update_section">Updates</string>
+    <string name="update_channel">App updates</string>
+    <string name="update_ready_title">New version ready: %1$s</string>
+    <string name="update_ready_body">Tap to see what changed and update.</string>
+    <string name="update_now">Update</string>
+    <string name="update_later">Later</string>
+    <string name="update_skip">Skip this version</string>
+    <string name="update_card_body">You have %1$s. Updating keeps your documents and settings.</string>
+    <string name="update_versions">Installed: %1$s\nNew: %2$s · %3$s</string>
+    <string name="update_whats_new">What’s new</string>
+    <string name="update_downloading">Downloading… %1$s of %2$s</string>
+    <string name="update_installing">Checking the file and starting the installation…</string>
+    <string name="update_install_hint">Android will ask you to confirm the update. No document is open, so nothing unsaved is lost.</string>
+    <string name="update_perm_title">Allow installing updates</string>
+    <string name="update_perm_body">Android needs your permission to install the update: on the next screen turn on “Allow from this source” for BadoOffice (Install unknown apps), then come back and tap Update again.</string>
+    <string name="update_perm_open">Open settings</string>
+    <string name="update_metered_title">Download on mobile data?</string>
+    <string name="update_metered_body">You are not on Wi-Fi. The update is %1$s.</string>
+    <string name="update_metered_go">Download</string>
+    <string name="update_metered_wait">Wait for Wi-Fi</string>
+    <string name="update_signature_title">The update cannot be installed over this app</string>
+    <string name="update_signature_body">This update is signed with a different key than the BadoOffice on your phone (for example, it was installed from another source), so Android will not install it over it. Uninstall BadoOffice once, then install the new APK from the release page. Your documents stay on the phone and are not affected; the app’s own data (recovery copies, recent files, saved signatures, measurements and settings) is removed. Save any open work before uninstalling.</string>
+    <string name="update_open_page">Open release page</string>
+    <string name="update_hash_body">The downloaded file did not match the published one and was deleted; nothing was installed. Try again later.</string>
+    <string name="update_failed_download">The update could not be downloaded: %1$s</string>
+    <string name="update_failed_install">The update could not be installed: %1$s</string>
+    <string name="update_no_apk">There is no update file for this phone’s build; download it from the release page.</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_never">Not checked yet</string>
+    <string name="update_last">Last check: %1$s · %2$s</string>
+    <string name="update_result_latest">up to date</string>
+    <string name="update_result_available">%1$s available</string>
+    <string name="update_result_no_apk">%1$s exists, but no file for this phone</string>
+    <string name="update_result_failed">failed (%1$s)</string>
+    <string name="update_auto">Check for updates automatically</string>
+    <string name="update_auto_hint">At most once a day, only from the project’s GitHub page. Nothing about you or your files is sent.</string>
+    <string name="update_wifi">Download on Wi-Fi only</string>
+    <string name="update_notify">Notify about new versions</string>
+    <string name="update_notify_denied">Notifications are off for BadoOffice</string>
+    <string name="update_play">Updates come from Google Play</string>
+    <string name="update_play_hint">Update in the Play Store.</string>
+    <string name="update_off_build">This build does not update itself.</string>
 </resources>

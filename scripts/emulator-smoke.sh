@@ -194,6 +194,8 @@ OUT=$3
 
 PKG=org.mobileofficefree.app
 ACTIVITY=$PKG/.MainActivity
+# Intent extra that turns the automatic update check off (UpdateConfig.EXTRA_NO_UPDATE_CHECK).
+NO_UPDATE_CHECK=$PKG.extra.NO_UPDATE_CHECK
 DEVICE_DIR=/sdcard/Download/.mo-smoke
 URI_BASE=content://$PKG.files/storage/Download/.mo-smoke
 OPEN_TIMEOUT=${SMOKE_OPEN_TIMEOUT:-60}
@@ -818,7 +820,10 @@ launch_home() {
     sh_adb am force-stop "$PKG" || true
     mark=$(log_mark)
     started=$(now_ms)
-    sh_adb am start -W -n "$ACTIVITY" > "$OUT/$step.am.txt" 2>&1 || true
+    # The extra turns the app's automatic update check off (docs/adr/0007; honoured only while
+    # USB debugging is on). The check also never runs in the first hour after the first start,
+    # which covers the passes that clear the app's data (`pm clear`).
+    sh_adb am start -W -n "$ACTIVITY" --ez "$NO_UPDATE_CHECK" true > "$OUT/$step.am.txt" 2>&1 || true
     am_times "$OUT/$step.am.txt"
     M_BUDGET=$OPEN_BUDGET
     while [ $(($(now_ms) - started)) -lt 30000 ]; do

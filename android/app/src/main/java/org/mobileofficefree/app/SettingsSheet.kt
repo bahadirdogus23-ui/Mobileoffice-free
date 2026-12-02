@@ -1,6 +1,9 @@
 package org.mobileofficefree.app
 
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -168,6 +171,7 @@ fun SettingsSheet(
                     Item(BadoIcons.Person, TileTone.NEUTRAL, stringResource(R.string.about_developer), Support.DEVELOPER)
                     Item(BadoIcons.Mail, TileTone.NEUTRAL, stringResource(R.string.about_contact), Support.EMAIL) { Support.mail(context) }
                     Item(BadoIcons.Info, TileTone.NEUTRAL, stringResource(R.string.about_version), version)
+                    UpdateRows()
                     Item(BadoIcons.Layers, TileTone.NEUTRAL, stringResource(R.string.about_engines), engineVersion)
                     Item(BadoIcons.Seal, TileTone.NEUTRAL, stringResource(R.string.about_licenses), stringResource(R.string.about_licenses_hint)) { licenses = true }
                     Item(BadoIcons.Pulse, TileTone.NEUTRAL, stringResource(R.string.diagnostics), stringResource(R.string.about_diagnostics_hint)) {
@@ -289,6 +293,57 @@ private fun Toggle(icon: ImageVector, tone: TileTone, title: String, hint: Strin
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
     )
+}
+
+/**
+ * Settings → About: "Check for updates" with the last check's time and result, and the update
+ * choices (ADR-0007). A build installed from Google Play, or made without self-update, says where
+ * its updates come from instead.
+ */
+@Composable
+private fun UpdateRows() {
+    val context = LocalContext.current
+    val allowed = remember { UpdatePolicy.selfUpdateAllowed(context) }
+    if (!allowed) {
+        val fromPlay = remember { UpdatePolicy.installedByPlay(context) }
+        if (fromPlay) {
+            Item(BadoIcons.Download, TileTone.NEUTRAL, stringResource(R.string.update_play), stringResource(R.string.update_play_hint)) {
+                Support.open(context, "https://play.google.com/store/apps/details?id=" + context.packageName)
+            }
+        } else {
+            Item(BadoIcons.Download, TileTone.NEUTRAL, stringResource(R.string.update_section), stringResource(R.string.update_off_build))
+        }
+        return
+    }
+    val updates = remember { UpdateSettings.get(context) }
+    var notifyGranted by remember { mutableStateOf(UpdateNotifier.allowed(context)) }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notifyGranted = granted
+        updates.updateNotify(granted)
+    }
+    Item(BadoIcons.Download, TileTone.NEUTRAL, stringResource(R.string.update_check), updateStatusText()) {
+        UpdateController.checkFromSettings(context)
+    }
+    Toggle(BadoIcons.History, TileTone.NEUTRAL, stringResource(R.string.update_auto), stringResource(R.string.update_auto_hint), updates.auto, true) { on ->
+        updates.updateAuto(on)
+        if (on) UpdateJob.schedule(context) else UpdateJob.cancel(context)
+    }
+    Toggle(BadoIcons.Pulse, TileTone.NEUTRAL, stringResource(R.string.update_wifi), null, updates.wifiOnly, true, updates::updateWifiOnly)
+    Toggle(
+        BadoIcons.Megaphone,
+        TileTone.NEUTRAL,
+        stringResource(R.string.update_notify),
+        if (updates.notify && !notifyGranted) stringResource(R.string.update_notify_denied) else null,
+        updates.notify && notifyGranted,
+        true,
+    ) { on ->
+        // Android 13+ asks for the notification permission only now, when the person wants them.
+        if (on && !notifyGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            updates.updateNotify(on)
+        }
+    }
 }
 
 /** Folder of the licence texts shipped with the bundled fonts (`assets/fonts/LICENSES`). */

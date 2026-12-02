@@ -154,7 +154,12 @@ kısma** ile çekin, 9:16'ya kırpın (ör. 1080×2400 olan yeni telefon görün
 ## 5. Play Console formları (yanıtlar hazır)
 
 - **Veri güvenliği:** “Uygulama kullanıcı verisi topluyor ya da paylaşıyor mu?” → **Hayır.**
-  İnternet izni yok; hiçbir veri cihazdan çıkmaz.
+  Play paketi `-Pmo.selfUpdate=false` ile derlenir (CI'daki `bundleRelease` adımı): güncelleme denetimi
+  kapalıdır ve manifestte `INTERNET`, `ACCESS_NETWORK_STATE`, `REQUEST_INSTALL_PACKAGES`,
+  `POST_NOTIFICATIONS` izinleri **yoktur**; hiçbir veri cihazdan çıkmaz. Yüklemeden önce doğrulayın:
+  `aapt2 dump permissions` (ya da bundletool ile çıkarılan APK) bu dört izni göstermemelidir.
+  GitHub yapılarındaki güncelleme denetimi Play paketinde olmadığı için bu yanıtı değiştirmez
+  (ADR-0007). İleride Play paketine internet gerektiren bir şey eklenirse bu yanıt yeniden ele alınmalıdır.
 - **Reklam içeriyor mu?** → Hayır.
 - **İçerik derecelendirmesi:** Yardımcı/verimlilik uygulaması; şiddet, cinsellik, kumar yok →
   “Herkes / 3+”.
@@ -168,6 +173,22 @@ kısma** ile çekin, 9:16'ya kırpın (ör. 1080×2400 olan yeni telefon görün
   seçerek çalışmaya devam eder.
 - **Bağış bağlantısı (“Bana bir kahve al”):** sahibinin kararıyla Play sürümünde de kalır.
   İncelemede ödeme politikasıyla ilgili uyarı gelirse bu bağlantı Play sürümünden kaldırılır.
+
+## 5a. Kendini güncelleme ve Play politikası
+
+Google Play, Play dışından kendini güncelleyen uygulamaları yasaklar (Cihaz ve Ağ Kötüye Kullanımı
+politikası) ve `REQUEST_INSTALL_PACKAGES` iznini ayrıca beyana bağlar. Bu yüzden:
+
+- **Derleme bayrağı:** `-Pmo.selfUpdate=false` → `BuildConfig.SELF_UPDATE = false` ve
+  `android/app/src/selfUpdate/AndroidManifest.xml` (internet, kurulum, ağ durumu, bildirim izinleri,
+  günlük denetim işi ve kurulum alıcısı) manifeste **eklenmez**. CI'daki Play paketi (`.aab`) böyle
+  derlenir; GitHub'a konan APK'lar bayraksız (güncellemeli) derlenir. Elle paket yaparken:
+  `./gradlew bundleRelease -Pmo.abiSplits=false -Pmo.selfUpdate=false`.
+- **Çalışma anı denetimi:** Uygulamayı Play kurduysa (`getInstallSourceInfo().installingPackageName ==
+  "com.android.vending"`) güncelleme kodu yine çalışmaz; Ayarlar › Hakkında yalnız "Güncellemeler
+  Google Play'den gelir · Play Store'dan güncelleyin" gösterir (`UpdatePolicy.selfUpdateAllowed`).
+- **İmza:** Play sürümü Play'in uygulama imzalama anahtarıyla imzalanır, GitHub APK'ları depodaki debug
+  anahtarıyla. İkisi birbirinin üzerine kurulmaz; Play'den kuran kişi güncellemeleri hep Play'den alır.
 
 ## 6. Yayın sırası
 
