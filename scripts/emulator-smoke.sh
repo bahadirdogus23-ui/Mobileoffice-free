@@ -135,7 +135,9 @@
 # (⋮, the one beside the name) opens its action sheet → "Rename": the dialog's field must show the
 # whole name with the base selected, so typing "mo-files-renamed" gives "mo-files-renamed.txt"; its
 # "Rename" button, then the device's folder must have the new name and not the old one, and the
-# keyboard must be gone within 3 s of the dialog closing ("keyboard"). Then ⋮ →
+# keyboard must be gone within 3 s of the dialog closing ("keyboard"; the input method's window in
+# `dumpsys window` and mInputShown/mImeWindowVis, never the input method's lagging
+# mIsInputViewShown, and the dumpsys lines go to the job log). Then ⋮ →
 # "Delete": the confirmation must come up with the file still there; "Move to trash" (or "Delete
 # permanently") and Android's own "Allow" if it asks; the file must be gone from the folder (moved to
 # ".trashed-…" by the trash; with "All files access" the app trashes it itself, without a system
