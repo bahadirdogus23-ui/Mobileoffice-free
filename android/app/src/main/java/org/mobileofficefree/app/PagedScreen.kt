@@ -804,7 +804,11 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                                 }
                                 PdfSelectionHandles(pdf, i, sel.rects)
                             }
-                            slides?.picked?.takeIf { slides.editing && it.first == i }?.let { (_, o) ->
+                            slides?.picked?.takeIf { slides.editing && it.first == i && slides.tableSheet }?.let {
+                                // The "Tablo" sheet is open: touches on the table select cells.
+                                TableSelectionOverlay(slides, w)
+                            }
+                            slides?.picked?.takeIf { slides.editing && it.first == i && !slides.tableSheet }?.let { (_, o) ->
                                 // Until the object's own look is drawn, a piece of the page follows the fingers.
                                 val quick = remember(o, bmp) {
                                     bmp?.let { croppedLook(it, o.x / w, o.y / h, (o.x + o.width) / w, (o.y + o.height) / h) }
@@ -880,7 +884,9 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
-                    if (slides.picked != null) {
+                    if (slides.tableSheet) {
+                        SlideTableSheet(slides)
+                    } else if (slides.picked != null) {
                         SlideObjectBar(slides)
                     } else Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         val at = current - 1
