@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -113,20 +114,20 @@ fun snapLabel(kind: String): Int? = when (kind) {
 /** The words results, the list and the export use, in the app's language. */
 @Composable
 fun rememberMeasureWords(): MeasureWords {
-    val context = LocalContext.current
+    val res = LocalResources.current
     val config = LocalConfiguration.current
-    return remember(config) {
+    return remember(config, res) {
         MeasureWords(
-            kinds = MeasureKinds.associateWith { context.getString(measureKindLabel(it)) },
-            header = context.getString(R.string.measure_csv_header).split(';'),
-            length = context.getString(R.string.measure_length),
-            area = context.getString(R.string.measure_area),
-            perimeter = context.getString(R.string.measure_perimeter),
-            angle = context.getString(R.string.measure_angle),
-            reflex = context.getString(R.string.measure_reflex),
-            radius = context.getString(R.string.measure_radius),
-            diameter = context.getString(R.string.measure_diameter),
-            slope = context.getString(R.string.measure_slope),
+            kinds = MeasureKinds.associateWith { res.getString(measureKindLabel(it)) },
+            header = res.getString(R.string.measure_csv_header).split(';'),
+            length = res.getString(R.string.measure_length),
+            area = res.getString(R.string.measure_area),
+            perimeter = res.getString(R.string.measure_perimeter),
+            angle = res.getString(R.string.measure_angle),
+            reflex = res.getString(R.string.measure_reflex),
+            radius = res.getString(R.string.measure_radius),
+            diameter = res.getString(R.string.measure_diameter),
+            slope = res.getString(R.string.measure_slope),
         )
     }
 }
