@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
 import android.text.format.Formatter
+import android.view.View
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,11 +54,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
@@ -683,6 +687,13 @@ fun FileActionSheet(files: List<FileTarget>, available: List<FileAction>, onPick
     }
 }
 
+/** The dialog window's focus owner, keyboard controller and view, as its content last saw them. */
+private class DialogWindowRefs {
+    var focus: FocusManager? = null
+    var keyboard: SoftwareKeyboardController? = null
+    var view: View? = null
+}
+
 @Composable
 private fun RenameDialog(target: FileTarget, actions: FileActions) {
     // The name without its extension is selected, so typing replaces just that.
@@ -702,12 +713,20 @@ private fun RenameDialog(target: FileTarget, actions: FileActions) {
     // gone, and with it up the home screen hides its header (the segments, the trash) and bottom
     // bar. Closed here, on the screen's own window, once the dialog has left.
     // The keyboard is hidden from the dialog's own window first (focus cleared, then the
-    // controller asked), before the dialog is told to go: once its window is gone, a request from
-    // another window is ignored while the keyboard still serves the old one.
+    // controller and the input method manager asked), before the dialog is told to go: once its
+    // window is gone, a request from another window is ignored while the keyboard still serves
+    // the old one. The dialog's window has its own focus owner, keyboard controller and view,
+    // read inside its content ([DialogWindowRefs]); the ones read here belong to the screen's
+    // window, and asking them while the dialog's field has the keyboard does nothing.
+    val dialogRefs = remember { DialogWindowRefs() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
     val closeKeyboard: () -> Unit = {
-        focusManager.clearFocus(force = true)
+        dialogRefs.focus?.clearFocus(force = true)
+        dialogRefs.keyboard?.hide()
+        dialogRefs.view?.let { v ->
+            v.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(v.windowToken, 0)
+        }
         keyboard?.hide()
     }
     val confirm: () -> Unit = {
@@ -731,6 +750,12 @@ private fun RenameDialog(target: FileTarget, actions: FileActions) {
             }
             hostView.post(hide)
             hostView.postDelayed(hide, 300)
+            // What the screen's window sees a moment later, for the emulator smoke's log (logcat -s BadoFiles).
+            hostView.postDelayed({
+                val insets = androidx.core.view.ViewCompat.getRootWindowInsets(hostView)
+                val shown = insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+                Log.i(FILES_LOG_TAG, "rename dialog closed: keyboard visible on the screen's window 800 ms later: $shown")
+            }, 800)
         }
     }
     val problemText = when (problem) {
@@ -745,6 +770,15 @@ private fun RenameDialog(target: FileTarget, actions: FileActions) {
         onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.rename_title)) },
         text = {
+            // Composed in the dialog's own window: its focus owner, keyboard controller and view.
+            val dialogFocus = LocalFocusManager.current
+            val dialogKeyboard = LocalSoftwareKeyboardController.current
+            val dialogView = LocalView.current
+            SideEffect {
+                dialogRefs.focus = dialogFocus
+                dialogRefs.keyboard = dialogKeyboard
+                dialogRefs.view = dialogView
+            }
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = value,
