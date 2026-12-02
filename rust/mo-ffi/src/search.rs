@@ -247,17 +247,19 @@ pub fn search_snippet(text: String, query: String, context: u32) -> Option<Searc
     let before = &text[..start];
     let after = &text[end..];
     let mut from = before.char_indices().rev().nth(context.saturating_sub(1)).map_or(0, |(i, _)| i);
-    if from > 0 && !before[..from].ends_with(char::is_whitespace) {
-        // Start at a word: after the first space in the part shown, when there is one.
-        if let Some(sp) = before[from..].find(char::is_whitespace) {
-            from += sp + before[from..][sp..].chars().next().map_or(0, char::len_utf8);
-        }
+    // Start at a word: after the first space in the part shown, when there is one.
+    if from > 0
+        && !before[..from].ends_with(char::is_whitespace)
+        && let Some(sp) = before[from..].find(char::is_whitespace)
+    {
+        from += sp + before[from..][sp..].chars().next().map_or(0, char::len_utf8);
     }
     let mut to = after.char_indices().nth(context).map_or(after.len(), |(i, _)| i);
-    if to < after.len() && !after[to..].starts_with(char::is_whitespace) {
-        if let Some(sp) = after[..to].rfind(char::is_whitespace) {
-            to = sp;
-        }
+    if to < after.len()
+        && !after[to..].starts_with(char::is_whitespace)
+        && let Some(sp) = after[..to].rfind(char::is_whitespace)
+    {
+        to = sp;
     }
     let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut b = flat(&before[from..]);
