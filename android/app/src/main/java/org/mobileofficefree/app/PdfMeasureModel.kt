@@ -115,7 +115,7 @@ class PdfMeasureModel(
         kind = k
     }
 
-    fun setUnits(u: MeasureUnits) {
+    fun changeUnits(u: MeasureUnits) {
         units = u
         save()
     }

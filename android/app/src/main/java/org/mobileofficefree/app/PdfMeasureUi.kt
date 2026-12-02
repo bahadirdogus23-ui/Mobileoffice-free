@@ -669,11 +669,11 @@ private fun PdfScaleSheet(model: PdfMeasureModel, page: Int, pageSize: Pair<Floa
                 }, icon = BadoIcons.Trash, kind = BadoButtonKind.DANGER)
             }
             BadoSectionLabel(stringResource(R.string.units_length))
-            Segmented(PdfLengthUnits.map { MeasureFormat.lengthSymbol(it) }, PdfLengthUnits.indexOf(u.length), { model.setUnits(u.copy(length = PdfLengthUnits[it])) })
+            Segmented(PdfLengthUnits.map { MeasureFormat.lengthSymbol(it) }, PdfLengthUnits.indexOf(u.length), { model.changeUnits(u.copy(length = PdfLengthUnits[it])) })
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.units_decimals, u.decimals), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                BadoIconButton(BadoIcons.Minus, stringResource(R.string.units_decimals, u.decimals - 1), onClick = { model.setUnits(u.copy(decimals = (u.decimals - 1).coerceAtLeast(0))) }, enabled = u.decimals > 0)
-                BadoIconButton(BadoIcons.Plus, stringResource(R.string.units_decimals, u.decimals + 1), onClick = { model.setUnits(u.copy(decimals = (u.decimals + 1).coerceAtMost(6))) }, enabled = u.decimals < 6)
+                BadoIconButton(BadoIcons.Minus, stringResource(R.string.units_decimals, u.decimals - 1), onClick = { model.changeUnits(u.copy(decimals = (u.decimals - 1).coerceAtLeast(0))) }, enabled = u.decimals > 0)
+                BadoIconButton(BadoIcons.Plus, stringResource(R.string.units_decimals, u.decimals + 1), onClick = { model.changeUnits(u.copy(decimals = (u.decimals + 1).coerceAtMost(6))) }, enabled = u.decimals < 6)
             }
             Spacer(Modifier.size(16.dp))
         }
