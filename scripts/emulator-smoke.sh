@@ -1072,6 +1072,22 @@ hide_keyboard() {
     sleep 1
 }
 
+# collapse_shade: closes the notification shade / quick settings if a stray swipe opened them
+# (a downward swipe while the launcher was in front does that); later steps can't see the app.
+collapse_shade() {
+    sh_adb cmd statusbar collapse > /dev/null 2>&1 || true
+}
+
+# app_to_front: brings the app back if something else is in front (shade, launcher, a dialog of
+# another app), without starting a new task.
+app_to_front() {
+    collapse_shade
+    if ! sh_adb dumpsys window 2> /dev/null | grep -E 'mCurrentFocus' | grep -q "$PKG"; then
+        sh_adb monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1 || true
+        sleep 2
+    fi
+}
+
 # drag_up: a slow drag from low on the screen upward (expands a bottom sheet, then scrolls it).
 drag_up() {
     local w h
@@ -2562,6 +2578,7 @@ shots_forget_samples() {
 }
 
 shots_pass() {
+    collapse_shade
     local elapsed locale
     : > "$SHOTS_LOG"
     if [ ! -s "$SHOTS_STORE/shots.tsv" ]; then
@@ -2744,6 +2761,7 @@ files_segment() {
             return
         fi
         [ "$try" -lt 3 ] || break
+        app_to_front
         hide_keyboard
         w=$(screen_width)
         h=$(screen_height)
@@ -2843,6 +2861,7 @@ files_cleanup() {
 # the device's folder must show the new name, then no file by that name (the trash keeps it as
 # ".trashed-…"). The app indexes the pushed file itself on its first scan ("All files access").
 files_pass() {
+    collapse_shade
     local xml at deadline trashed how sys
     FILES_HOW=""
     : > "$FILES_LOG"
