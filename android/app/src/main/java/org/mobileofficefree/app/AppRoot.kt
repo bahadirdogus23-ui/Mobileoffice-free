@@ -49,7 +49,11 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
     var cadNotesSeen by remember(cad.state?.uri) { mutableStateOf(false) }
     var showDiagnostics by remember { mutableStateOf(false) }
     // A crash report from the last run, offered once for sharing.
-    var crashReport by remember { mutableStateOf(Diagnostics.takeCrashReport(context)) }
+    // Read off the main thread: file access must not hold up the first frames.
+    var crashReport by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { Diagnostics.takeCrashReport(context) }?.let { crashReport = it }
+    }
 
     val scope = rememberCoroutineScope()
     // "Edit" on the home list: the file whose screen opens straight in its editing mode.

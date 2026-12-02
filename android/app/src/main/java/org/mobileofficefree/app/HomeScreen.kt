@@ -64,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -173,7 +174,7 @@ private data class HomeItem(
     val progress: Int,
 ) {
     /** The name folded for search, worked out once per row rather than on every keystroke. */
-    val foldedName: String by lazy(LazyThreadSafetyMode.NONE) { name.searchFold() }
+    val foldedName: String by lazy(LazyThreadSafetyMode.PUBLICATION) { name.searchFold() }
 
     fun target() = FileTarget(uri, name, kind, size, date)
 }
@@ -186,6 +187,49 @@ private val releasesSelection = setOf(FileAction.OPEN, FileAction.EDIT, FileActi
 
 /** The "source" segment that shows the app's view of Android's trash (after "All documents" and "Recently opened"). */
 private const val SOURCE_TRASH = 2
+
+/** Lists up to this long are filtered and sorted on the main thread; longer ones on a worker thread. */
+private const val CHEAP_LIST = 400
+
+/** How long the empty home screen waits before it asks for the engines' version (and so loads them). */
+private const val ENGINE_VERSION_DELAY_MS = 2500L
+
+/** What [rememberComputed] last worked out, and for which keys. */
+private class Computed<T>(val keys: List<Any?>, val value: T)
+
+/** Holds [rememberComputed]'s current value between compositions (not state: reading it never recomposes). */
+private class ComputedBox<T> {
+    var keys: List<Any?>? = null
+    var value: T? = null
+}
+
+/**
+ * [compute] for [keys], remembered. While [cheap] (or the first time) it runs here, at once, as
+ * `remember(keys)` would; otherwise on a worker thread, and the screen keeps the last value until
+ * the new one is ready. Startup and a rescan of thousands of files then never sort on the main thread.
+ */
+@Composable
+private fun <T> rememberComputed(vararg keys: Any?, cheap: Boolean, compute: () -> T): T {
+    val keyList = keys.toList()
+    val box = remember { ComputedBox<T>() }
+    var ready by remember { mutableStateOf<Computed<T>?>(null) }
+    val done = ready
+    if (done != null && done.keys == keyList && box.keys != keyList) {
+        box.value = done.value
+        box.keys = keyList
+    }
+    if (box.keys != keyList && (cheap || box.keys == null)) {
+        box.value = compute()
+        box.keys = keyList
+    }
+    LaunchedEffect(keyList) {
+        if (box.keys == keyList) return@LaunchedEffect
+        val value = withContext(Dispatchers.Default) { compute() }
+        ready = Computed(keyList, value)
+    }
+    @Suppress("UNCHECKED_CAST")
+    return box.value as T
+}
 
 /** Families whose contents "Search in files" can read. */
 private val searchableKinds = setOf(DocumentKind.WORD, DocumentKind.SHEET, DocumentKind.SLIDES, DocumentKind.PDF, DocumentKind.TEXT)
@@ -402,7 +446,10 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
     // Built again only when a list changes, not on every recomposition (choosing rows, menus,
     // search progress): the device list can hold thousands of files.
     val listsDeviceNow = source == 0 && listsDevice
-    val items = remember(files, device, listsDeviceNow) {
+    // A list of thousands of files is mapped, filtered and sorted off the main thread
+    // (rememberComputed); a short one (recently opened files) at once, as before.
+    val big = listsDeviceNow && (device?.size ?: 0) > CHEAP_LIST
+    val items = rememberComputed(files, device, listsDeviceNow, cheap = !big) {
         val recent = files.orEmpty()
         if (listsDeviceNow) {
             val progressOf = recent.associate { it.uri to it.progress }
@@ -418,13 +465,13 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
     }
     var sortMenu by remember { mutableStateOf(false) }
     val trashShown = remember(home.trash, needle) { home.trash.orEmpty().filter { needle.isEmpty() || needle in it.name.searchFold() } }
-    val family = remember(items, current, extra) {
+    val family = rememberComputed(items, current, extra, cheap = items.size <= CHEAP_LIST) {
         items.filter {
             (current.kind == null || it.kind == current.kind) &&
                 (current.kind != null || extra == null || extra.matches(it))
         }
     }
-    val shown = remember(family, needle, sort) {
+    val shown = rememberComputed(family, needle, sort, cheap = family.size <= CHEAP_LIST) {
         (if (needle.isEmpty()) family else family.filter { needle in it.foldedName }).sortedBy(sort)
     }
     // One date format for every row (made again when the configuration, and so the language, changes).
@@ -440,7 +487,11 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
             newFile.launch(CreateFile.Request("${t.fileName}.${t.ext}", mime))
         }
     }
-    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // Read through derivedStateOf: the screen recomposes when the keyboard opens or closes, not
+    // on every frame of its animation.
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     Scaffold(
         modifier = Modifier.imePadding(),
         snackbarHost = { SnackbarHost(actions.snackbar) },
@@ -782,7 +833,13 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                                 modifier = Modifier.fillMaxWidth().padding(32.dp),
                             )
                         } else if (shown.isEmpty() && files != null && !(source == 0 && listsDevice && device == null)) {
-                            LaunchedEffect(Unit) { onNeedEngineVersion() }
+                            LaunchedEffect(Unit) {
+                                // Loading the engines' library (tens of MB) holds the system linker
+                                // while it maps; started once the first frames are drawn, so the
+                                // graphics driver's own loading never waits behind it.
+                                kotlinx.coroutines.delay(ENGINE_VERSION_DELAY_MS)
+                                onNeedEngineVersion()
+                            }
                             EmptyState(engineVersion)
                         }
                     }

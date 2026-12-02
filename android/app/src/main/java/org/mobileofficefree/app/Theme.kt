@@ -89,11 +89,20 @@ class ThemeSettings private constructor(context: Context) {
     var homeLayout by mutableStateOf(HomeLayout.entries.firstOrNull { it.name == prefs.getString(HOME_LAYOUT, null) } ?: HomeLayout.LIST)
         private set
 
-    private val saved = context.applicationContext.getSharedPreferences("appearance_profiles", Context.MODE_PRIVATE)
-    internal var profiles by mutableStateOf(saved.all.mapNotNull { (name, value) ->
-        (value as? String)?.let(AppearanceProfile::decode)?.let { name to it }
-    }.toMap())
-        private set
+    private val app = context.applicationContext
+
+    /** The saved looks ("Temalarım"): their file is read only when first shown, not at startup. */
+    private val saved by lazy { app.getSharedPreferences("appearance_profiles", Context.MODE_PRIVATE) }
+    private val savedProfiles by lazy {
+        mutableStateOf(
+            saved.all.mapNotNull { (name, value) -> (value as? String)?.let(AppearanceProfile::decode)?.let { name to it } }.toMap(),
+        )
+    }
+    internal var profiles: Map<String, AppearanceProfile>
+        get() = savedProfiles.value
+        private set(value) {
+            savedProfiles.value = value
+        }
 
     internal fun currentProfile() = AppearanceProfile(look, mode, customAccent, customTint, roundness, compact, typeSize, toolLabels, homeLayout)
 
