@@ -272,7 +272,7 @@ private fun DrawScope.drawMeasurement(
  */
 fun DrawScope.drawSnapMarker(kind: String, c: Offset, color: Color, r: Float, width: Float) {
     val stroke = Stroke(width)
-    fun poly(vararg p: Offset) = Path().apply {
+    fun poly(p: List<Offset>) = Path().apply {
         moveTo(p[0].x, p[0].y)
         for (q in p.drop(1)) lineTo(q.x, q.y)
         close()
@@ -283,7 +283,7 @@ fun DrawScope.drawSnapMarker(kind: String, c: Offset, color: Color, r: Float, wi
             drawRect(color, c - Offset(r, r), Size(2 * r, 2 * r), style = stroke)
             drawCircle(color, radius = width, center = c)
         }
-        "Midpoint" -> drawPath(poly(Offset(c.x, c.y - r), Offset(c.x + r, c.y + r * 0.8f), Offset(c.x - r, c.y + r * 0.8f)), color, style = stroke)
+        "Midpoint" -> drawPath(poly(listOf(Offset(c.x, c.y - r), Offset(c.x + r, c.y + r * 0.8f), Offset(c.x - r, c.y + r * 0.8f))), color, style = stroke)
         "Center" -> drawCircle(color, radius = r, center = c, style = stroke)
         "Node" -> {
             drawCircle(color, radius = r, center = c, style = stroke)
@@ -294,8 +294,8 @@ fun DrawScope.drawSnapMarker(kind: String, c: Offset, color: Color, r: Float, wi
             drawLine(color, c - Offset(r, r), c + Offset(r, r), width * 1.3f)
             drawLine(color, c + Offset(-r, r), c + Offset(r, -r), width * 1.3f)
         }
-        "Nearest" -> drawPath(poly(Offset(c.x - r, c.y - r), Offset(c.x + r, c.y - r), Offset(c.x - r, c.y + r), Offset(c.x + r, c.y + r)), color, style = stroke)
-        "Quadrant" -> drawPath(poly(Offset(c.x, c.y - r), Offset(c.x + r, c.y), Offset(c.x, c.y + r), Offset(c.x - r, c.y)), color, style = stroke)
+        "Nearest" -> drawPath(poly(listOf(Offset(c.x - r, c.y - r), Offset(c.x + r, c.y - r), Offset(c.x - r, c.y + r), Offset(c.x + r, c.y + r))), color, style = stroke)
+        "Quadrant" -> drawPath(poly(listOf(Offset(c.x, c.y - r), Offset(c.x + r, c.y), Offset(c.x, c.y + r), Offset(c.x - r, c.y))), color, style = stroke)
         else -> {
             drawCircle(color, radius = r * 0.85f, center = c)
             drawCircle(Color.White, radius = r * 0.35f, center = c)

@@ -122,7 +122,9 @@ fn render(bytes: &[u8], page: usize) -> Raster {
     assert!(out.error.is_none(), "page {page} not drawn: {:?}", out.error);
     let px = out
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| {
             let white = 255 - u32::from(p[3]);
             let c = |v: u8| u32::from(v) + white;
@@ -528,8 +530,8 @@ fn jbig2_pages_sharing_globals() {
     let shared = pdfcraft_filters::encode_jbig2_shared(&[(&bits, w as u32, h as u32), (&bits, w as u32, h as u32)]).unwrap().expect("shared marks");
     let mut doc = pdfcraft_create::blank(PW, PH, 2).unwrap();
     let globals = doc.add(Object::Stream(Stream::from_raw(Dict::new(), shared.globals.clone())));
-    for i in 0..2 {
-        let data = shared.images[i].clone().expect("coded with the globals");
+    for (i, coded) in shared.images.iter().enumerate() {
+        let data = coded.clone().expect("coded with the globals");
         let mut parms = Dict::new();
         parms.set(b"JBIG2Globals".to_vec(), Object::Ref(globals));
         let im = image(&mut doc, w, h, Object::name("DeviceGray"), 1, Some("JBIG2Decode"), data, &[("DecodeParms", Object::Dict(parms))]);
