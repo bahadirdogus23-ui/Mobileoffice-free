@@ -362,7 +362,12 @@ object FileOps {
             val changed = context.contentResolver.update(media, ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 1) }, null, null)
             val stillThere = before?.exists() == true
             log("trash directly: $uri (record $media, file ${before?.path}): $changed row(s) changed, file still at its path: $stillThere")
-            if (changed > 0 && !stillThere) return media
+            if (changed > 0 && !stillThere) {
+                val name = before?.name ?: displayName(context, uri) ?: media.lastPathSegment.orEmpty()
+                runCatching { FileTrash.recordTrashed(context, media, name, before?.path) }
+                    .onFailure { warn("trash directly: could not keep the app's record of $media", it) }
+                return media
+            }
             if (changed > 0) {
                 // Marked as trashed but not moved: undone, so the record matches the file again.
                 val extras = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE) }

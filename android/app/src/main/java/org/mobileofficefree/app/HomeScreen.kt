@@ -498,8 +498,9 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
         modifier = Modifier.imePadding(),
         snackbarHost = { SnackbarHost(actions.snackbar) },
         floatingActionButton = {
-            // Hidden while rows are chosen (the selection bar's actions take its place) and while typing.
-            if (chosen.isEmpty() && !keyboardOpen) Box {
+            // Hidden while rows are chosen (the selection bar's actions take its place), while typing,
+            // and in the trash: there it would sit over the rows' "Restore" and "Delete permanently".
+            if (chosen.isEmpty() && !keyboardOpen && source != SOURCE_TRASH) Box {
                 BadoFab(stringResource(R.string.new_document), BadoIcons.Plus, onClick = { newMenu = true })
                 DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
                     BadoMenuItem(stringResource(R.string.new_word), icon = ImageVector.vectorResource(R.drawable.ic_desk_word), onClick = {
@@ -704,6 +705,8 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                                 home.source = it
                                 // The selection belongs to the list it was made in.
                                 chosen = emptyList()
+                                // The trash has its own "Restore": a delete's "Undo" would only cover its rows.
+                                if (it == SOURCE_TRASH) actions.snackbar.currentSnackbarData?.dismiss()
                             },
                             Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                         )

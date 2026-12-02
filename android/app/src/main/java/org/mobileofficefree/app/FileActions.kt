@@ -314,7 +314,14 @@ class FileActions internal constructor(
                         val outcome = perform { FileOps.trash(context, rest.map { it.uri }) }
                         Log.i(FILES_LOG_TAG, "trash request for ${rest.size} file(s): ${outcome.javaClass.simpleName}")
                         when (outcome) {
-                            is FileOutcome.Done -> trashed += rest.zip(records)
+                            is FileOutcome.Done -> {
+                                trashed += rest.zip(records)
+                                withContext(Dispatchers.IO) {
+                                    for ((t, r) in rest.zip(records)) {
+                                        if (r != null) runCatching { FileTrash.recordTrashed(context, r, t.name, null) }
+                                    }
+                                }
+                            }
                             is FileOutcome.Failed -> trashRefused = rest
                             else -> {
                                 // The person said no to the system: nothing else is deleted either.
