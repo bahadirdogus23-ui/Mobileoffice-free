@@ -78,7 +78,8 @@
 #   - block-txt-mixed (CRLF and LF mixed): edit and "Save"; the viewer does not write over the file
 #     (a toast says why) but opens the system's "Save as", which is cancelled; the file keeps its bytes.
 #   - redact-scan (mo-save-scan.pdf: one picture of the whole page under an invisible text layer):
-#     "Black out", the word under the box typed, "Find and mark", "Black out for good" and its
+#     "Black out", the word under the box typed, the sheet's OCR switch turned on (the sheet is
+#     dragged up to reach its lower controls), "Find and mark", "Black out for good" and its
 #     confirmation, then saved as a new file as save-pdf is. Poppler draws the pulled copy: the box
 #     must be black and the page outside it as before (a mark once removed the whole scan), the
 #     word gone from the text. WARN-only: a failed check is a warning, unless the opened file was
@@ -259,7 +260,12 @@ APPLY_LABELS=("Apply" "Uygula")
 # (to find the bar to swipe), and the reason a PDF without a readable page does not open
 # (form_fill; pages, reading; pdf_no_pages).
 FORM_FILL_LABELS=("Fill in form" "Formu doldur")
+# The black-out sheet (redact, redact_title, redact_scan_images, redact_find, redact_apply,
+# redact_apply_short): the sheet is taller than half the screen, so its lower controls are
+# reached by dragging it up (sheet_reveal).
 REDACT_LABELS=("Black out" "Karart")
+REDACT_TITLES=("Black out personal data" "Kişisel bilgileri karart")
+REDACT_OCR_LABELS=("Also recognise text in pictures (OCR)" "Resimlerdeki yazıları da tara (OCR)")
 REDACT_FIND_LABELS=("Find and mark" "Bul ve işaretle")
 REDACT_APPLY_LABELS=("Black out for good" "Kalıcı olarak karart")
 REDACT_CONFIRM_LABELS=("Black out" "Karart")
@@ -350,7 +356,9 @@ ui_dump() {  # ui_dump FILE: the active window's UI tree, or an empty file if ui
 # or the text of the first text field, class EditText, on screen), "picker-save" / "picker-name"
 # (no labels: "x y" of the system file picker's enabled save button, its android:id/button1 or a
 # button reading "Save" in any case, or the text of its file name field), "after-field" (no labels:
-# the first non-empty text after the first text field, outside it: the viewer's search counter).
+# the first non-empty text after the first text field, outside it: the viewer's search counter),
+# "checked" (prints "true" or "false": the state of the first node containing a label, or of the
+# checkable control it sits in; status 1 if there is none).
 # Exit status 0 when found.
 ui_query() {
     python3 - "$@" << 'PY'
@@ -421,6 +429,17 @@ if mode == "after-field":
             passed = True
         elif passed and node not in inside and (node.get("text") or "").strip():
             print((node.get("text") or "").strip())
+            sys.exit(0)
+    sys.exit(1)
+if mode == "checked":
+    for node in nodes:
+        if any(l in (node.get("text") or "") or l in (node.get("content-desc") or "") for l in labels):
+            at = node
+            while at is not None and at.get("checkable") != "true":
+                at = parents.get(at)
+            if at is None:
+                sys.exit(1)
+            print(at.get("checked", "false"))
             sys.exit(0)
     sys.exit(1)
 if mode in ("field-center", "field-text"):
@@ -1030,6 +1049,56 @@ wait_label() {
 }
 
 field_text() { ui_query "$OUT/$1.window.xml" field-text 2> /dev/null || true; }
+
+screen_height() {
+    local h
+    h=$(sh_adb wm size 2> /dev/null | tr -d '\r' | tail -n 1 | sed -n 's/.*: *[0-9][0-9]*x\([0-9][0-9]*\).*/\1/p')
+    echo "${h:-1920}"
+}
+
+# ime_shown: status 0 while the on-screen keyboard is up.
+ime_shown() {
+    local state
+    # Read whole first: with pipefail, grep -q ending early would fail the pipe.
+    state=$(sh_adb dumpsys input_method 2> /dev/null || true)
+    grep -qE 'mInputShown=true|mIsInputViewShown=true' <<< "$state"
+}
+
+# hide_keyboard: closes the on-screen keyboard if it is up. Back goes to the keyboard first; it
+# is only sent while the keyboard shows, so it never leaves a screen or closes a sheet.
+hide_keyboard() {
+    ime_shown || return 0
+    sh_adb input keyevent KEYCODE_BACK > /dev/null 2>&1 || true
+    sleep 1
+}
+
+# drag_up: a slow drag from low on the screen upward (expands a bottom sheet, then scrolls it).
+drag_up() {
+    local w h
+    w=$(screen_width)
+    h=$(screen_height)
+    sh_adb input touchscreen swipe $((w / 2)) $((h * 80 / 100)) $((w / 2)) $((h * 40 / 100)) 700 || true
+    sleep 1
+}
+
+# sheet_reveal STEP MODE TRIES LABEL...: reads the screen until a node matches (ui_query MODE;
+# MODE "field" is the first text field), dragging the bottom sheet up between reads: Android
+# leaves controls below the screen's edge out of the window dump. Status 1 if it never shows.
+sheet_reveal() {
+    local step=$1 mode=$2 tries=$3 xml="$OUT/$1.window.xml" try
+    shift 3
+    for ((try = 1; try <= tries; try++)); do
+        if ui_dump "$xml"; then
+            if [ "$mode" = field ]; then
+                ui_query "$xml" field-center > /dev/null && return 0
+            elif ui_query "$xml" "$mode" "$@" > /dev/null; then
+                return 0
+            fi
+        fi
+        [ "$try" -ge "$tries" ] || drag_up
+    done
+    return 1
+}
 
 # Ctrl+S as a keyboard sends it; MainActivity turns it into Shortcut.SAVE.
 press_ctrl_s() { sh_adb input keycombination KEYCODE_CTRL_LEFT KEYCODE_S > /dev/null 2>&1 || true; }
@@ -1730,22 +1799,26 @@ save_copy_as() {
 }
 
 # save_redact_scan STEP NAME HASH: a scanned page (one picture of the whole page, under an
-# invisible text layer as "Make searchable" or a scanner's OCR leaves it): "Black out", the word
-# under the box typed into "Also these words or names", "Find and mark", "Black out for good" and
-# its confirmation, then saved as a new "<name>-duzenlendi.pdf" (save_copy_as). verify_saved then
-# draws the page with Poppler: the box must be black, the rest of the page as before (the picture
-# must not have gone, as it did when a mark removed a scan whole). WARN-only (see save_case):
-# the sheet's controls are reached by label, which is fragile on a busy emulator.
+# invisible text layer as "Make searchable" or a scanner's OCR leaves it): "Black out" opens the
+# black-out sheet ("Black out personal data"); the word under the box is typed into "Also these
+# words or names", "Also recognise text in pictures (OCR)" is turned on, then "Find and mark",
+# "Black out for good" and its confirmation, then saved as a new "<name>-duzenlendi.pdf"
+# (save_copy_as). The sheet opens half way and its field, OCR switch and buttons sit below that,
+# so it is dragged up until each shows (sheet_reveal). verify_saved then draws the page with
+# Poppler: the box must be black, the rest of the page as before (the picture must not have
+# gone, as it did when a mark removed a scan whole). WARN-only (see save_case): the sheet's
+# controls are reached by label, which is fragile on a busy emulator.
 save_redact_scan() {
-    local step=$1 name=$2 old=$3 xml="$OUT/$1.window.xml" at typed before path
+    local step=$1 name=$2 old=$3 xml="$OUT/$1.window.xml" at typed before path state deadline found=""
     local stem="${name%.*}-duzenlendi"
     while IFS= read -r path; do
         [ -z "$path" ] || sh_adb "rm -f '$path'" || true
     done <<< "$(device_find "$stem*.pdf")"
     before=$(folder_list)
     pdf_tool "$step" "${REDACT_LABELS[@]}" || { save_outcome SKIP "no \"Black out\" in the PDF tool bar (on screen: $(ui_labels "$OUT/$step.window.xml"))"; return 0; }
-    wait_label "$step" 15 exact "${REDACT_FIND_LABELS[@]}" || { save_outcome SKIP "the black-out sheet (\"Find and mark\") did not come up"; return 0; }
-    at=$(ui_query "$xml" field-center) || { save_outcome SKIP "no text field in the black-out sheet"; return 0; }
+    wait_label "$step" 15 contains "${REDACT_TITLES[@]}" || { save_outcome SKIP "the black-out sheet (\"${REDACT_TITLES[0]}\") did not come up after \"Black out\" (on screen: $(ui_labels "$xml"))"; return 0; }
+    sheet_reveal "$step" field 5 || { save_outcome SKIP "no text field in the black-out sheet (on screen: $(ui_labels "$xml"))"; return 0; }
+    at=$(ui_query "$xml" field-center)
     tap_at "$at"
     sleep 1
     sh_adb input text "$REDACT_WORD"
@@ -1753,17 +1826,40 @@ save_redact_scan() {
     ui_dump "$xml" || true
     typed=$(field_text "$step")
     [[ "$typed" == *"$REDACT_WORD"* ]] || { save_outcome SKIP "the typed \"$REDACT_WORD\" did not reach the sheet's field (it shows \"$typed\")"; return 0; }
-    # The keyboard may cover the buttons below the field.
-    sh_adb input keyevent 111 || true
-    sleep 1
-    tap_label "$step" center-enabled "${REDACT_FIND_LABELS[@]}" || { save_outcome SKIP "no enabled \"Find and mark\""; return 0; }
-    # Pages with pictures are also read by text recognition first (slow on an emulator).
-    wait_label "$step" 180 enabled "${REDACT_APPLY_LABELS[@]}" || { save_outcome SKIP "nothing was marked: no \"Black out for good\" within 180 s (on screen: $(ui_labels "$xml"))"; return 0; }
+    # The keyboard covers the controls below the field (and the drags would land on it).
+    hide_keyboard
+    # The scan's words are found by text recognition: the sheet's OCR switch starts off.
+    sheet_reveal "$step" contains 5 "${REDACT_OCR_LABELS[@]}" || { save_outcome SKIP "no \"${REDACT_OCR_LABELS[0]}\" switch in the black-out sheet (on screen: $(ui_labels "$xml"))"; return 0; }
+    state=$(ui_query "$xml" checked "${REDACT_OCR_LABELS[@]}" 2> /dev/null || true)
+    if [ "$state" != true ]; then
+        at=$(ui_query "$xml" center "${REDACT_OCR_LABELS[@]}")
+        tap_at "$at"
+        sleep 1
+        ui_dump "$xml" || true
+        state=$(ui_query "$xml" checked "${REDACT_OCR_LABELS[@]}" 2> /dev/null || true)
+        [ "$state" = true ] || { save_outcome SKIP "the switch \"${REDACT_OCR_LABELS[0]}\" did not turn on (checked: \"$state\")"; return 0; }
+    fi
+    sheet_reveal "$step" enabled 5 "${REDACT_FIND_LABELS[@]}" || { save_outcome SKIP "no enabled \"Find and mark\" in the black-out sheet (on screen: $(ui_labels "$xml"))"; return 0; }
+    tap_label "$step" center-enabled "${REDACT_FIND_LABELS[@]}" || { save_outcome SKIP "\"Find and mark\" went away before it could be tapped"; return 0; }
+    # Text recognition reads the page first (slow on an emulator; a progress dialog covers the
+    # sheet meanwhile). "Black out for good" then comes up under "Find and mark", maybe below the
+    # screen's edge: the sheet is dragged up while "Find and mark" is enabled again.
+    deadline=$(($(date +%s) + 180))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        sleep 2
+        ui_dump "$xml" || continue
+        if ui_query "$xml" enabled "${REDACT_APPLY_LABELS[@]}" > /dev/null; then
+            found=1
+            break
+        fi
+        if ui_query "$xml" enabled "${REDACT_FIND_LABELS[@]}" > /dev/null; then drag_up; fi
+    done
+    [ -n "$found" ] || { save_outcome SKIP "nothing was marked: no \"Black out for good\" within 180 s (on screen: $(ui_labels "$xml"))"; return 0; }
     tap_label "$step" center-enabled "${REDACT_APPLY_LABELS[@]}" || { save_outcome SKIP "\"Black out for good\" went away before it could be tapped"; return 0; }
     wait_label "$step" 10 enabled "${REDACT_CONFIRM_LABELS[@]}" || { save_outcome SKIP "no confirmation came up after \"Black out for good\""; return 0; }
     tap_label "$step" center-enabled "${REDACT_CONFIRM_LABELS[@]}" || { save_outcome SKIP "the confirmation's \"Black out\" could not be tapped"; return 0; }
     wait_label "$step" 60 enabled "${SAVE_LABELS[@]}" || { save_outcome SKIP "no enabled \"Save\" in the top bar within 60 s of blacking out"; return 0; }
-    save_note "\"Black out\", typed \"$REDACT_WORD\", \"Find and mark\", \"Black out for good\", confirmed"
+    save_note "\"Black out\", typed \"$REDACT_WORD\", OCR on, \"Find and mark\", \"Black out for good\", confirmed"
     save_copy_as "$step" "$name" "$old" "$stem" "$before"
 }
 
@@ -2635,11 +2731,27 @@ sys.exit(1)
 PY
 }
 
-# files_segment STEP LABEL...: taps one of the home screen's segments (All documents / Trash).
+# files_segment STEP LABEL...: taps one of the home screen's segments (All documents / Recently
+# opened / Trash). They sit in the list's header (under the shortcut card and the filter chips),
+# which the home screen leaves out while the keyboard is up and which scrolls away with the list:
+# when the segment is not on screen the keyboard is closed and the list dragged back to its top.
 files_segment() {
-    local step=$1
+    local step=$1 try w h
     shift
-    wait_label "$step" 15 exact "$@" && tap_label "$step" center-exact "$@"
+    for try in 1 2 3; do
+        if wait_label "$step" $((try == 1 ? 10 : 4)) exact "$@"; then
+            tap_label "$step" center-exact "$@"
+            return
+        fi
+        [ "$try" -lt 3 ] || break
+        hide_keyboard
+        w=$(screen_width)
+        h=$(screen_height)
+        sh_adb input touchscreen swipe $((w / 2)) $((h * 35 / 100)) $((w / 2)) $((h * 85 / 100)) 250 || true
+        sh_adb input touchscreen swipe $((w / 2)) $((h * 35 / 100)) $((w / 2)) $((h * 85 / 100)) 250 || true
+        sleep 1
+    done
+    return 1
 }
 
 # files_delete NOTE PREFIX: deletes $FILES_NEW.txt through its row's ⋮ sheet ("Delete", the
@@ -2710,7 +2822,7 @@ files_open_trash() {
     local note=$1
     if ! files_segment "files-$note-tab" "${TRASH_TAB_LABELS[@]}"; then
         files_diag "files-$note-tab"
-        files_note "$note" WARN "no \"Trash\" segment on the home screen"
+        files_note "$note" WARN "no \"Trash\" segment on the home screen (Android 11+; keyboard closed, list at its top); on screen: $(ui_labels "$OUT/files-$note-tab.diag.window.xml")"
         return 1
     fi
     if ! wait_label "files-$note-trash" 20 exact "$FILES_NEW.txt"; then
@@ -2785,6 +2897,11 @@ files_pass() {
         sleep 1
     done
     files_note rename OK "$FILES_OLD.txt renamed to $FILES_NEW.txt on the device"
+    # A keyboard left up by the rename dialog hides the home list's header (the segments).
+    if ime_shown; then
+        log "file actions: the keyboard was still up after the rename dialog closed"
+        hide_keyboard
+    fi
 
     files_delete delete files-delete || return 0
     trashed=$(files_trashed_count)
