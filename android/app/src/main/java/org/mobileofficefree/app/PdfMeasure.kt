@@ -69,7 +69,7 @@ fun parseRatio(text: String): Double? {
 
 /** A number without needless decimals for a scale label: 100 → "100", 87.5 → "87,5". */
 private fun plain(v: Double, locale: Locale): String =
-    if (v == kotlin.math.rint(v) && kotlin.math.abs(v) < 1e12) String.format(Locale.ROOT, "%.0f", v) else String.format(locale, "%.2f", v).trimEnd('0').trimEnd(',', '.')
+    if (v == kotlin.math.round(v) &&kotlin.math.abs(v) < 1e12) String.format(Locale.ROOT, "%.0f", v) else String.format(locale, "%.2f", v).trimEnd('0').trimEnd(',', '.')
 
 /**
  * How a scale reads: "1:100" for a chosen ratio, "≈1:87 · 5 m" for one set from a known length

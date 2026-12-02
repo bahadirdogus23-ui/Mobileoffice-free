@@ -371,7 +371,10 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
     BackHandler(enabled = drawingRedaction, onBack = closeArea)
     // Back first leaves setting a scale, then measuring.
     BackHandler(enabled = measuring) {
-        if (pdfMeasure?.calibration != null) pdfMeasure.cancelCalibration() else pdfMeasure?.stop()
+        val m = pdfMeasure
+        if (m != null) {
+            if (m.calibration != null) m.cancelCalibration() else m.stop()
+        }
     }
     // Follow the page being read aloud.
     LaunchedEffect(vm.readingPage) {
