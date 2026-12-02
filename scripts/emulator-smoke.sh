@@ -134,17 +134,20 @@
 # and the home screen is started cold (its first scan indexes the file). The row's "More options"
 # (⋮, the one beside the name) opens its action sheet → "Rename": the dialog's field must show the
 # whole name with the base selected, so typing "mo-files-renamed" gives "mo-files-renamed.txt"; its
-# "Rename" button, then the device's folder must have the new name and not the old one. Then ⋮ →
+# "Rename" button, then the device's folder must have the new name and not the old one, and the
+# keyboard must be gone within 3 s of the dialog closing ("keyboard"). Then ⋮ →
 # "Delete": the confirmation must come up with the file still there; "Move to trash" (or "Delete
 # permanently") and Android's own "Allow" if it asks; the file must be gone from the folder (moved to
 # ".trashed-…" by the trash; with "All files access" the app trashes it itself, without a system
 # dialog). If the app instead says the trash is not available, its "Delete permanently" is tapped and
 # the step is a warning. When the file went to the trash: the home screen's "Trash" segment must list
-# "mo-files-renamed.txt"; its "Restore" must bring the file back to the folder under its name
+# "mo-files-renamed.txt"; its "Restore" (on the same row; when it is not on screen the list is
+# dragged up and read again) must bring the file back to the folder under its name
 # ("restore"). Then it is deleted again the same way, and in "Trash" its "Delete permanently" and the
 # confirmation's "Delete permanently" must leave neither the file nor a ".trashed-…" copy ("purge").
 # When a step does not happen, the app's "BadoFiles" log lines, the labels on screen and the folder
-# are printed into the job log. Notes in OUT_DIR/file-actions.tsv and its summary section; the files
+# are printed into the job log (for a missing trash button also every node of the trash list, with
+# its bounds, and `logcat -d -s BadoFiles`). Notes in OUT_DIR/file-actions.tsv and its summary section; the files
 # are removed afterwards.
 #
 # Last pass, "Mağaza ekran görüntüleri" (Google Play phone screenshots; cosmetic, never fails the
@@ -2639,6 +2642,7 @@ RESTORE_LABELS=("Restore" "Geri yükle")
 PURGE_TITLES=("Delete permanently?" "Kalıcı olarak silinsin mi?")
 # The app's logcat tag for file actions (FILES_LOG_TAG in FileOps.kt).
 FILES_LOG_TAG=BadoFiles
+FILES_AT=""
 
 # files_note STEP RESULT DETAIL
 files_note() {
@@ -2696,7 +2700,13 @@ def box(node):
     return list(map(int, re.findall(r"\d+", node.get("bounds", "[0,0][0,0]"))))
 
 
-rows = [box(n) for n in nodes if (n.get("text") or "") == name]
+def parts(node):
+    return [p.strip() for v in (node.get("text") or "", node.get("content-desc") or "") for p in v.split(",")]
+
+
+# The name as a node's own text; else (a row merged into one node) as its description or one
+# comma-separated part, as wait_label's "exact" finds it.
+rows = [box(n) for n in nodes if (n.get("text") or "") == name] or [box(n) for n in nodes if name in parts(n)]
 buttons = [box(n) for n in nodes if (n.get("content-desc") or "") in more or (n.get("text") or "") in more]
 if not rows or not buttons:
     sys.exit(1)
@@ -2844,11 +2854,67 @@ files_open_trash() {
     fi
     if ! wait_label "files-$note-trash" 20 exact "$FILES_NEW.txt"; then
         files_diag "files-$note-trash"
+        echo "::group::file actions $note: the trash list's nodes"
+        files_screen_nodes "$OUT/files-$note-trash.diag.window.xml"
+        echo "::endgroup::"
         files_note "$note" WARN "the app's trash did not list $FILES_NEW.txt within 20 s; on screen: $(ui_labels "$OUT/files-$note-trash.diag.window.xml")"
         return 1
     fi
     screenshot "files-$note-trash"
     return 0
+}
+
+# files_screen_nodes FILE: every node with a text or description in the window dump FILE, one per
+# line with its class, bounds and enabled state (ui_labels keeps only short, distinct labels).
+files_screen_nodes() {
+    python3 - "$1" << 'PY' 2> /dev/null || true
+import sys
+import xml.etree.ElementTree as ET
+
+try:
+    nodes = list(ET.parse(sys.argv[1]).getroot().iter("node"))
+except (ET.ParseError, OSError):
+    print("    (no window dump)")
+    sys.exit(0)
+for n in nodes:
+    text, desc = (n.get("text") or "").strip(), (n.get("content-desc") or "").strip()
+    if text or desc:
+        cls = (n.get("class") or "").rsplit(".", 1)[-1]
+        print(f"    {cls} {n.get('bounds', '')} enabled={n.get('enabled', '?')} text={text[:80]!r} desc={desc[:80]!r}")
+PY
+}
+
+# files_trash_button NOTE LABEL...: sets FILES_AT to "x y" of the control LABEL ("Restore", "Delete permanently") on
+# the trash row of $FILES_NEW.txt. The row may sit at the bottom of the screen, under the delete's
+# snackbar or cut by the screen's edge: when the control is not found the list is dragged up (an
+# upward drag never opens the shade) and the screen read again. When it never shows: the trash
+# list's nodes and the app's log ($FILES_LOG_TAG) go to the job log, a WARN under NOTE, status 1.
+files_trash_button() {
+    local note=$1 xml="$OUT/files-$1-trash.window.xml" try w h
+    shift
+    FILES_AT=""
+    for try in 1 2 3 4; do
+        if [ "$try" -gt 1 ]; then
+            hide_keyboard
+            w=$(screen_width)
+            h=$(screen_height)
+            sh_adb input touchscreen swipe $((w / 3)) $((h * 70 / 100)) $((w / 3)) $((h * 45 / 100)) 600 || true
+            sleep 2
+            ui_dump "$xml" || true
+        fi
+        if FILES_AT=$(files_near "$xml" "$FILES_NEW.txt" "$@"); then
+            [ "$try" -eq 1 ] || log "file actions $note: \"$1\" found on $FILES_NEW.txt's trash row after $((try - 1)) upward drag(s)"
+            return 0
+        fi
+    done
+    files_diag "files-$note-nobutton"
+    echo "::group::file actions $note: the trash list's nodes (no \"$1\" next to $FILES_NEW.txt)"
+    files_screen_nodes "$xml"
+    echo "--- logcat -d -s $FILES_LOG_TAG:"
+    { sh_adb logcat -d -s "$FILES_LOG_TAG" 2> /dev/null || true; } | tr -d '\r' | tail -n 60
+    echo "::endgroup::"
+    files_note "$note" WARN "no \"$1\" button next to $FILES_NEW.txt in the trash; on screen: $(ui_labels "$xml"); app log: $(tail -n 3 "$OUT/files-$note-nobutton.files-log.txt" 2> /dev/null | tr '\n' ' ' || true)"
+    return 1
 }
 
 files_cleanup() {
@@ -2915,10 +2981,15 @@ files_pass() {
         sleep 1
     done
     files_note rename OK "$FILES_OLD.txt renamed to $FILES_NEW.txt on the device"
-    # A keyboard left up by the rename dialog hides the home list's header (the segments).
+    # A keyboard left up by the rename dialog hides the home list's header (the segments). The
+    # dialog hides it on "Rename" and "Cancel"; it may take a moment to slide away.
+    deadline=$(($(date +%s) + 3))
+    while ime_shown && [ "$(date +%s)" -lt "$deadline" ]; do sleep 1; done
     if ime_shown; then
-        log "file actions: the keyboard was still up after the rename dialog closed"
+        files_note keyboard WARN "the keyboard was still up 3 s after the rename dialog closed"
         hide_keyboard
+    else
+        files_note keyboard OK "the keyboard closed with the rename dialog"
     fi
 
     files_delete delete files-delete || return 0
@@ -2938,11 +3009,8 @@ files_pass() {
 
     # The app's own trash lists it; "Restore" brings it back under its name.
     files_open_trash restore || return 0
-    at=$(files_near "$OUT/files-restore-trash.window.xml" "$FILES_NEW.txt" "${RESTORE_LABELS[@]}") || {
-        files_note restore WARN "no \"Restore\" button next to $FILES_NEW.txt in the trash"
-        return 0
-    }
-    tap_at "$at"
+    files_trash_button restore "${RESTORE_LABELS[@]}" || return 0
+    tap_at "$FILES_AT"
     deadline=$(($(date +%s) + 20))
     until files_exists "$FILES_NEW.txt"; do
         if [ "$(date +%s)" -ge "$deadline" ]; then
@@ -2965,11 +3033,8 @@ files_pass() {
         return 0
     fi
     files_open_trash purge || return 0
-    at=$(files_near "$OUT/files-purge-trash.window.xml" "$FILES_NEW.txt" "${PERMANENT_LABELS[@]}") || {
-        files_note purge WARN "no \"Delete permanently\" button next to $FILES_NEW.txt in the trash"
-        return 0
-    }
-    tap_at "$at"
+    files_trash_button purge "${PERMANENT_LABELS[@]}" || return 0
+    tap_at "$FILES_AT"
     if ! wait_label files-purge-dialog 10 exact "${PURGE_TITLES[@]}" || ! at=$(files_text_center "$OUT/files-purge-dialog.window.xml" "${PERMANENT_LABELS[@]}"); then
         files_diag files-purge-dialog
         files_note purge WARN "no \"Delete permanently?\" confirmation came up"
