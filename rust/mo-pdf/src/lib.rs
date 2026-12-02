@@ -369,7 +369,10 @@ impl PdfDoc {
         // A text-layer find inside a recognised one is the same place.
         hits.retain(|h| {
             !found.iter().any(|f| {
-                f.page == h.page && h.rects.iter().all(|r| f.rects.iter().any(|o| o[0] <= r[0] + 0.002 && o[1] <= r[1] + 0.002 && o[2] >= r[2] - 0.002 && o[3] >= r[3] - 0.002))
+                f.page == h.page
+                    && h.rects
+                        .iter()
+                        .all(|r| f.rects.iter().any(|o| o[0] <= r[0] + 0.002 && o[1] <= r[1] + 0.002 && o[2] >= r[2] - 0.002 && o[3] >= r[3] - 0.002))
             })
         });
         found.extend(hits);
@@ -831,12 +834,7 @@ impl PdfDoc {
 
     /// One mark over the `rects` (fractions of the displayed page) of `page` that no pending mark
     /// covers already; `pending` (user space, by page) gets the new ones.
-    fn mark_new(
-        &mut self,
-        page: u32,
-        rects: &[[f64; 4]],
-        pending: &mut std::collections::HashMap<usize, Vec<[f64; 4]>>,
-    ) -> Result<(), PdfError> {
+    fn mark_new(&mut self, page: u32, rects: &[[f64; 4]], pending: &mut std::collections::HashMap<usize, Vec<[f64; 4]>>) -> Result<(), PdfError> {
         let quads = self.quads(page, rects)?;
         let on_page = pending.entry(page as usize).or_default();
         let covered = |q: &[f64; 8]| {
