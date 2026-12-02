@@ -1068,15 +1068,18 @@ screen_height() {
 # to say shown and none to say hidden. mIsInputViewShown is printed but not used: the input
 # method's flag stays true after the keyboard has gone, and a Back sent on it leaves the screen.
 ime_state() {
-    local windows methods
-    # Read whole first: with pipefail, a reader ending early would fail the pipe.
-    windows=$(sh_adb dumpsys window windows 2> /dev/null || true)
-    methods=$(sh_adb dumpsys input_method 2> /dev/null || true)
-    python3 -c '
+    local wfile mfile out
+    # Through files, not arguments: the window dump can pass the kernel's 128 KiB limit for one
+    # argument, and python3 would then not start at all.
+    wfile=$(mktemp) mfile=$(mktemp)
+    sh_adb dumpsys window windows > "$wfile" 2> /dev/null || true
+    sh_adb dumpsys input_method > "$mfile" 2> /dev/null || true
+    out=$(python3 -c '
 import re
 import sys
 
-windows, methods = sys.argv[1], sys.argv[2]
+windows = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+methods = open(sys.argv[2], encoding="utf-8", errors="replace").read()
 block, inside = [], False
 for line in windows.splitlines():
     if re.search(r"Window #\d+ Window\{", line):
@@ -1114,7 +1117,9 @@ print(
     "%s (input method window visible: %s, mInputShown=%s, mImeWindowVis=%s, mIsInputViewShown=%s)"
     % ("shown" if shown else "hidden", "none" if window is None else window, shown_flag, vis_flag, flag("mIsInputViewShown"))
 )
-' "$windows" "$methods" 2> /dev/null | tr -d '\r' || echo "hidden (could not read)"
+' "$wfile" "$mfile" 2>&1) || out="hidden (could not read: $(tail -n 1 <<< "$out"))"
+    rm -f "$wfile" "$mfile"
+    tr -d '\r' <<< "$out"
 }
 
 # ime_shown: status 0 while the on-screen keyboard is up (ime_state).
