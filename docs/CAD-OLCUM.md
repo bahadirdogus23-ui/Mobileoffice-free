@@ -35,8 +35,9 @@ Bu belge çizim görüntüleyicisindeki ölçmenin nasıl çalıştığını ve 
 
 ## Mimari
 
-- `rust/mo-cad/src/measure.rs` — belgeye dokunmayan geometri: mesafe, zincir, çokgen alan/çevre (motorun `shoelace`'i, yerel
-  orijinle: UTM/ITRF gibi milyonluk koordinatlarda hassasiyet kaybı yok), açı, eğim; `INSUNITS` tablosu ve mm/cm/m/km, m²/dönüm/hektar dönüşümleri.
+- `rust/mo-measure` — belgeye dokunmayan geometri, PDF ölçümüyle ([PDF-OLCUM.md](PDF-OLCUM.md)) ortak: mesafe, zincir, çokgen
+  alan/çevre (yerel orijinli shoelace: UTM/ITRF gibi milyonluk koordinatlarda hassasiyet kaybı yok), açı, eğim; mm/cm/m/km,
+  m²/dönüm/hektar dönüşümleri. `rust/mo-cad/src/measure.rs` bunu motorun `Vec2` noktalarıyla kullanır ve `INSUNITS` tablosunu tutar.
 - `rust/mo-cad/src/pick.rs` — belgeye soran kısım: `snap_with` (motorun nesne yakalaması `cadcraft_engine::snap::osnap`, seçilen türlerle;
   uç noktası çoklu çizgi iç köşesindeyse "Vertex" olarak ayrılır), yakalanan noktanın kotu, `pick_shape` (dokunulan daire/yay/çoklu çizgi/tarama/elips/bölge),
   `prepare_snaps` (uzamsal dizini ilk dokunuştan önce kurar). Her sorgu motorun **uzamsal dizininden** yalnız dokunulan yerin çevresine bakar.

@@ -23,7 +23,7 @@ pub const PDF_POINT_MM: f64 = 25.4 / 72.0;
 /// long on paper (a PDF point: [`PDF_POINT_METERS`]). `None` for a ratio that is not a positive
 /// finite number.
 pub fn from_ratio(ratio: f64, paper_unit_meters: f64) -> Option<f64> {
-    (ratio.is_finite() && ratio > 0.0 && paper_unit_meters.is_finite() && paper_unit_meters > 0.0).then(|| paper_unit_meters * ratio)
+    (ratio.is_finite() && ratio > 0.0 && paper_unit_meters.is_finite() && paper_unit_meters > 0.0).then_some(paper_unit_meters * ratio)
 }
 
 /// Metres per sheet unit when the straight line from `a` to `b` (sheet units) is `real_length`
@@ -32,7 +32,7 @@ pub fn from_ratio(ratio: f64, paper_unit_meters: f64) -> Option<f64> {
 pub fn from_reference(a: (f64, f64), b: (f64, f64), real_length: f64, unit: LengthUnit) -> Option<f64> {
     let d = distance(a, b);
     let ok = d.is_finite() && d > 0.0 && real_length.is_finite() && real_length > 0.0;
-    ok.then(|| real_length * unit.meters() / d).filter(|m| m.is_finite() && *m > 0.0)
+    ok.then_some(real_length * unit.meters() / d).filter(|m| m.is_finite() && *m > 0.0)
 }
 
 /// The ratio a scale amounts to (the 100 of 1:100), the sheet unit being `paper_unit_meters` long

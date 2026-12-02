@@ -39,7 +39,7 @@ okuyup düzenleyebildiği; verisini asla kaybettirmeyen, kendine ait bir görün
 | 5 | Taranmış PDF'de resmi koruyan karartma | Yapılıyor |
 | 6 | Zengin slayt tabloları (bütün stil aileleri, düzen, hücre biçimi) | Yapılıyor |
 | 7 | Belgelerin içinde çevrimdışı arama (PDF/Word/Excel/sunu metninde, telefonda dizinle; [ICERIK-ARAMA.md](ICERIK-ARAMA.md)) | Yapılıyor |
-| 8 | PDF çiziminde ölçek ayarlı ölçüm (taranmış pafta/proje üzerinde mesafe ve alan) | Sırada |
+| 8 | PDF çiziminde ölçek ayarlı ölçüm (taranmış pafta/proje üzerinde mesafe ve alan; [PDF-OLCUM.md](PDF-OLCUM.md)) | Yapılıyor |
 | 9 | Türk resmî belge şablonları (dilekçe, tutanak, hakediş, teklif) | Sırada |
 | 10 | Ölçüm ve tablolardan doğrudan Excel'e aktarma | Sırada |
 
