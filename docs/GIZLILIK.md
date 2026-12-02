@@ -1,13 +1,14 @@
 # Gizlilik politikası / Privacy policy
 
-*Son güncelleme / Last updated: 9 Kasım 2026*
+*Son güncelleme / Last updated: 2 Aralık 2026*
 
 ## Türkçe
 
 Bu uygulama (BadoOffice) **kişisel verilerinizi sunuculara toplamaz veya otomatik olarak paylaşmaz.**
 Belgeleri cihazınızda işler; aşağıda belirtilen ayarlar, önbellekler ve kurtarma kopyaları cihazda saklanır.
 
-- **İnternet izni yoktur.** Uygulama internete bağlanamaz; belgeleriniz, fotoğraflarınız ve yazdıklarınız telefonunuzdan çıkmaz.
+- **Belgeleriniz telefonunuzdan çıkmaz.** Belgeleriniz, fotoğraflarınız ve yazdıklarınız hiçbir yere gönderilmez.
+- **İnternet yalnızca güncelleme denetimi için:** GitHub'dan kurulan sürüm, günde en çok bir kez projenin GitHub sürüm sayfasındaki `version.json` dosyasını okur ve yeni sürüm varsa APK'yı oradan indirir. Başka hiçbir adrese bağlanmaz; isteklerde kişisel veri, cihaz kimliği ya da çerez yoktur (yalnız "BadoOffice/sürüm" yazar). GitHub, her web sunucusu gibi isteğin IP adresini görebilir; bunun için [GitHub gizlilik bildirimi](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) geçerlidir. Ayarlar › Hakkında › "Güncellemeleri otomatik denetle" kapatılırsa uygulama kendiliğinden hiç bağlanmaz. **Google Play sürümünde internet izni yoktur**; güncellemeler Play'den gelir.
 - **Analitik, reklam, izleme ya da hesap yoktur.** Google Play hizmetleri ve üçüncü taraf takip kitaplıkları kullanılmaz.
 - **Dosya erişimi:** Uygulama, siz izin verirseniz telefondaki belgeleri listelemek ve açmak için depolama erişimi ister. Dosyalarınız yalnızca telefonda, sizin açtığınız işlem için okunur; açmak dosyayı değiştirmez, yalnızca siz kaydettiğinizde yazılır.
 - **Metin tanıma (OCR), arama ve dönüştürme** tamamen telefonda çalışır.
@@ -22,7 +23,8 @@ Sorularınız için: bahadirdogus23@gmail.com
 This app (BadoOffice) **does not collect your personal data on servers or automatically share it.**
 It processes documents on your device; the settings, caches and recovery copies described below are stored locally.
 
-- **No internet permission.** The app cannot go online; your documents, photos and text never leave your phone.
+- **Your documents never leave your phone.** Your documents, photos and text are never sent anywhere.
+- **Internet only for the update check:** the version installed from GitHub reads `version.json` on the project's GitHub release page at most once a day and, when there is a new version, downloads the APK from there. It connects to no other address; requests carry no personal data, device identifier or cookies (only "BadoOffice/version"). Like any web server, GitHub can see the request's IP address; the [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) applies to that. With Settings › About › "Check for updates automatically" turned off, the app never goes online by itself. **The Google Play version has no internet permission**; its updates come from Play.
 - **No analytics, ads, tracking or accounts.** Google Play services and third-party tracking libraries are not used.
 - **File access:** if you allow it, the app asks for storage access to list and open the documents on your phone. Files are read only on the phone, for what you open; opening never changes a file, it is written only when you save.
 - **Text recognition (OCR), search and conversion** run entirely on the phone.

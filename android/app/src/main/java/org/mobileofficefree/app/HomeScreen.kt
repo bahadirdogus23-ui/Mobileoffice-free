@@ -341,6 +341,8 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
             onRecentsCleared = reloadRecents,
         )
     }
+    // The update's details, progress and problems: here, where no document is open (ADR-0007).
+    UpdateDialogs()
     val scan = rememberScanner(onOpen)
     // "New": a blank Word document or presentation written where the person chooses, then opened.
     var newMenu by remember { mutableStateOf(false) }
@@ -654,6 +656,8 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {
                 if (!keyboardOpen) item(key = "header") {
                     Column {
+                        // A later build of the app, when the update check found one (ADR-0007).
+                        if (needle.isEmpty()) UpdateCard(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
                         // Quick actions: one card of library shortcuts (two rows when narrow or the text is large).
                         if (needle.isEmpty()) {
                             val actionsInTwoRows = windowWidth < 360.dp || LocalDensity.current.fontScale * appearance.typeSize.factor > 1.3f

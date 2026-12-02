@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The update check and self-update from the project's GitHub releases (docs/adr/0007-guncelleme-
+     denetimi-icin-internet-izni.md). Merged into the debug and release manifests only when the
+     build has it (android/app/build.gradle.kts, -Pmo.selfUpdate); the Play build leaves it out.
+     The internet is used only for github.com's version.json and APK downloads: no analytics, no
+     tracking, no other hosts, and the person can turn the check off in Settings. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Whether the network is metered ("Download on Wi-Fi only") and the job's network condition. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Handing the verified APK to Android's installer, which still asks the person. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- "New version ready" (Android 13+ asks only when the person turns notifications on). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <service
+            android:name=".UpdateJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver
+            android:name=".UpdateInstallReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

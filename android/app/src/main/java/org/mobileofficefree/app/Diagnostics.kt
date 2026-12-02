@@ -223,7 +223,7 @@ object Diagnostics {
     /**
      * Opens the person's mail app with a report to [REPORT_EMAIL]: [summary], the full report
      * and the screen pictures as attachments. Nothing is sent until the person sends it; the app
-     * itself has no internet access.
+     * itself never sends reports (its only network use is the update check, ADR-0007).
      */
     fun emailReport(context: Context, summary: String, shots: List<File> = listOfNotNull(latestScreen(context))) {
         val body = buildString {

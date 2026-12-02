@@ -54,6 +54,8 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { Diagnostics.takeCrashReport(context) }?.let { crashReport = it }
     }
+    // The kept update offer, old downloads and the daily update check (off the main thread; ADR-0007).
+    LaunchedEffect(Unit) { UpdateController.start(context) }
 
     val scope = rememberCoroutineScope()
     // "Edit" on the home list: the file whose screen opens straight in its editing mode.

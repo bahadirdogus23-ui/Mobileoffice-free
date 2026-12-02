@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No INTERNET permission: documents never leave the device. Storage access only lists the
-     person's documents (docs/adr/0002-tum-dosyalara-erisim.md). -->
+<!-- Documents never leave the device. Storage access only lists the person's documents
+     (docs/adr/0002-tum-dosyalara-erisim.md). The internet permission of the update check is not
+     here but in src/selfUpdate/AndroidManifest.xml, merged only into builds that update
+     themselves from GitHub (docs/adr/0007-guncelleme-denetimi-icin-internet-izni.md). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 

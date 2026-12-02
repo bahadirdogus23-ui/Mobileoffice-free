@@ -3,6 +3,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// The update check and self-update from the project's GitHub releases (ADR-0007). A build for
+// Google Play is made with -Pmo.selfUpdate=false: then it has neither the code path nor the
+// internet, install and notification permissions (src/selfUpdate/AndroidManifest.xml is left out).
+val selfUpdate = providers.gradleProperty("mo.selfUpdate").map(String::toBooleanStrict).getOrElse(true)
+
 android {
     namespace = "org.mobileofficefree.app"
     compileSdk = 37
@@ -22,6 +27,14 @@ android {
         val build = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
         versionCode = build ?: 1
         versionName = if (build != null) "0.1.0-dev.$build" else "0.1.0"
+        buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())
+    }
+
+    // The permissions, the job and the installer receiver of the self-update, merged into both
+    // build types' manifests only when it is on.
+    if (selfUpdate) {
+        sourceSets.maybeCreate("debug").manifest.srcFile("src/selfUpdate/AndroidManifest.xml")
+        sourceSets.maybeCreate("release").manifest.srcFile("src/selfUpdate/AndroidManifest.xml")
     }
 
     // One APK per processor family, plus a universal one: a phone needs only its own engine build
@@ -78,6 +91,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         // Keep .so files uncompressed and page-aligned so they load straight from the APK.

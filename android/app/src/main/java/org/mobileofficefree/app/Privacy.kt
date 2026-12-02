@@ -12,6 +12,11 @@ import androidx.core.content.edit
  * Privacy choices, kept across launches: lock the app with the phone's own lock (fingerprint,
  * face, PIN), block screenshots and the recent-apps preview, and open files without listing them
  * in "Recent". One instance for the process, so every screen sees a change at once.
+ *
+ * What the app tells the person about privacy (strings `privacy_note`, `about_promise`,
+ * `about_purpose_text`, docs/GIZLILIK.md): documents never leave the phone; the only network use
+ * is the update check against the project's GitHub releases, which the person can turn off
+ * (UpdateSettings.auto, ADR-0007), and builds for Google Play have no internet permission at all.
  */
 class PrivacySettings private constructor(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("privacy", Context.MODE_PRIVATE)
@@ -81,7 +86,7 @@ class AppLock {
     /**
      * Asks for the phone's lock through the system's own confirm-credential screen (PIN, pattern,
      * password, and the fingerprint or face where the phone offers them there). It needs no
-     * permission, unlike the biometric prompt (AGENTS.md: no permissions beyond storage).
+     * permission, unlike the biometric prompt (AGENTS.md invariant 1: no permissions beyond what is needed).
      * [launch] starts the screen; the activity reports success with [unlocked].
      */
     // Deprecated for the biometric prompt, which needs USE_BIOMETRIC; this screen needs nothing.

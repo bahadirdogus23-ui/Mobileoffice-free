@@ -13,8 +13,11 @@ okuyup düzenleyebildiği; verisini asla kaybettirmeyen, kendine ait bir görün
 1. **Veri kutsaldır.** Açmak hiçbir şey yazmaz; kaydetmek dosyanın tamamını güvenle yazar; motorun tutamadığı her şey
    kişiye söylenir; silinen dosya önce çöp kutusuna gider ve uygulamanın içinden geri gelir. Kurtarma kopyası her
    düzenlemede vardır.
-2. **İnternetsiz ve gizli.** İnternet izni yok, analiz yok, hesap yok. Bu bir eksiklik değil, ürünün kendisidir:
-   OCR, yazı tipleri, dönüştürme, ölçüm, her şey telefonda çalışır.
+2. **İnternetsiz ve gizli.** Analiz yok, izleme yok, hesap yok; belgeler cihazdan hiç çıkmaz. İnternet yalnızca
+   uygulamanın kendi güncellemesini projenin GitHub sürümlerinden denetlemek ve indirmek için kullanılır; başka
+   hiçbir adrese gidilmez, kişisel veri gönderilmez ve kişi bunu Ayarlar'dan kapatabilir (ADR-0007). Google Play
+   sürümünde internet izni hiç yoktur. Bu bir eksiklik değil, ürünün kendisidir: OCR, yazı tipleri, dönüştürme,
+   ölçüm, her şey telefonda çalışır.
 3. **Türkiye'ye göre yapılmış.** Türkçe önce; `İ/ı` her yerde doğru; Türk resmî biçimleri birinci sınıf:
    UDF (UYAP) okuma **ve yazma**, e-Fatura/e-Arşiv görüntüleme, Türkçe OCR, eski Türkçe kod sayfalarındaki metinler,
    Türkçe formül adları, dönüm/hektar gibi birimler.

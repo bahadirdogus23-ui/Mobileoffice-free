@@ -32,12 +32,16 @@ Eski PPT/PPS dosyalarında yalnız metin, notlar ve slayt ölçüleri içe alın
 görseller, şekiller ve özgün biçim korunmaz. Bu destek tam sunum görüntüleme değildir.
 Güncel doğrulama ve açık kabul işleri: [9 Kasım takip planı](docs/DOGRULAMA-TAKIBI-2026-11-09.md).
 
+**Gizlilik / Privacy:** Uygulama belgelerinizi hiçbir yere göndermez; analitik, reklam, hesap ve izleme yoktur. İnternete yalnızca kendi güncellemesini denetlemek ve indirmek için bağlanır: projenin GitHub sürüm sayfasındaki `version.json` ve APK dosyaları; başka adres yoktur, isteklerde kişisel veri yoktur. Ayarlar › Hakkında › "Güncellemeleri otomatik denetle" ile kapatılabilir; indirilen APK, boyutu ve SHA-256'sı `version.json` ile tutmazsa silinir ve kurulmaz ([ADR-0007](docs/adr/0007-guncelleme-denetimi-icin-internet-izni.md)). Google Play sürümünde internet izni yoktur. *English:* the app never sends your documents anywhere; no analytics, ads, accounts or tracking. It goes online only to check for and download its own updates (`version.json` and the APKs on the project's GitHub release page, no other host, no personal data in requests). Turn it off in Settings › About › "Check for updates automatically"; a downloaded APK whose size or SHA-256 does not match `version.json` is deleted, never installed. The Google Play build has no internet permission.
+
+**Güncelleme / Updates:** Test sürümü kurulduktan sonra yeni sürümleri kendisi bulur (günde en çok bir kez) ve ana ekranda "Yeni sürüm hazır" der; Ayarlar › Hakkında › "Güncellemeleri denetle" ile elle de denetlenir. Telefondaki uygulama başka bir anahtarla imzalandıysa (ör. kendiniz derlediyseniz) Android güncellemeyi kurmaz: eski uygulamayı bir kez kaldırın (belgeler kalır; kurtarma kopyaları ve ayarlar silinir). *English:* installed test builds find new versions themselves (at most daily) and say so on the home screen; check by hand in Settings › About › "Check for updates". If the installed app was signed with another key, Android refuses the update: uninstall the old app once (documents stay; recovery copies and settings are lost).
+
 **Test sürümünü indir:** [MobileOffice-Free.apk](https://github.com/bahadirdogus23-ui/Mobileoffice-free/releases/download/gelistirme/MobileOffice-Free.apk). CI her başarılı derlemede bu dosyayı yeniler ([sürüm sayfası](https://github.com/bahadirdogus23-ui/Mobileoffice-free/releases/tag/gelistirme)). Bu bir geliştirme sürümüdür; kurmak için telefonda bilinmeyen kaynaklardan yüklemeye izin verin. Sonraki test sürümleri bunun üzerine kurulur. Bu dosya 64 bit ARM telefonlar içindir (son yılların hemen tüm telefonları, Android 8.0+); kurulmazsa [sürüm sayfasındaki](https://github.com/bahadirdogus23-ui/Mobileoffice-free/releases/tag/gelistirme) 32 bit ya da "hepsi bir arada" dosyasını deneyin.
 
 ## İlkeler
 
 1. Ücretsiz ve reklamsız, her zaman
-2. Hesap yok, internet izni yok; belgeler cihazdan çıkmaz
+2. Hesap yok, analitik yok; belgeler cihazdan çıkmaz. İnternet yalnızca güncelleme denetimi için kullanılır (kapatılabilir)
 3. Önce görüntüle, sonra düzenle; veri kaybı yok
 4. Mobil için baştan tasarlanmış, herkes için erişilebilir
 5. Türkçe birinci sınıf, açık kaynak ve şeffaf

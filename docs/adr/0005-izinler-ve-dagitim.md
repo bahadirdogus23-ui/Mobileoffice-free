@@ -5,6 +5,10 @@
 
 ## Karar
 
+> **Not (2 Aralık 2026):** İnternet izniyle ilgili madde [ADR-0007](0007-guncelleme-denetimi-icin-internet-izni.md)
+> ile değişti: GitHub yapıları internete yalnızca kendi güncellemesini denetlemek ve indirmek için bağlanır;
+> Google Play paketinde internet izni yine yoktur.
+
 **İzinler.** Uygulama yalnız depolama izinlerini ister; bunların amacı kullanıcının belgelerini
 listelemektir (ADR-0002). **İnternet izni yoktur**: belgeler cihazdan hiç çıkmaz, analitik ve
 Google Play hizmetleri kullanılmaz. Kamera izni de yoktur; tarama için telefonun kendi kamera
