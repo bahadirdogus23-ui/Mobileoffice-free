@@ -887,8 +887,16 @@
     <string name="type_larger">Daha büyük</string>
     <string name="search_contents_no_candidates">Bu görünümde içeriği aranabilen dosya yok.</string>
     <string name="search_contents_no_readable">Bu dosyaların içeriği okunamadı.</string>
-    <string name="search_contents_skipped">Boyutu veya okuma hatası nedeniyle atlanan dosya sayısı: %1$d</string>
+    <string name="search_contents_skipped">Okunamayan dosya sayısı: %1$d</string>
     <string name="search_contents_limited">İlk %1$d eşleşme gösteriliyor.</string>
+    <string name="search_contents_too_large">%1$d MB\'tan büyük olduğu için okunmadı: %2$s</string>
+    <string name="search_index_preparing">Arama dizini hazırlanıyor: %1$d / %2$d</string>
+    <string name="settings_section_search">İçerikte arama</string>
+    <string name="search_index_background">Arama dizinini hazırla</string>
+    <string name="search_index_background_hint">Ana sayfa açıkken belgelerinizin metni telefonda okunur ve uygulamanın kendi klasöründe saklanır; böylece içerikte arama hızlı olur. Dosyalarınız hiç değiştirilmez, hiçbir şey telefondan çıkmaz.</string>
+    <string name="search_index_clear">Arama dizinini temizle</string>
+    <string name="search_index_clear_hint">%1$s yer kaplıyor. Belgelerinize dokunulmaz; metinleri gerektiğinde yeniden okunur.</string>
+    <string name="search_index_cleared">Arama dizini temizlendi</string>
     <string name="pdf_align_box">Sayfaya hizala</string>
     <string name="pdf_edit_box">Metin kutusunu düzenle</string>
     <string name="redact_draw_area">Karartılacak alanı çiz</string>

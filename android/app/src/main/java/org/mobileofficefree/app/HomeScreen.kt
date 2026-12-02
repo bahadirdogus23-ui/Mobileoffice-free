@@ -444,6 +444,22 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
         home.scannedFor = key
     }
 
+    // The search index, prepared quietly while the home screen is shown (Settings can turn this
+    // off): the words of each listed document not read yet, one file at a time on the search's own
+    // engine thread. It stops when a document is opened or Settings are shown, and goes on later.
+    LaunchedEffect(home.device, showSettings) {
+        val list = home.device
+        if (showSettings || list.isNullOrEmpty() || !ContentSearch.background(context)) return@LaunchedEffect
+        // Let the list settle first; a rescan restarts this wait.
+        kotlinx.coroutines.delay(5_000)
+        val docs = list.filter { it.kind in searchableKinds }.map { ContentSearch.Doc(it.uri, it.name, it.size, it.modifiedAt) }
+        try {
+            ContentSearch.prepare(context, docs) { at, of -> home.indexing = if (at < of) at to of else null }
+        } finally {
+            home.indexing = null
+        }
+    }
+
     val current = HomeTab.entries[tab]
     // Built again only when a list changes, not on every recomposition (choosing rows, menus,
     // search progress): the device list can hold thousands of files.
@@ -585,35 +601,66 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
             }
             // A rename, copy or delete at work (each runs off the main thread).
             if (actions.busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-            // Searching inside the files: started on purpose (it reads them), answered as it goes.
-            // Each search belongs to the current text, source and family. Changing any of
-            // them cancels the reader and disposes its results, including during a device rescan.
+            // Searching inside the files ("İçerikte ara", docs/ICERIK-ARAMA.md): a toggle kept
+            // between visits. While it is on, a pause in typing searches the words of the files
+            // in this view (from the kept index; files not read yet are read now, one at a time
+            // on the search's own engine thread). Each search belongs to the current text,
+            // source and family: changing any of them cancels the reader and disposes its
+            // results, including during a device rescan.
+            var contentOn by remember { mutableStateOf(prefs.getBoolean("search_contents", false)) }
             var contentResult by remember(query, current, source, extra, family) { mutableStateOf<ContentSearch.Result?>(null) }
             var contentProgress by remember(query, current, source, extra, family) { mutableStateOf<Pair<Int, Int>?>(null) }
             var searching by remember(query, current, source, extra, family) { mutableStateOf(false) }
-            LaunchedEffect(query, current, source, extra, family, searching) {
-                if (!searching) return@LaunchedEffect
+            // "Cancel" stops this search; the next change of the text searches again.
+            var stopped by remember(query, current, source, extra, family) { mutableStateOf(false) }
+            LaunchedEffect(query, current, source, extra, family, contentOn, stopped) {
+                if (!contentOn || stopped || needle.length < 2 || source == SOURCE_TRASH) {
+                    contentResult = null
+                    return@LaunchedEffect
+                }
+                // Wait for a pause in typing before reading anything.
+                kotlinx.coroutines.delay(400)
                 val docs = family.filter { it.kind in searchableKinds }
                     .map { ContentSearch.Doc(it.uri, it.name, it.size, it.date) }
-                contentResult = ContentSearch.search(context, docs, query) { at, of -> contentProgress = at to of }
-                searching = false
+                searching = true
+                try {
+                    contentResult = ContentSearch.search(context, docs, query) { at, of -> contentProgress = at to of }
+                } finally {
+                    searching = false
+                }
             }
             if (needle.length >= 2 && source != SOURCE_TRASH) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BadoChip(
+                        stringResource(R.string.search_contents),
+                        selected = contentOn,
+                        onClick = {
+                            contentOn = !contentOn
+                            prefs.edit { putBoolean("search_contents", contentOn) }
+                        },
+                        icon = BadoIcons.SearchText,
+                    )
                     val p = contentProgress
-                    if (searching) {
+                    val ix = home.indexing
+                    if (contentOn && searching) {
+                        Spacer(Modifier.width(8.dp))
                         if (p != null) {
                             androidx.compose.material3.LinearProgressIndicator(progress = { p.first.toFloat() / p.second.coerceAtLeast(1) }, modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.search_contents_progress, p.first, p.second), style = MaterialTheme.typography.labelSmall)
+                        } else {
+                            Spacer(Modifier.weight(1f))
                         }
-                        TextButton(onClick = { searching = false }) { Text(stringResource(R.string.cancel)) }
-                    } else {
-                        BadoToolButton(stringResource(R.string.search_contents), onClick = {
-                            contentResult = null
-                            contentProgress = null
-                            searching = true
-                        }, icon = BadoIcons.SearchText)
+                        TextButton(onClick = { stopped = true }) { Text(stringResource(R.string.cancel)) }
+                    } else if (contentOn && ix != null) {
+                        // The background preparation of the index (Settings: search inside files).
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(R.string.search_index_preparing, ix.first, ix.second),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
@@ -793,10 +840,25 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                                 else -> stringResource(R.string.search_contents_no_readable)
                             }, style = MaterialTheme.typography.titleSmall)
                             if (result.skipped > 0) Text(stringResource(R.string.search_contents_skipped, result.skipped), style = MaterialTheme.typography.bodySmall)
+                            if (result.tooLarge.isNotEmpty()) {
+                                Text(
+                                    stringResource(
+                                        R.string.search_contents_too_large,
+                                        (ContentSearch.MAX_FILE / (1024 * 1024)).toInt(),
+                                        result.tooLarge.take(5).joinToString(", ") + if (result.tooLarge.size > 5) " …" else "",
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                             if (result.examined < result.total) Text(stringResource(R.string.search_contents_limited, hits.size), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     items(hits, key = { "hit:" + it.uri }) { hit ->
+                        val highlight = androidx.compose.ui.text.SpanStyle(
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            background = MaterialTheme.colorScheme.primaryContainer,
+                            fontWeight = FontWeight.Bold,
+                        )
                         Column(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(MaterialTheme.shapes.medium)
                                 .clickable {
@@ -805,7 +867,21 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                                 }.padding(8.dp),
                         ) {
                             Text(hit.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(hit.snippet, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                remember(hit, highlight) {
+                                    androidx.compose.ui.text.AnnotatedString.Builder().apply {
+                                        append(hit.before)
+                                        pushStyle(highlight)
+                                        append(hit.matched)
+                                        pop()
+                                        append(hit.after)
+                                    }.toAnnotatedString()
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

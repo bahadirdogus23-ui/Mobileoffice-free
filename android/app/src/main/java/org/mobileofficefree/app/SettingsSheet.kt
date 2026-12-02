@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -54,6 +55,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -153,6 +155,9 @@ fun SettingsSheet(
                         onRecentsCleared()
                         Toast.makeText(context, cleared, Toast.LENGTH_SHORT).show()
                     }
+                }
+                Section(stringResource(R.string.settings_section_search)) {
+                    SearchIndexRows()
                 }
                 Section(stringResource(R.string.settings_profile)) {
                     Item(BadoIcons.Person, TileTone.SECONDARY, profile.name.ifBlank { stringResource(R.string.profile_unset) }, stringResource(R.string.settings_profile_hint)) { editProfile = true }
@@ -347,6 +352,42 @@ private fun UpdateRows() {
 }
 
 /** Folder of the licence texts shipped with the bundled fonts (`assets/fonts/LICENSES`). */
+/**
+ * Settings → Search inside files: whether the index is prepared in the background, and clearing
+ * it (only the app's own copy of the words goes; the person's files are untouched).
+ */
+@Composable
+private fun SearchIndexRows() {
+    val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var background by remember { mutableStateOf(ContentSearch.background(context)) }
+    // Grows after clearing, so the size is read again.
+    var cleared by remember { mutableIntStateOf(0) }
+    val size by produceState<Long?>(null, cleared) {
+        value = withContext(Dispatchers.IO) { runCatching { ContentSearch.size(context) }.getOrNull() }
+    }
+    Toggle(
+        BadoIcons.SearchText,
+        TileTone.SECONDARY,
+        stringResource(R.string.search_index_background),
+        stringResource(R.string.search_index_background_hint),
+        background,
+        true,
+    ) { on ->
+        ContentSearch.setBackground(context, on)
+        background = on
+    }
+    val shownSize = size?.let { android.text.format.Formatter.formatShortFileSize(context, it) } ?: "…"
+    Item(BadoIcons.Trash, TileTone.ERROR, stringResource(R.string.search_index_clear), stringResource(R.string.search_index_clear_hint, shownSize)) {
+        scope.launch {
+            ContentSearch.clear(context)
+            cleared++
+            Toast.makeText(context, resources.getString(R.string.search_index_cleared), Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
 private const val LICENSE_DIR = "fonts/LICENSES"
 
 /**

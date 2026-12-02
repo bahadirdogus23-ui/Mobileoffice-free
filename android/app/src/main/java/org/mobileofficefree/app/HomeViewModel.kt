@@ -33,6 +33,8 @@ class HomeViewModel : ViewModel() {
     var trash by mutableStateOf<List<TrashedFile>?>(null)
     /** Grows to ask for a new device scan (back from Settings or from another app). */
     var refresh by mutableIntStateOf(0)
+    /** The background preparation of the search index: files read of those to read; null when idle. */
+    var indexing by mutableStateOf<Pair<Int, Int>?>(null)
 
     /**
      * Grows after a rename, copy or delete from the home list: the list is looked at again quietly

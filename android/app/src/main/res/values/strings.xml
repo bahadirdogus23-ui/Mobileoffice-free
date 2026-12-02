@@ -888,8 +888,16 @@
     <string name="type_larger">Larger</string>
     <string name="search_contents_no_candidates">No searchable files in this view.</string>
     <string name="search_contents_no_readable">None of these files could be searched.</string>
-    <string name="search_contents_skipped">Files skipped (too large or unreadable): %1$d</string>
+    <string name="search_contents_skipped">Files that could not be read: %1$d</string>
     <string name="search_contents_limited">Search stopped at the first %1$d matches.</string>
+    <string name="search_contents_too_large">Not read, larger than %1$d MB: %2$s</string>
+    <string name="search_index_preparing">Preparing the search index: %1$d / %2$d</string>
+    <string name="settings_section_search">Search inside files</string>
+    <string name="search_index_background">Prepare the search index</string>
+    <string name="search_index_background_hint">While the home screen is open, the words of your documents are read on the phone and kept in the app\'s own folder, so searching inside files is quick. Your files are never changed and nothing leaves the phone.</string>
+    <string name="search_index_clear">Clear the search index</string>
+    <string name="search_index_clear_hint">Uses %1$s. Your documents are not touched; their words are read again when needed.</string>
+    <string name="search_index_cleared">Search index cleared</string>
     <string name="pdf_align_box">Align to page</string>
     <string name="pdf_edit_box">Edit text box</string>
     <string name="redact_draw_area">Draw a redaction area</string>
