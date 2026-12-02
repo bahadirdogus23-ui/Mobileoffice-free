@@ -41,6 +41,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -58,6 +59,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -686,6 +688,18 @@ private fun RenameDialog(target: FileTarget, actions: FileActions) {
         // The dialog's window composes a moment later: ask for the keyboard once its field exists.
         kotlinx.coroutines.delay(150)
         runCatching { focus.requestFocus() }
+    }
+    // The keyboard opened for the field can stay up over the list after the dialog's window has
+    // gone, and with it up the home screen hides its header (the segments, the trash) and bottom
+    // bar. Closed here, on the screen's own window, once the dialog has left.
+    val hostView = LocalView.current
+    DisposableEffect(hostView) {
+        onDispose {
+            hostView.post {
+                hostView.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(hostView.windowToken, 0)
+            }
+        }
     }
     val problemText = when (problem) {
         FileNames.Problem.EMPTY -> stringResource(R.string.rename_error_empty)
