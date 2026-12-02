@@ -7,7 +7,7 @@ User-facing text is Turkish first, English second; code, comments and commit mes
 
 | Path | What |
 |---|---|
-| `rust/` | Cargo workspace. `mo-<format>` crates wrap one ArtCraft engine each; `mo-ffi` is the only `cdylib` and the only crate that knows about UniFFI |
+| `rust/` | Cargo workspace. `mo-<format>` crates wrap one ArtCraft engine each (`mo-measure` is engine-free shared measuring geometry); `mo-ffi` is the only `cdylib` and the only crate that knows about UniFFI |
 | `android/` | Gradle project: `:app` (Compose UI) and `:engine` (generated Kotlin bindings + `.so`) |
 | `scripts/build-native.sh` | Builds `libmo_ffi.so` for Android ABIs and generates the bindings; run before Gradle |
 | `tools/jvm-smoke/` | Runs the generated Kotlin bindings against the host library on a JVM |
