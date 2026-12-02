@@ -33,7 +33,8 @@ data class TrashedFile(
  * The app's view of Android's trash: what MediaStore holds as trashed (the home list's "Delete"
  * puts files there, see [FileOps.trashDirectly]), for the document types the home list shows;
  * restoring and deleting for good. Some phones' file managers (Samsung My Files) keep a trash of
- * their own and do not show MediaStore's, so the app lists it itself. Every function does I/O:
+ * their own and do not show MediaStore's, so the app lists it itself. What the app trashed itself
+ * is also listed from its own records ([TrashRecords]) when MediaStore's trash query leaves it out. Every function does I/O:
  * call off the main thread.
  */
 object FileTrash {
@@ -79,6 +80,7 @@ object FileTrash {
         )
         val root = Environment.getExternalStorageDirectory().path
         val out = ArrayList<TrashedFile>()
+        var queryFailed: Exception? = null
         try {
             context.contentResolver.query(collection, projection, extras, null)?.use { c ->
                 while (c.moveToNext() && out.size < limit) {
@@ -101,8 +103,9 @@ object FileTrash {
                 }
             }
         } catch (e: Exception) {
+            // The app's own records are still listed below; with none, the caller keeps what it showed.
             warn("trash: MediaStore would not list the trash", e)
-            throw e
+            queryFailed = e
         }
         val fromMediaStore = out.size
         // What the app trashed itself and MediaStore's query left out (some phones, other file types).
@@ -111,10 +114,16 @@ object FileTrash {
         for (r in records) {
             if (out.size >= limit) break
             if (out.any { TrashRecords.same(it.uri, r.uri) || (r.path != null && it.path == r.path) }) continue
-            val found = fromRecord(context, r, root)
+            val found = try {
+                fromRecord(context, r, root)
+            } catch (e: Exception) {
+                // Not known now: kept for the next look.
+                continue
+            }
             if (found == null) stale += r.uri else out += found
         }
         if (stale.isNotEmpty()) TrashRecords.forget(context, stale)
+        queryFailed?.let { if (out.isEmpty()) throw it }
         out.sortByDescending { it.expiresAt }
         log(
             "trash: ${out.size} document(s) listed ($fromMediaStore from MediaStore, ${out.size - fromMediaStore} from the app's own " +
@@ -128,10 +137,14 @@ object FileTrash {
     /**
      * A file the app trashed, as MediaStore answers for its own address (asked directly, trashed
      * rows included), or else from the trashed file itself when it is still on disk. Null when it
-     * is no longer in the trash (restored elsewhere, deleted, or removed by Android).
+     * is no longer in the trash (restored elsewhere, deleted, or removed by Android); throws when
+     * MediaStore did not answer and the file is not on disk (not known either way).
      */
     @RequiresApi(Build.VERSION_CODES.R)
     private fun fromRecord(context: Context, r: TrashRecords.Record, root: String): TrashedFile? {
+        // MediaStore's failure to answer, thrown at the end when the file is not found on disk either:
+        // the record is then kept (unknown is not gone).
+        var failure: Exception? = null
         if (r.uri.scheme == "content") {
             val extras = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE) }
             val projection = arrayOf(
@@ -165,6 +178,7 @@ object FileTrash {
                 }
             } catch (e: Exception) {
                 warn("trash: MediaStore would not answer for record ${r.uri}", e)
+                failure = e
             }
             if (trashed == 0) {
                 // Out of the trash (restored from another app): nothing to show.
@@ -177,7 +191,11 @@ object FileTrash {
             }
         }
         // MediaStore has no row for it: the trashed file itself, if it is still there.
-        val file = r.path?.let(::File)?.takeIf { it.isFile && it.name.startsWith(".trashed-") } ?: return null
+        val file = r.path?.let(::File)?.takeIf { it.isFile && it.name.startsWith(".trashed-") }
+        if (file == null) {
+            failure?.let { throw it }
+            return null
+        }
         val name = FileNames.untrashedName(file.name)
         log("trash: record ${r.uri} \"${r.name}\" found only on disk at ${file.path}")
         return TrashedFile(
