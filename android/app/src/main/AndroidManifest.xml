@@ -94,6 +94,11 @@
                 <data android:mimeType="text/xml" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />
+                <!-- No registered MIME type exists for UYAP's .udf, so file managers and messengers
+                     send it (and other files they cannot name) as octet-stream. FileInfo tells the
+                     kind from the name and then the first bytes; anything else gets the
+                     "not supported" message, as from the picker, which offers octet-stream too. -->
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
 
