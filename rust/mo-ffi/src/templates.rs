@@ -434,7 +434,7 @@ mod tests {
         assert!(crate::document_text("k.vcf".into(), vcf, 100_000).unwrap().contains("Zeynep Kaya"));
         // Cut at the limit, on a character boundary.
         let long = "ğ".repeat(100).into_bytes();
-        assert!(crate::document_text("x.txt".into(), long, 11).unwrap().len() <= 11);
+        assert!(crate::document_text("x.txt".into(), long, 11).unwrap().chars().count() <= 11);
         // Turkish Windows-1254 text files are found by their words, not as "�".
         let tr = b"\xdestanbul \xfeubesi, \xddzmir \xe7ar\xfe\xfds\xfd".to_vec();
         assert_eq!(crate::document_text("not.txt".into(), tr, 1000).unwrap(), "Şstanbul şubesi, İzmir çarşısı\n");
