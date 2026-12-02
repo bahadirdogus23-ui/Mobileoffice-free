@@ -12,8 +12,8 @@ publish = false
 gridcraft-pdf = { workspace = true }
 miniz_oxide = "0.8"
 pdfcraft-annot = { workspace = true }
-pdfcraft-cos = { workspace = true }
 pdfcraft-content = { workspace = true }
+pdfcraft-cos = { workspace = true }
 pdfcraft-filters = { workspace = true }
 pdfcraft-fonts = { workspace = true }
 pdfcraft-create = { workspace = true }
@@ -24,6 +24,12 @@ pdfcraft-organize = { workspace = true }
 pdfcraft-redact = { workspace = true }
 pdfcraft-render = { workspace = true }
 thiserror = { workspace = true }
+# Pictures under black-out marks: JPEGs read as stored (any colour space, progressive) and
+# written back in the same colour space (CMYK and YCCK included). zune-jpeg is already in the
+# tree for pdfcraft-optimize.
+hayro-jpeg2000 = "0.3"
+jpeg-encoder = "0.7"
+zune-jpeg = "0.5"
 ttf-parser = "0.25"
 wordcraft-fonts = { workspace = true }
 

@@ -61,4 +61,56 @@ class WordDocumentTest {
             assertEquals(listOf(WordLoss.WEB_CONTENT), doc.losses())
         }
     }
+
+    /** A UYAP UDF: content.xml in a ZIP, offsets into the CDATA text; signed when [signed]. */
+    private fun udf(signed: Boolean): ByteArray {
+        val xml = """<?xml version="1.0" encoding="UTF-8" ?><template format_id="1.8"><content><![CDATA[T.C.
+Karar
+]]></content><properties><pageFormat mediaSizeName="1" leftMargin="42.5" rightMargin="42.5" topMargin="42.5" bottomMargin="42.5" paperOrientation="1"/></properties><elements resolver="hvl-default"><paragraph Alignment="1"><content startOffset="0" length="5" bold="true"/></paragraph><paragraph><content startOffset="5" length="6"/></paragraph></elements><styles><style name="hvl-default" family="Times New Roman" size="12"/></styles></template>"""
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("content.xml"))
+            z.write(xml.toByteArray())
+            z.closeEntry()
+            if (signed) {
+                z.putNextEntry(java.util.zip.ZipEntry("sign.sgn"))
+                z.write("imza".toByteArray())
+                z.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun entries(bytes: ByteArray): List<String> =
+        java.util.zip.ZipInputStream(bytes.inputStream()).use { z -> generateSequence { z.nextEntry?.name }.toList() }
+
+    @Test
+    fun savesAnEditedUdfAsUdf() {
+        WordDocument.open("karar.udf", udf(false), null).use { doc ->
+            assertTrue(doc.losses().isEmpty())
+            doc.execute("caret.docStart", "")
+            doc.execute("text.insert", """{"text":"İşçi ğüşıöç "}""")
+            assertTrue(doc.saveLosses("karar.udf").isEmpty())
+            val saved = doc.export("karar.udf")
+            assertEquals(listOf("content.xml"), entries(saved))
+            WordDocument.open("karar.udf", saved, null).use { back ->
+                assertTrue(back.pageText(0u).contains("İşçi ğüşıöç T.C."), back.pageText(0u))
+                assertEquals(1, back.find("isci gusioc").size)
+                // A second save writes the same file.
+                assertTrue(back.export("karar.udf").contentEquals(saved))
+            }
+        }
+        // A signed UDF: the signature would not match the new text, so it is named before saving.
+        WordDocument.open("imzali.udf", udf(true), null).use { doc ->
+            assertTrue(doc.isSigned())
+            assertEquals(listOf(WordLoss.SIGNATURE), doc.saveLosses("imzali.udf"))
+            assertTrue(doc.saveLosses("imzali.docx").isEmpty())
+            assertEquals(listOf("content.xml"), entries(doc.export("imzali.udf")))
+            // A recovered copy (DOCX) goes on over the UDF it came from.
+            WordDocument.open("recovery.docx", doc.export("recovery.docx"), null).use { rec ->
+                rec.adoptOriginal(doc)
+                assertEquals(listOf(WordLoss.SIGNATURE), rec.saveLosses("imzali.udf"))
+            }
+        }
+    }
 }

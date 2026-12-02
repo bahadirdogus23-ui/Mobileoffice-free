@@ -29,6 +29,9 @@ in scripts/emulator-smoke.sh): the five columns above, the step name, then the c
                                                     and stays valid)
     pdf                                             a form field filled and saved as a new
                                                     "-duzenlendi" file; the opened one keeps its bytes
+    redact-scan                                     a word on a scanned page blacked out and saved
+                                                    as a new "-duzenlendi" file: the box black, the
+                                                    rest of the scan kept (WARN-only)
     block-xlsx, block-docx, block-pptx, block-txt   saving in place must be refused (the file
                                                     keeps its bytes)
     block-pdf-open                                  opening must fail with "no readable page" and
@@ -556,11 +559,13 @@ NS_X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
 # cell edit itself works, so a missing Save button there means the guard, not a lost edit.
 SAVE_CASES = [
     ("mo-save-docx.docx", DOCX_MIME, "save-docx", "docx"),
+    ("mo-save-udf.udf", "application/octet-stream", "save-udf", "udf"),
     ("mo-save-xlsx.xlsx", XLSX_MIME, "save-xlsx", "xlsx"),
     ("mo-save-pptx.pptx", PPTX_MIME, "save-pptx", "pptx"),
     ("mo-save-utf8.txt", "text/plain", "save-txt-utf8", "txt-utf8"),
     ("mo-save-1254.txt", "text/plain", "save-txt-1254", "txt-1254"),
     ("mo-save-pdf.pdf", "application/pdf", "save-pdf", "pdf"),
+    ("mo-save-scan.pdf", "application/pdf", "redact-scan", "redact-scan"),
     ("mo-save-slicer.xlsx", XLSX_MIME, "block-xlsx-slicer", "block-xlsx"),
     ("mo-save-vba.xlsx", XLSX_MIME, "block-xlsx-vba", "block-xlsx"),
     ("mo-save-damaged.docx", DOCX_MIME, "block-docx-damaged", "block-docx"),
@@ -653,6 +658,45 @@ def make_bad_slide_pptx(path, source):
     write_zip(path, parts.items())
 
 
+def make_scanned_pdf(path):
+    """A scanned page as a phone's PDF writer stores it: one RGB picture of the whole page
+    (Flate, as Android's PdfDocument writes a bitmap), with an invisible text layer over it as
+    "Make searchable" or a scanner's OCR leaves it (text render mode 3). The word GIZLI-4815
+    lies at 30-50 % across and 21-24 % down the page, where the save pass blacks it out
+    (step redact-scan); "Kalacak" lines elsewhere stay."""
+    w, h = 600, 848
+    rows = bytearray()
+    for y in range(h):
+        rows.append(0)
+        text_line = (y * 40 // h) % 2 == 1
+        for x in range(w):
+            if text_line and w // 12 < x < w - w // 12 and (x * 30 // w) % 4 != 3:
+                rows += bytes((60, 40, 30))
+            else:
+                g = 215 + (x + y) * 25 // (w + h)
+                rows += bytes((g - 20, g - 5, g))
+    image = zlib.compress(bytes(rows), 9)
+    # 595 x 842 pt: the word at x 178.5 pt, its baseline at 842 - 0.24 * 842 = 640 pt, 24 pt high.
+    content = (
+        b"q 595 0 0 842 0 0 cm /Im0 Do Q\n"
+        b"BT 3 Tr /F1 24 Tf 178.5 645 Td (GIZLI-4815) Tj ET\n"
+        b"BT 3 Tr /F1 14 Tf 60 120 Td (Kalacak metin bu satirda duruyor ve silinmez) Tj ET\n"
+        b"BT 3 Tr /F1 14 Tf 60 90 Td (Kalacak ikinci satir da yerinde kalir) Tj ET"
+    )
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> "
+        b"/XObject << /Im0 6 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+        b"<< /Type /XObject /Subtype /Image /Width " + str(w).encode() + b" /Height " + str(h).encode()
+        + b" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 3 "
+        b"/Columns " + str(w).encode() + b" >> /Length " + str(len(image)).encode() + b" >>\nstream\n" + image + b"\nendstream",
+    ]
+    write_pdf(path, objects)
+
+
 def make_pdf_without_pages(path):
     """A two-page PDF whose page tree lists no page (`/Kids []`, `/Count 0`) while both page
     objects are still in the file, like rust/mo-pdf's "empty page tree" file in
@@ -691,9 +735,33 @@ def make_recovery_samples(out):
     return [(name, mime, "filter", "viewer", "small", step, case) for name, mime, step, case in RECOVERY_CASES]
 
 
+def make_udf(path):
+    """A UYAP UDF as its editor writes it: content.xml (text in CDATA, runs by UTF-16 offset,
+    each paragraph's last run covering its line end) and documentproperties.xml in a ZIP."""
+    lines = ["Duman testi", TURKISH]
+    text = "".join(line + "\n" for line in lines)
+    paras, at = [], 0
+    for i, line in enumerate(lines):
+        n = len((line + "\n").encode("utf-16-le")) // 2
+        bold = ' bold="true"' if i == 0 else ""
+        paras.append(f'<paragraph Alignment="{1 if i == 0 else 3}"><content family="Times New Roman" size="12"{bold} startOffset="{at}" length="{n}"/></paragraph>')
+        at += n
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8" ?>\n\n<template format_id="1.8">\n'
+        f"<content><![CDATA[{text}]]></content>\n"
+        '<properties><pageFormat mediaSizeName="1" leftMargin="42.5" rightMargin="42.5" topMargin="42.5" bottomMargin="42.5" paperOrientation="1" headerFOffset="20.0" footerFOffset="20.0"/></properties>\n'
+        f'<elements resolver="hvl-default">\n{"".join(paras)}\n</elements>\n'
+        '<styles><style name="hvl-default" family="Times New Roman" size="12" description="Gövde"/></styles>\n</template>\n'
+    )
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("content.xml", xml.encode("utf-8"))
+        z.writestr("documentproperties.xml", b"<properties/>")
+
+
 def make_save_samples(out):
     """Writes the save pass's files into `out`; returns the rows of samples-save.tsv."""
     make_docx(out / "mo-save-docx.docx")
+    make_udf(out / "mo-save-udf.udf")
     make_xlsx(out / "mo-save-xlsx.xlsx")
     # Three slides, so the check can tell that the slides not edited were kept.
     make_big_pptx(out / "mo-save-pptx.pptx", REPO / "rust/mo-deck/testdata/grouped-text.pptx", slides=3)
@@ -711,6 +779,7 @@ def make_save_samples(out):
     # An AcroForm with a text field first ("adSoyad"): the save pass fills it and saves a copy.
     shutil.copyfile(REPO / "rust/mo-pdf/testdata/jspdf-form.pdf", out / "mo-save-pdf.pdf")
     make_pdf_without_pages(out / "mo-save-nopages.pdf")
+    make_scanned_pdf(out / "mo-save-scan.pdf")
     # CRLF and LF mixed: saving would write one kind throughout, so the viewer refuses to save in place.
     (out / "mo-save-mixed.txt").write_bytes("Satır bir\r\nSatır iki\nSatır üç: ığüşöç\r\n".encode("utf-8"))
     return [(name, mime, "filter", "viewer", "small", step, case) for name, mime, step, case in SAVE_CASES]

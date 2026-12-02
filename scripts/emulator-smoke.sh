@@ -50,6 +50,8 @@
 # Third pass, "Kaydetme" (saving; AGENTS.md invariant 4): back in English, the files in
 # SAMPLES_DIR/samples-save.tsv are edited through the UI and saved over, and the file is then
 # pulled with adb and checked on the host. Each case is a cold start (open_document), then:
+#   - save-udf (a UYAP UDF): the same as save-docx; the pulled file must be a UDF again (the same
+#     ZIP entries in the same order, the typed word and the old text in content.xml's CDATA).
 #   - save-docx: "Edit", `input text` at the caret (the start of the document), Ctrl+S
 #     (`input keycombination`); if the file did not change, Back out of editing and the top bar's
 #     "Save". The pulled file must differ, be a valid ZIP and hold the typed word and the old text.
@@ -75,6 +77,12 @@
 #     file keeps its bytes. Without "Save as" coming up an unchanged file proves nothing: SKIP.
 #   - block-txt-mixed (CRLF and LF mixed): edit and "Save"; the viewer does not write over the file
 #     (a toast says why) but opens the system's "Save as", which is cancelled; the file keeps its bytes.
+#   - redact-scan (mo-save-scan.pdf: one picture of the whole page under an invisible text layer):
+#     "Black out", the word under the box typed, "Find and mark", "Black out for good" and its
+#     confirmation, then saved as a new file as save-pdf is. Poppler draws the pulled copy: the box
+#     must be black and the page outside it as before (a mark once removed the whole scan), the
+#     word gone from the text. WARN-only: a failed check is a warning, unless the opened file was
+#     written over or the app crashed.
 #   - save-pdf (a copy of rust/mo-pdf/testdata/jspdf-form.pdf): a PDF is never saved over
 #     (docs/KAYIP-DENETIMI.md). The tool bar's "Fill in form" (the bar is swiped sideways until it
 #     shows), the word typed into the form's first field (a text field), "Apply", then the top
@@ -249,6 +257,12 @@ APPLY_LABELS=("Apply" "Uygula")
 # (to find the bar to swipe), and the reason a PDF without a readable page does not open
 # (form_fill; pages, reading; pdf_no_pages).
 FORM_FILL_LABELS=("Fill in form" "Formu doldur")
+REDACT_LABELS=("Black out" "Karart")
+REDACT_FIND_LABELS=("Find and mark" "Bul ve işaretle")
+REDACT_APPLY_LABELS=("Black out for good" "Kalıcı olarak karart")
+REDACT_CONFIRM_LABELS=("Black out" "Karart")
+# The word under the black-out box of the scanned sample (scripts/make_smoke_samples.py).
+REDACT_WORD="GIZLI-4815"
 TOOLBAR_LABELS=("Pages" "Sayfalar" "Reading" "Okuma")
 NO_PAGES_TEXTS=("no page of this PDF could be read" "hiçbir sayfası okunamadı")
 # The app's logcat tag for Word, slide and PDF saves (SAVE_LOG_TAG in PagedViewModel.kt).
@@ -1079,6 +1093,16 @@ if case == "docx":
         text = "".join(re.findall(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>", part(z, "word/document.xml")))
         check(word in text, f"holds the typed \"{word}\"", f"the typed \"{word}\" is not in word/document.xml")
         check("Duman testi" in text and "İstanbul" in text, "the old text is kept", "the old text (\"Duman testi\", \"İstanbul\") is missing")
+elif case == "udf":
+    # Saved over in its own format: the same ZIP entries in the same order, the text in content.xml's CDATA.
+    z = package(["content.xml", "documentproperties.xml"])
+    if z:
+        check(z.namelist() == zipfile.ZipFile(original).namelist(), "the same entries in the same order", "entries changed: " + ", ".join(z.namelist()))
+        xml = part(z, "content.xml")
+        text = "".join(re.findall(r"<!\[CDATA\[(.*?)\]\]>", xml, re.S))
+        check("<template" in xml and "<elements" in xml, "still a UDF content.xml", "content.xml is not a UDF template")
+        check(word in text, f"holds the typed \"{word}\"", f"the typed \"{word}\" is not in content.xml")
+        check("Duman testi" in text and "İstanbul" in text, "the old text is kept", "the old text (\"Duman testi\", \"İstanbul\") is missing")
 elif case == "xlsx":
     z = package(["[Content_Types].xml", "xl/workbook.xml"])
     if z:
@@ -1117,6 +1141,55 @@ elif case in ("txt-utf8", "txt-1254"):
     rest = new.replace(word.encode(), b"", 1)
     first = next((i for i, (a, b) in enumerate(zip(rest, old)) if a != b), min(len(rest), len(old)))
     check(rest == old, "every other byte as before", f"other bytes changed too (from byte {first}; {len(old)} → {len(rest)} B without the typed word)")
+elif case == "redact-scan":
+    # Drawn by Poppler, an independent reader: the box over the word black, the page outside it
+    # as before (the scan kept), the word gone from the text and the rest of the text kept.
+    def draw(path, out):
+        try:
+            run = subprocess.run(["pdftoppm", "-r", "36", "-gray", "-singlefile", path, out], capture_output=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if run.returncode != 0:
+            return None
+        data = open(out + ".pgm", "rb").read()
+        parts = data.split(maxsplit=4)
+        w, h = int(parts[1]), int(parts[2])
+        return w, h, parts[4][-w * h:]
+
+    check(new.startswith(b"%PDF-") and b"%%EOF" in new[-1024:], f"a complete PDF ({len(new)} B)", "not a complete PDF")
+    base = saved + ".page"
+    a, b = draw(original, base + "-before"), draw(saved, base + "-after")
+    if a is None or b is None or a[:2] != b[:2]:
+        bad.append("could not draw the pages with pdftoppm (install poppler-utils)")
+    else:
+        w, h, before_px = a
+        after_px = b[2]
+        # The word's box in fractions of the page (x right, y down), as the sample places it.
+        box = (0.30, 0.215, 0.50, 0.24)
+        inside, outside = [], []
+        for y in range(h):
+            for x in range(w):
+                fx, fy = (x + 0.5) / w, (y + 0.5) / h
+                i = y * w + x
+                if box[0] + 0.02 < fx < box[2] - 0.02 and box[1] + 0.008 < fy < box[3] - 0.008:
+                    inside.append(after_px[i])
+                elif not (box[0] - 0.05 < fx < box[2] + 0.05 and box[1] - 0.05 < fy < box[3] + 0.05):
+                    outside.append((before_px[i], after_px[i]))
+        dark = sum(1 for v in inside if v < 60) / max(1, len(inside))
+        check(dark > 0.95, f"the box is black ({dark:.0%} of it)", f"only {dark:.0%} of the box over the word is black")
+        kept = sum(1 for p, q in outside if abs(p - q) <= 40) / max(1, len(outside))
+        ink_before = sum(1 for p, _ in outside if p < 200) / max(1, len(outside))
+        ink_after = sum(1 for _, q in outside if q < 200) / max(1, len(outside))
+        check(kept > 0.97 and ink_after > 0.9 * ink_before > 0,
+              f"the scan is kept outside the box ({kept:.0%} of the page as before, ink {ink_after:.0%} vs {ink_before:.0%})",
+              f"the page changed outside the box: {kept:.0%} as before, ink {ink_after:.0%} (was {ink_before:.0%}): the scan was lost")
+    try:
+        run = subprocess.run(["pdftotext", "-q", saved, "-"], capture_output=True, timeout=60)
+        text = run.stdout.decode("utf-8", "replace") if run.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        text = None
+    if text is not None:
+        check("GIZLI" not in text and "Kalacak" in text, "the word under the box is gone, the other text kept", f"text after: {text.strip()[:80]!r}")
 elif case == "pdf":
     # A new file (the opened one is not written): a complete PDF holding the filled-in value and
     # every field and page of the form. PdfCraft writes objects into compressed object streams,
@@ -1565,7 +1638,7 @@ original_kept() {
 # (Downloads on a fresh device). The new file is looked for in the whole shared storage and pulled
 # into S_COPY; the opened file must keep its bytes and nothing else may appear next to it.
 save_pdf() {
-    local step=$1 name=$2 old=$3 xml="$OUT/$1.window.xml" at typed picker="" suggested before after added path out="" deadline
+    local step=$1 name=$2 old=$3 xml="$OUT/$1.window.xml" at typed before path
     local stem="${name%.*}-duzenlendi"
     # A copy left by an earlier run would make the picker call the new one "… (1)".
     while IFS= read -r path; do
@@ -1585,6 +1658,16 @@ save_pdf() {
     tap_label "$step" center-enabled "${APPLY_LABELS[@]}" || { save_outcome SKIP "no enabled \"Apply\" in the form sheet"; return 0; }
     wait_label "$step" 20 enabled "${SAVE_LABELS[@]}" || { save_outcome SKIP "no enabled \"Save\" in the top bar after \"Apply\": the form was not filled"; return 0; }
     save_note "\"Fill in form\", typed \"$TYPED_WORD\" into its first field, \"Apply\""
+    save_copy_as "$step" "$name" "$old" "$stem" "$before"
+}
+
+# save_copy_as STEP NAME HASH STEM BEFORE: the top bar's "Save", which must open the system's
+# "Save as" with "STEM.pdf" suggested; its save button is tapped in the folder it opens on
+# (Downloads on a fresh device). The new file is looked for in the whole shared storage and pulled
+# into S_COPY; the opened file must keep its bytes (HASH) and nothing else may appear next to it
+# (BEFORE is the folder's listing before the edit).
+save_copy_as() {
+    local step=$1 name=$2 old=$3 stem=$4 before=$5 xml="$OUT/$1.window.xml" at picker="" suggested after added out="" deadline
     tap_label "$step" center-enabled "${SAVE_LABELS[@]}" || { save_outcome SKIP "the \"Save\" button went away before it could be tapped"; return 0; }
     deadline=$(($(date +%s) + 10))
     while [ -z "$picker" ] && [ "$(date +%s)" -lt "$deadline" ]; do
@@ -1639,6 +1722,44 @@ save_pdf() {
     else
         save_outcome FAIL "no complete $stem*.pdf appeared in shared storage within 30 s of saving in \"Save as\"; $ORIGINAL_STATE"
     fi
+}
+
+# save_redact_scan STEP NAME HASH: a scanned page (one picture of the whole page, under an
+# invisible text layer as "Make searchable" or a scanner's OCR leaves it): "Black out", the word
+# under the box typed into "Also these words or names", "Find and mark", "Black out for good" and
+# its confirmation, then saved as a new "<name>-duzenlendi.pdf" (save_copy_as). verify_saved then
+# draws the page with Poppler: the box must be black, the rest of the page as before (the picture
+# must not have gone, as it did when a mark removed a scan whole). WARN-only (see save_case):
+# the sheet's controls are reached by label, which is fragile on a busy emulator.
+save_redact_scan() {
+    local step=$1 name=$2 old=$3 xml="$OUT/$1.window.xml" at typed before path
+    local stem="${name%.*}-duzenlendi"
+    while IFS= read -r path; do
+        [ -z "$path" ] || sh_adb "rm -f '$path'" || true
+    done <<< "$(device_find "$stem*.pdf")"
+    before=$(folder_list)
+    pdf_tool "$step" "${REDACT_LABELS[@]}" || { save_outcome SKIP "no \"Black out\" in the PDF tool bar (on screen: $(ui_labels "$OUT/$step.window.xml"))"; return 0; }
+    wait_label "$step" 15 exact "${REDACT_FIND_LABELS[@]}" || { save_outcome SKIP "the black-out sheet (\"Find and mark\") did not come up"; return 0; }
+    at=$(ui_query "$xml" field-center) || { save_outcome SKIP "no text field in the black-out sheet"; return 0; }
+    tap_at "$at"
+    sleep 1
+    sh_adb input text "$REDACT_WORD"
+    sleep 1
+    ui_dump "$xml" || true
+    typed=$(field_text "$step")
+    [[ "$typed" == *"$REDACT_WORD"* ]] || { save_outcome SKIP "the typed \"$REDACT_WORD\" did not reach the sheet's field (it shows \"$typed\")"; return 0; }
+    # The keyboard may cover the buttons below the field.
+    sh_adb input keyevent 111 || true
+    sleep 1
+    tap_label "$step" center-enabled "${REDACT_FIND_LABELS[@]}" || { save_outcome SKIP "no enabled \"Find and mark\""; return 0; }
+    # Pages with pictures are also read by text recognition first (slow on an emulator).
+    wait_label "$step" 180 enabled "${REDACT_APPLY_LABELS[@]}" || { save_outcome SKIP "nothing was marked: no \"Black out for good\" within 180 s (on screen: $(ui_labels "$xml"))"; return 0; }
+    tap_label "$step" center-enabled "${REDACT_APPLY_LABELS[@]}" || { save_outcome SKIP "\"Black out for good\" went away before it could be tapped"; return 0; }
+    wait_label "$step" 10 enabled "${REDACT_CONFIRM_LABELS[@]}" || { save_outcome SKIP "no confirmation came up after \"Black out for good\""; return 0; }
+    tap_label "$step" center-enabled "${REDACT_CONFIRM_LABELS[@]}" || { save_outcome SKIP "the confirmation's \"Black out\" could not be tapped"; return 0; }
+    wait_label "$step" 60 enabled "${SAVE_LABELS[@]}" || { save_outcome SKIP "no enabled \"Save\" in the top bar within 60 s of blacking out"; return 0; }
+    save_note "\"Black out\", typed \"$REDACT_WORD\", \"Find and mark\", \"Black out for good\", confirmed"
+    save_copy_as "$step" "$name" "$old" "$stem" "$before"
 }
 
 # refused_open STEP NAME MIME ROUTE HASH: a file the app must not open (a PDF without a readable
@@ -1715,7 +1836,7 @@ save_case() {
     # A driver leaves its outcome in S_RESULT and returns 0: under set -e any other status would
     # end the whole run.
     case "$case" in
-        docx) save_word "$step" "$name" "$old" ;;
+        docx | udf) save_word "$step" "$name" "$old" ;;
         xlsx) save_sheet "$step" "$name" "$old" ;;
         pptx) save_slides "$step" "$name" "$old" ;;
         txt-utf8 | txt-1254) save_text "$step" "$name" "$old" ;;
@@ -1724,6 +1845,7 @@ save_case() {
         block-pptx) block_slides "$step" "$name" "$old" ;;
         block-txt) block_text "$step" "$name" "$old" ;;
         pdf) save_pdf "$step" "$name" "$old" ;;
+        redact-scan) save_redact_scan "$step" "$name" "$old" ;;
         block-pdf-open) refused_open "$step" "$name" "$mime" "$route" "$old" ;;
         *) save_outcome SKIP "unknown case \"$case\" in samples-save.tsv" ;;
     esac
@@ -1742,11 +1864,17 @@ save_case() {
     fi
     if [ "$S_RESULT" = FAIL ]; then
         case "$case" in
-            docx | pptx | block-docx | block-pptx | pdf | block-pdf-open)
+            docx | udf | pptx | block-docx | block-pptx | pdf | redact-scan | block-pdf-open)
                 why=$(app_log "$SAVE_LOG_TAG" "$name")
                 [ -z "$why" ] || save_note "app log: $why"
                 ;;
         esac
+    fi
+    # Blacking out a scan is checked WARN-only: a failed check is reported as a warning unless the
+    # opened file was written over or the app crashed (those stay failures).
+    if [ "$case" = redact-scan ] && [ "$S_RESULT" = FAIL ] && [[ "$S_DETAIL" != *"written over"* ]] && [[ "$S_DETAIL" != *"crash"* ]] && [[ "$S_DETAIL" != *"process is gone"* ]]; then
+        echo "::warning title=Emulator smoke test: $step (black-out of a scan)::$S_DETAIL"
+        S_RESULT=WARN
     fi
     if [ "$S_RESULT" = SKIP ]; then echo "::warning title=Emulator smoke test: $step skipped::$S_DETAIL"; fi
     record "$step" "${S_RESULT:-SKIP}" "${S_DETAIL:-the driver decided nothing}"

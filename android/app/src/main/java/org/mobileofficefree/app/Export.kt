@@ -17,10 +17,15 @@ val PDF_EXPORT_FORMATS = listOf(
     ExportFormat("zip", "application/zip", "JPEG (ZIP)"),
 )
 
+val DOCX_FORMAT = ExportFormat("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Word (DOCX)")
+
+/** UYAP's own document format; mo-word writes it (the system has no MIME type for it). */
+val UDF_FORMAT = ExportFormat("udf", "application/octet-stream", "UYAP (UDF)")
+
 /** Word documents can become any of these; WordCraft writes them all. */
 val WORD_FORMATS = listOf(
     PDF_FORMAT,
-    ExportFormat("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Word (DOCX)"),
+    DOCX_FORMAT,
     ExportFormat("odt", "application/vnd.oasis.opendocument.text", "OpenDocument (ODT)"),
     ExportFormat("rtf", "application/rtf", "RTF"),
     ExportFormat("txt", "text/plain", "TXT"),

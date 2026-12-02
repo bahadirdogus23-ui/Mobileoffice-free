@@ -12,7 +12,7 @@ Word, Excel, PowerPoint, PDF, UYAP (UDF), e-Fatura, çizim (DWG/DXF), e-kitap, e
 - Düzenle'ye basın; sayfaya dokunduğunuz yere yazarsınız. Klavye kapanırsa sayfaya dokunun ya da ⌨ Klavye düğmesine basın.
 - Bir kelimeye basılı tutup sürükleyerek seçin; uçlardaki tutamaçlarla seçimi büyütün. Kalın, renk, hizalama, madde, stil ve A−/A+ araç çubuğundadır.
 - Ekle menüsünden resim, tablo (boyutunu seçerek) ve sayfa sonu eklenir. Sayfa yapısı kâğıt boyutu, yön ve kenar boşluklarını ayarlar.
-- Kaydet, DOCX/ODT/RTF dosyasının üzerine yazar; DOC ve UDF yeni bir DOCX olarak kaydedilir.
+- Kaydet, DOCX/ODT/RTF/UDF dosyasının üzerine yazar; DOC yeni bir DOCX olarak kaydedilir. UDF, Farklı kaydet ile UDF ya da DOCX olarak kaydedilebilir; UDF’te saklanamayan bir şey (liste, bağlantı, e-imza…) varsa kaydetmeden önce söylenir.
 # Excel tabloları
 - Hücreye dokunun, üstteki formül çubuğuna yazın. Sayılar Türkçe yazılır: 1.250,5. Formül yazarken başvurulan hücreler renkli çerçeveyle gösterilir.
 - Sekmeler: Biçim (kalın, dolgu, kenarlık, birleştir, para birimi), Ekle (tablo, grafik, not, açılır liste), Düzenle (kopyala, yapıştır), Veri (Σ, sıralama, süzme, yinelenenleri kaldır), Satır ve sütun.

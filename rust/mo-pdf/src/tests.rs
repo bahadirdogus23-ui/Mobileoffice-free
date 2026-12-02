@@ -795,3 +795,45 @@ fn leaves_fonts_the_renderer_draws_alone() {
     // The spreadsheet writer, given no faces to embed (as here), names Ğ İ Ş by glyph too.
     assert!(reopened(pdf(1, "İş Şube Ağ")).needs_stand_in_fonts());
 }
+
+#[test]
+fn display_fractions_map_to_user_space_on_turned_and_cropped_pages() {
+    // A crop box of 500 x 700 pt at (50, 100); points as fractions of the page as displayed.
+    let crop = [50.0, 100.0, 550.0, 800.0];
+    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9;
+    // Upright: the top left corner shown is the crop box's top left.
+    assert!(near(crate::user_point(crop, 0, [0.0, 0.0]), [50.0, 800.0]));
+    assert!(near(crate::user_point(crop, 0, [1.0, 1.0]), [550.0, 100.0]));
+    // Turned 90 degrees clockwise: the top left shown is the box's bottom left.
+    assert!(near(crate::user_point(crop, 90, [0.0, 0.0]), [50.0, 100.0]));
+    assert!(near(crate::user_point(crop, 90, [1.0, 0.0]), [50.0, 800.0]));
+    // 180: the top left shown is the box's bottom right.
+    assert!(near(crate::user_point(crop, 180, [0.0, 0.0]), [550.0, 100.0]));
+    // 270 (and -90): the top left shown is the box's top right.
+    assert!(near(crate::user_point(crop, 270, [0.0, 0.0]), [550.0, 800.0]));
+    assert!(near(crate::user_point(crop, -90, [0.0, 0.0]), [550.0, 800.0]));
+    // Every turn goes there and back.
+    for turn in [0, 90, 180, 270] {
+        for p in [[0.1, 0.2], [0.9, 0.35], [0.5, 0.5]] {
+            assert!(near(crate::display_point(crop, turn, crate::user_point(crop, turn, p)), p), "{turn} {p:?}");
+        }
+    }
+}
+
+#[test]
+fn recognised_words_on_a_turned_scan_are_marked_where_they_show() {
+    // A scanned A4 page turned 90 degrees (shown 842 x 595): a word read at its top left.
+    let mut doc = PdfDoc::open(images_to_pdf(&[("a.png".to_string(), png(60, 80))], true).unwrap(), None).unwrap();
+    doc.rotate(&[0], 90).unwrap();
+    let words = vec![("\u{15e}ule".to_string(), [0.10, 0.10, 0.30, 0.15]), ("kal\u{131}r".to_string(), [0.10, 0.50, 0.30, 0.55])];
+    let hits = doc.mark_redactions_with_ocr(&[], &["sule".to_string()], &[crate::OcrPage { page: 0, words }]).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(doc.redaction_marks(), 1);
+    // In user space the shown top left is the page's bottom left: x from the shown y, y from
+    // the shown x (0.10-0.15 of 595 pt across, 0.10-0.30 of 842 pt up, padded a little).
+    let marks = pdfcraft_redact::marks(&doc.doc);
+    let r = marks[0].rects[0];
+    assert!((50.0..60.0).contains(&r[0]) && (89.0..100.0).contains(&r[2]), "{r:?}");
+    assert!((75.0..85.0).contains(&r[1]) && (252.0..262.0).contains(&r[3]), "{r:?}");
+    assert_eq!(doc.apply_redactions().unwrap(), 1);
+}

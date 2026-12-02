@@ -1,5 +1,5 @@
 //! What opening a document left out, for the formats the app saves over the opened file (DOCX,
-//! DOCM, ODT, RTF, HTML, Markdown).
+//! DOCM, ODT, RTF, HTML, Markdown, UDF).
 //!
 //! WordCraft opens these leniently: a damaged part of a DOCX package is skipped (styles, notes,
 //! comments, a header…), an ODT's notes, comments, text boxes, shapes and form controls are
@@ -32,6 +32,11 @@ pub enum Loss {
     Forms,
     /// A web page's scripts, style sheets, frames, media and pictures from other files.
     WebContent,
+    /// Formatting the format has no place for (a UDF's lists, tab stops, links, borders…): the
+    /// text is kept, that formatting is not.
+    Formatting,
+    /// An e-signature (a UDF's `sign.sgn`): it signs the text as it was, so saving leaves it out.
+    Signature,
     /// Anything else left out (index entries, field declarations, nesting past the limits…).
     Other,
 }
@@ -50,6 +55,7 @@ pub fn find(name: &str, bytes: &[u8]) -> Vec<Loss> {
         "rtf" => rtf(bytes),
         "html" | "htm" => html(&wordcraft_formats::txt::decode(bytes)),
         "md" | "markdown" => markdown(&wordcraft_formats::txt::decode(bytes)),
+        "udf" => udf(bytes),
         _ => Vec::new(),
     };
     out.sort();
@@ -361,4 +367,81 @@ fn markdown(text: &str) -> Vec<Loss> {
         }
     }
     out
+}
+
+/// A UYAP UDF file: what `udf.rs` reads into the document is what `udf/write.rs` writes back;
+/// anything else in the body (an element or attribute the reader does not know, a picture it
+/// cannot decode) would be left out of the saved file. The page headers and footers,
+/// `<properties>`, `<styles>` and the other ZIP entries are written back as they are.
+fn udf(bytes: &[u8]) -> Vec<Loss> {
+    let Ok((parsed, _)) = crate::udf::parse_file(bytes) else { return vec![Loss::Damaged] };
+    let mut out = Vec::new();
+    if let Some(elements) = parsed.template.kid("elements") {
+        udf_elements(&elements.kids, &mut out, 0);
+    }
+    out
+}
+
+/// Swing's character attributes the reader takes (udf.rs `apply_char`).
+const UDF_CHAR: &[&str] = &["family", "size", "bold", "italic", "underline", "strikethrough", "superscript", "subscript", "foreground", "background"];
+/// Paragraph attributes the reader takes (udf.rs `apply_para`), and the style a paragraph
+/// resolves to (its font is given to its runs).
+const UDF_PARA: &[&str] = &["Alignment", "LeftIndent", "RightIndent", "FirstLineIndent", "SpaceAbove", "SpaceBelow", "LineSpacing", "resolver"];
+
+fn udf_elements(els: &[crate::udf::El], out: &mut Vec<Loss>, depth: usize) {
+    if depth > 64 {
+        out.push(Loss::Other);
+        return;
+    }
+    let known = |el: &crate::udf::El, extra: &[&str]| el.attrs.iter().all(|(k, _)| UDF_CHAR.contains(&k.as_str()) || extra.contains(&k.as_str()));
+    for el in els {
+        match el.name.as_str() {
+            "paragraph" => {
+                if !known(el, UDF_PARA) {
+                    out.push(Loss::Formatting);
+                }
+                for run in &el.kids {
+                    match run.name.as_str() {
+                        "content" | "tab" | "space" => {
+                            if !known(run, &["startOffset", "length"]) {
+                                out.push(Loss::Formatting);
+                            }
+                        }
+                        "image" => {
+                            if !known(run, &["imageData", "width", "height", "startOffset", "length"]) {
+                                out.push(Loss::Formatting);
+                            }
+                            let data: String = run.attr("imageData").unwrap_or("").chars().filter(|c| !c.is_ascii_whitespace()).collect();
+                            if wordcraft_formats::model::base64_decode(&data).and_then(|b| wordcraft_formats::model::sniff_image(&b)).is_none() {
+                                out.push(Loss::Pictures);
+                            }
+                        }
+                        _ => out.push(Loss::Other),
+                    }
+                    if !run.kids.is_empty() {
+                        out.push(Loss::Other);
+                    }
+                }
+            }
+            "table" => {
+                if !el.attrs.iter().all(|(k, _)| matches!(k.as_str(), "columnCount" | "columnSpans" | "border" | "tableName")) {
+                    out.push(Loss::Formatting);
+                }
+                for row in &el.kids {
+                    if row.name != "row" || !row.attrs.iter().all(|(k, _)| matches!(k.as_str(), "rowName" | "rowType")) {
+                        out.push(Loss::Other);
+                        continue;
+                    }
+                    for cell in &row.kids {
+                        if cell.name != "cell" || !cell.attrs.iter().all(|(k, _)| k == "colspan") {
+                            out.push(Loss::Other);
+                        }
+                        udf_elements(&cell.kids, out, depth + 1);
+                    }
+                }
+            }
+            "page-break" | "pageBreak" | "header" | "footer" => {}
+            _ => out.push(Loss::Other),
+        }
+    }
 }

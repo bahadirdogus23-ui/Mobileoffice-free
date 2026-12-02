@@ -37,14 +37,21 @@ pub fn text_shapes(pres: &Presentation, index: usize) -> Result<Vec<TextShape>, 
             Some(c) => deckcraft_model::resolve::xfrm(c, s),
             None => s.xfrm.unwrap_or_default(),
         };
-        collect_text(s, x, &mut out);
+        collect_text(s, x, ctx.as_ref(), 1.0, &mut out);
     }
     Ok(out)
 }
 
 /// The text shapes in `s` (itself, or inside it when it is a group), `x` being where `s` is
-/// on the slide. A group's children are placed through its child coordinate space.
-fn collect_text(s: &deckcraft_model::Shape, x: deckcraft_model::Xfrm, out: &mut Vec<TextShape>) {
+/// on the slide. A group's children are placed through its child coordinate space; `gy` is how
+/// much the groups around `s` stretch it vertically.
+fn collect_text(
+    s: &deckcraft_model::Shape,
+    x: deckcraft_model::Xfrm,
+    ctx: Option<&deckcraft_model::resolve::Ctx>,
+    gy: f64,
+    out: &mut Vec<TextShape>,
+) {
     match &s.kind {
         ShapeKind::Shape if s.text.is_some() => out.push(TextShape {
             id: s.id.0,
@@ -55,17 +62,22 @@ fn collect_text(s: &deckcraft_model::Shape, x: deckcraft_model::Xfrm, out: &mut 
             text: s.text.as_ref().map(|t| t.text()).unwrap_or_default(),
             cell: None,
         }),
-        // Every cell of a table, placed by the column widths and row heights scaled to the frame.
+        // Every cell of a table, placed by the column widths scaled to the frame and the rows as
+        // tall as they are drawn (they grow to fit their text).
         ShapeKind::Table(t) => {
             let total_w: f64 = t.cols.iter().sum();
-            let total_h: f64 = t.rows.iter().map(|r| r.height).sum();
-            let (sx, sy) = (if total_w > 0.0 { x.w / total_w } else { 1.0 }, if total_h > 0.0 { x.h / total_h } else { 1.0 });
+            let sx = if total_w > 0.0 { x.w / total_w } else { 1.0 };
+            let heights: Vec<f64> = match ctx {
+                Some(c) => deckcraft_render::table_row_heights(c, t, &deckcraft_text::NoFields),
+                None => t.rows.iter().map(|r| r.height).collect(),
+            };
+            let sy = gy;
             let mut top = 0.0;
             for (ri, row) in t.rows.iter().enumerate() {
                 let mut left = 0.0;
                 for (ci, cell) in row.cells.iter().enumerate() {
                     let span_w: f64 = t.cols.iter().skip(ci).take(cell.grid_span.max(1) as usize).sum();
-                    let span_h: f64 = t.rows.iter().skip(ri).take(cell.row_span.max(1) as usize).map(|r| r.height).sum();
+                    let span_h: f64 = heights.iter().skip(ri).take(cell.row_span.max(1) as usize).sum();
                     if !cell.is_covered() {
                         out.push(TextShape {
                             id: s.id.0,
@@ -79,7 +91,7 @@ fn collect_text(s: &deckcraft_model::Shape, x: deckcraft_model::Xfrm, out: &mut 
                     }
                     left += t.cols.get(ci).copied().unwrap_or(0.0);
                 }
-                top += row.height;
+                top += heights.get(ri).copied().unwrap_or(row.height);
             }
         }
         ShapeKind::Group { children, child } => {
@@ -88,7 +100,7 @@ fn collect_text(s: &deckcraft_model::Shape, x: deckcraft_model::Xfrm, out: &mut 
                 let cx = c.xfrm.unwrap_or_default();
                 let placed =
                     deckcraft_model::Xfrm { x: x.x + (cx.x - child.x) * sx, y: x.y + (cx.y - child.y) * sy, w: cx.w * sx, h: cx.h * sy, ..cx };
-                collect_text(c, placed, out);
+                collect_text(c, placed, ctx, gy * sy, out);
             }
         }
         _ => {}
@@ -466,125 +478,6 @@ fn fill_shape(shape: &mut deckcraft_model::Shape, fill: &deckcraft_model::Fill) 
     }
 }
 
-/// The table styles the app offers, with the GUIDs Office gives them: PowerPoint's built-in
-/// "Medium Style 2" (a header row in the colour, banded rows in its light tints, white lines) in
-/// the theme's six accent colours and its dark text colour. DeckCraft draws each from the theme
-/// under its own id; PowerPoint, LibreOffice and DeckCraft itself know the GUIDs without a
-/// definition in `tableStyles.xml` (DeckCraft's `pptx/src/tables.rs` maps them back on reading).
-pub const TABLE_STYLES: [(&str, &str); 7] = [
-    ("medium2-accent1", "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"),
-    ("medium2-accent2", "{21E4AEA4-8DFA-4A89-87EB-49C32662AFE8}"),
-    ("medium2-accent3", "{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}"),
-    ("medium2-accent4", "{00A15C55-8517-42AA-B614-E9B94910E393}"),
-    ("medium2-accent5", "{7DF18680-E054-41AD-8BC1-D1AEF772440D}"),
-    ("medium2-accent6", "{93296810-A885-4BE3-A3E7-6D5BEEA58F35}"),
-    ("medium2-tx1", "{073A0DAA-6AF3-43AB-8588-CEC1D06C72B9}"),
-];
-
-/// One of [`TABLE_STYLES`] and the colour it is made from in the slide's theme (0xRRGGBB), for a
-/// swatch in the picker.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TableStyleChoice {
-    pub id: String,
-    pub color: u32,
-}
-
-/// [`TABLE_STYLES`] with their colours in the theme of slide `index`.
-pub fn table_style_choices(pres: &Presentation, index: usize) -> Result<Vec<TableStyleChoice>, DeckError> {
-    use deckcraft_model::SchemeSlot;
-    let slide = pres.slides.get(index).ok_or(DeckError::NoSlide(index as u32))?;
-    let theme = pres.master_for(slide).map(|(m, _)| &m.theme.colors);
-    Ok(TABLE_STYLES
-        .iter()
-        .map(|(id, _)| {
-            let slot = match id.rsplit('-').next() {
-                Some("accent2") => SchemeSlot::Accent2,
-                Some("accent3") => SchemeSlot::Accent3,
-                Some("accent4") => SchemeSlot::Accent4,
-                Some("accent5") => SchemeSlot::Accent5,
-                Some("accent6") => SchemeSlot::Accent6,
-                Some("tx1") => SchemeSlot::Dk1,
-                _ => SchemeSlot::Accent1,
-            };
-            let c = theme.map(|t| t.get(slot)).unwrap_or(deckcraft_model::Rgba::BLACK);
-            TableStyleChoice { id: id.to_string(), color: (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32 }
-        })
-        .collect())
-}
-
-/// Gives table `id` on slide `index` table style `style` (one of [`TABLE_STYLES`]) with its
-/// header row and banded rows on, as PowerPoint's Table Design does. Cell fills of the table's
-/// own (from the file or from Fill) would cover the style, so they are taken off.
-pub fn set_table_style(pres: &mut Presentation, index: usize, id: u32, style: &str) -> Result<(), DeckError> {
-    if !TABLE_STYLES.iter().any(|(s, _)| *s == style) {
-        return Err(edit_err("no such table style"));
-    }
-    let slide = Arc::make_mut(pres.slides.get_mut(index).ok_or(DeckError::NoSlide(index as u32))?);
-    let shape = find_shape_mut(&mut slide.shapes, id).ok_or_else(|| edit_err("no such object"))?;
-    let ShapeKind::Table(t) = &mut shape.kind else { return Err(edit_err("this object is not a table")) };
-    t.style = style.to_string();
-    t.first_row = true;
-    t.band_row = true;
-    for cell in t.rows.iter_mut().flat_map(|r| r.cells.iter_mut()) {
-        cell.fill = None;
-    }
-    Ok(())
-}
-
-/// Shape `id` among `shapes`, also inside groups.
-fn find_shape_mut(shapes: &mut [Shape], id: u32) -> Option<&mut Shape> {
-    for s in shapes.iter_mut() {
-        if s.id.0 == id {
-            return Some(s);
-        }
-        if let ShapeKind::Group { children, .. } = &mut s.kind
-            && let Some(found) = find_shape_mut(children, id)
-        {
-            return Some(found);
-        }
-    }
-    None
-}
-
-/// `pres` with every table in one of [`TABLE_STYLES`] naming it by Office's GUID, for writing:
-/// DeckCraft's writer would otherwise give all but the first a style of its own, defined in
-/// `tableStyles.xml` under its own name. None when no table needs it.
-pub fn with_office_table_styles(pres: &Presentation) -> Option<Presentation> {
-    fn guid(style: &str) -> Option<&'static str> {
-        TABLE_STYLES.iter().find(|(s, _)| *s == style).map(|(_, g)| *g)
-    }
-    fn needs(shapes: &[Shape]) -> bool {
-        shapes.iter().any(|s| match &s.kind {
-            ShapeKind::Table(t) => guid(&t.style).is_some(),
-            ShapeKind::Group { children, .. } => needs(children),
-            _ => false,
-        })
-    }
-    fn map(shapes: &mut [Shape]) {
-        for s in shapes.iter_mut() {
-            match &mut s.kind {
-                ShapeKind::Table(t) => {
-                    if let Some(g) = guid(&t.style) {
-                        t.style = g.to_string();
-                    }
-                }
-                ShapeKind::Group { children, .. } => map(children),
-                _ => {}
-            }
-        }
-    }
-    if !pres.slides.iter().any(|s| needs(&s.shapes)) {
-        return None;
-    }
-    let mut out = pres.clone();
-    for slide in out.slides.iter_mut() {
-        if needs(&slide.shapes) {
-            map(&mut Arc::make_mut(slide).shapes);
-        }
-    }
-    Some(out)
-}
-
 /// Whether the first letter of object `id`'s text is bold (as shown).
 pub fn text_is_bold(pres: &Presentation, index: usize, id: u32) -> bool {
     let Some(slide) = pres.slides.get(index) else { return false };
@@ -686,7 +579,20 @@ pub fn set_cell_text(pres: &mut Presentation, index: usize, id: u32, row: u32, c
     let shape = find_shape(&mut slide.shapes, id).ok_or_else(|| edit_err("no such shape"))?;
     let ShapeKind::Table(t) = &mut shape.kind else { return Err(edit_err("not a table")) };
     let cell = t.rows.get_mut(row as usize).and_then(|r| r.cells.get_mut(col as usize)).ok_or_else(|| edit_err("no such cell"))?;
+    // Text typed into an empty cell takes the look the cell was given (alignment, letters).
+    let was_empty = cell.text.is_empty();
+    let look =
+        cell.text.paragraphs.first().map(|p| (p.props.clone(), p.runs.first().map(|r| r.props.clone()).unwrap_or_else(|| p.end_props.clone())));
     deckcraft_model::edit::replace_text(&mut cell.text, text);
+    if let (true, Some((para, run))) = (was_empty, look) {
+        for p in &mut cell.text.paragraphs {
+            p.props = para.clone();
+            p.end_props = run.clone();
+            for r in &mut p.runs {
+                r.props = run.clone();
+            }
+        }
+    }
     Ok(())
 }
 

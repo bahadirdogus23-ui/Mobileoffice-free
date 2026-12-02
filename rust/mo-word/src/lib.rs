@@ -93,6 +93,8 @@ pub struct WordDoc {
     attachments: Vec<mo_convert::Attachment>,
     /// What the opened file holds that the document does not (see [`WordDoc::losses`]).
     losses: Vec<Loss>,
+    /// The UDF file the document was opened from: saving as UDF keeps its other parts.
+    udf_source: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 impl WordDoc {
@@ -103,6 +105,8 @@ impl WordDoc {
             let udf = udf::read(bytes).map_err(WordError::Open)?;
             let mut doc = WordDoc::from_document(udf.doc);
             doc.signed = udf.signed;
+            doc.losses = losses::find(name, bytes);
+            doc.udf_source = Some(std::sync::Arc::new(bytes.to_vec()));
             return Ok(doc);
         }
         // E-books, e-mails, contacts and calendars: read into HTML, laid out as a document.
@@ -177,7 +181,7 @@ impl WordDoc {
     fn from_document(doc: Document) -> WordDoc {
         let mut session = Session::new(doc);
         let layout = session.layout();
-        WordDoc { session, layout, signed: false, notes: Vec::new(), attachments: Vec::new(), losses: Vec::new() }
+        WordDoc { session, layout, signed: false, notes: Vec::new(), attachments: Vec::new(), losses: Vec::new(), udf_source: None }
     }
 
     fn doc(&self) -> &Document {
@@ -280,9 +284,40 @@ impl WordDoc {
     }
 
     /// The document written in the format `file_name`'s extension names: pdf, docx, odt, rtf,
-    /// txt, md, html… (anything WordCraft writes).
+    /// txt, md, html… (anything WordCraft writes), or udf (UYAP; see [`WordDoc::save_losses`]).
     pub fn export(&self, file_name: &str) -> Result<Vec<u8>, WordError> {
+        if is_udf_name(file_name) {
+            return udf::write(self.doc(), self.udf_source.as_deref().map(Vec::as_slice)).map_err(WordError::Save);
+        }
         wordcraft_engine::io::save_bytes(file_name, self.doc()).map_err(WordError::Save)
+    }
+
+    /// What saving as `file_name` would leave out of the file, to tell the person before saving:
+    /// for UDF, what the document holds that UDF cannot (lists, links, comments…), what opening
+    /// the UDF already could not keep, and its e-signature. Empty for the other formats (their
+    /// losses are [`WordDoc::losses`], checked when the file is opened).
+    pub fn save_losses(&self, file_name: &str) -> Vec<Loss> {
+        if !is_udf_name(file_name) {
+            return Vec::new();
+        }
+        let mut out = udf::unsupported(self.doc());
+        if self.udf_source.is_some() {
+            out.extend(self.losses.iter().copied());
+        }
+        if self.signed {
+            out.push(Loss::Signature);
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Takes over the file `other` was opened from (a UDF's other parts, its e-signature and what
+    /// opening it left out), for a document restored from a recovery copy of `other`'s edits.
+    pub fn adopt_original(&mut self, other: &WordDoc) {
+        self.udf_source = other.udf_source.clone();
+        self.signed = other.signed;
+        self.losses = other.losses.clone();
     }
 
     /// Lays the document out again (after an edit).
@@ -320,6 +355,11 @@ impl WordDoc {
     }
 }
 
+/// Whether `name` names a UYAP UDF file.
+fn is_udf_name(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case("udf"))
+}
+
 fn options(dark: bool) -> RenderOptions {
     RenderOptions { dark, ..RenderOptions::default() }
 }
@@ -335,6 +375,8 @@ mod robustness;
 mod tests;
 #[cfg(test)]
 mod turkish_tests;
+#[cfg(test)]
+mod udf_tests;
 
 #[cfg(test)]
 #[global_allocator]

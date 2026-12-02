@@ -3,6 +3,7 @@ package org.mobileofficefree.app
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -90,6 +91,65 @@ internal fun SaveAsCopyDialog(
         },
         confirmButton = { Button(onClick = onSaveAs) { Text(stringResource(R.string.save_copy_confirm, ".$target")) } },
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.save_copy_cancel)) } },
+    )
+}
+
+/**
+ * "Save as" for a document that can be written in more than one format (a UYAP UDF: as UDF or as
+ * Word): which one. Each choice shows the name the new file is offered under ([fileName] with
+ * that extension). Cancel (also a tap outside or Back) saves nothing.
+ */
+@Composable
+internal fun SaveFormatDialog(
+    formats: List<ExportFormat>,
+    fileName: String,
+    onPick: (ExportFormat) -> Unit,
+    onCancel: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.save_format_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                formats.forEachIndexed { i, format ->
+                    val label = "${format.label}: ${convertedName(fileName, format.ext)}"
+                    if (i == 0) {
+                        Button(onClick = { onPick(format) }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+                    } else {
+                        OutlinedButton(onClick = { onPick(format) }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/**
+ * Before a file is written in a format that cannot keep everything the document holds (a UDF:
+ * lists, links, comments, its e-signature…): says what the saved file will not have ([lost],
+ * one line each), and offers "Save anyway" and "Cancel" (also a tap outside or Back). AGENTS.md
+ * invariant 4: what is not kept is shown before it is lost.
+ */
+@Composable
+internal fun SaveLossDialog(
+    ext: String,
+    lost: List<String>,
+    onSave: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.save_loss_title, ext.uppercase(Locale.ROOT))) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.save_loss_body, ext.uppercase(Locale.ROOT)))
+                for (line in lost) Text("• $line", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { Button(onClick = onSave) { Text(stringResource(R.string.save_loss_confirm)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
     )
 }
 

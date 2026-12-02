@@ -12,6 +12,7 @@ use pdfcraft_organize as organize;
 mod create;
 mod form;
 mod inline_images;
+mod ocr_marks;
 mod redact_images;
 mod stamp;
 mod standin;
@@ -348,11 +349,35 @@ impl PdfDoc {
     }
 
     /// OCR and finding marks are one edit, committed only when both succeed.
+    ///
+    /// The recognised words are also searched as they were read ([`ocr_marks`]): each find is
+    /// marked over its words' boxes grown a little (recognition boxes hug the ink), across line
+    /// breaks and with one letter read wrong in a long name. The text layer's own finds inside
+    /// those marks add none.
     pub fn mark_redactions_with_ocr(&mut self, kinds: &[Sensitive], words: &[String], pages: &[OcrPage]) -> Result<Vec<TextHit>, PdfError> {
         let (mut work, _) = self.with_ocr(pages)?;
-        let hits = work.mark_redactions(kinds, words)?;
+        work.refuse_restricted()?;
+        let mut pending = pending_marks(&work.doc);
+        let mut found = Vec::new();
+        for page in pages {
+            for rects in ocr_marks::find(&page.words, kinds, words) {
+                work.mark_new(page.page, &rects, &mut pending)?;
+                found.push(TextHit { page: page.page, rects: rects.iter().map(|r| r.map(|v| v as f32)).collect() });
+            }
+        }
+        let mut hits = work.mark_redactions(kinds, words)?;
+        // A text-layer find inside a recognised one is the same place.
+        hits.retain(|h| {
+            !found.iter().any(|f| {
+                f.page == h.page
+                    && h.rects
+                        .iter()
+                        .all(|r| f.rects.iter().any(|o| o[0] <= r[0] + 0.002 && o[1] <= r[1] + 0.002 && o[2] >= r[2] - 0.002 && o[3] >= r[3] - 0.002))
+            })
+        });
+        found.extend(hits);
         *self = work;
-        Ok(hits)
+        Ok(found)
     }
 
     /// The texts typed with [`PdfDoc::add_text`] on `page`, to select, move and restyle: their
@@ -785,65 +810,73 @@ impl PdfDoc {
             }
             merged
         })?;
-        let mut pending = std::collections::HashMap::<usize, Vec<[f64; 4]>>::new();
-        for mark in pdfcraft_redact::marks(&self.doc) {
-            pending.entry(mark.page).or_default().extend(mark.rects);
-        }
-        let quad_rect = |q: &[f64; 8]| {
-            [
-                q[0].min(q[2]).min(q[4]).min(q[6]),
-                q[1].min(q[3]).min(q[5]).min(q[7]),
-                q[0].max(q[2]).max(q[4]).max(q[6]),
-                q[1].max(q[3]).max(q[5]).max(q[7]),
-            ]
-        };
+        let mut pending = pending_marks(&self.doc);
         for hit in &hits {
-            let quads: Vec<[f64; 8]> = hit
-                .rects
-                .iter()
-                .map(|r| {
-                    let mut q = [0.0; 8];
-                    for (i, p) in [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]].into_iter().enumerate() {
-                        let [x, y] = self.user_strokes(hit.page, &[vec![[f64::from(p[0]), f64::from(p[1])]]]).map(|s| s[0][0])?;
-                        q[2 * i] = x;
-                        q[2 * i + 1] = y;
-                    }
-                    Ok(q)
-                })
-                .collect::<Result<_, PdfError>>()?;
-            let on_page = pending.entry(hit.page as usize).or_default();
-            let covered = |q: &[f64; 8]| {
-                let rect = quad_rect(q);
-                on_page.iter().any(|p| {
-                    // Text extraction uses f32 page coordinates; tolerate its round-trip noise.
-                    const EPS: f64 = 0.01;
-                    p[0] <= rect[0] + EPS && p[1] <= rect[1] + EPS && p[2] >= rect[2] - EPS && p[3] >= rect[3] - EPS
-                })
-            };
-            let quads: Vec<_> = quads.into_iter().filter(|q| !covered(q)).collect();
-            if quads.is_empty() {
-                continue;
-            }
-            let rects: Vec<_> = quads.iter().map(quad_rect).collect();
-            let shape = annot::Shape::Redact { quads, overlay: String::new(), look: Default::default() };
-            let style = annot::Style::default_for(&shape);
-            self.annotate(hit.page, shape, style, String::new())?;
-            on_page.extend(rects);
+            let rects: Vec<[f64; 4]> = hit.rects.iter().map(|r| r.map(f64::from)).collect();
+            self.mark_new(hit.page, &rects, &mut pending)?;
         }
         self.text = None;
         Ok(hits)
     }
 
-    /// Marks a rectangle in displayed page coordinates for later permanent redaction.
+    /// Marks a rectangle in displayed page coordinates (fractions: left, top, right, bottom; y
+    /// down) for later permanent redaction.
     pub fn mark_redaction_area(&mut self, page: u32, rect: [f64; 4]) -> Result<(), PdfError> {
         let [left, top, right, bottom] = rect;
         if !rect.iter().all(|v| (0.0..=1.0).contains(v)) || left >= right || top >= bottom {
             return Err(PdfError::Edit("invalid redaction rectangle".into()));
         }
-        let corners = vec![[left, top], [right, top], [left, bottom], [right, bottom]];
-        let strokes = self.user_strokes(page, &[corners])?;
-        let quad = std::array::from_fn(|i| strokes[0][i / 2][i % 2]);
-        let shape = annot::Shape::Redact { quads: vec![quad], overlay: String::new(), look: Default::default() };
+        self.refuse_restricted()?;
+        self.mark_rects(page, &[rect])?;
+        self.text = None;
+        Ok(())
+    }
+
+    /// One mark over the `rects` (fractions of the displayed page) of `page` that no pending mark
+    /// covers already; `pending` (user space, by page) gets the new ones.
+    fn mark_new(&mut self, page: u32, rects: &[[f64; 4]], pending: &mut std::collections::HashMap<usize, Vec<[f64; 4]>>) -> Result<(), PdfError> {
+        let quads = self.quads(page, rects)?;
+        let on_page = pending.entry(page as usize).or_default();
+        let covered = |q: &[f64; 8]| {
+            let rect = quad_rect(q);
+            on_page.iter().any(|p| {
+                // Text extraction uses f32 page coordinates; tolerate its round-trip noise.
+                const EPS: f64 = 0.01;
+                p[0] <= rect[0] + EPS && p[1] <= rect[1] + EPS && p[2] >= rect[2] - EPS && p[3] >= rect[3] - EPS
+            })
+        };
+        let quads: Vec<_> = quads.into_iter().filter(|q| !covered(q)).collect();
+        if quads.is_empty() {
+            return Ok(());
+        }
+        on_page.extend(quads.iter().map(quad_rect));
+        let shape = annot::Shape::Redact { quads, overlay: String::new(), look: Default::default() };
+        let style = annot::Style::default_for(&shape);
+        self.annotate(page, shape, style, String::new())
+    }
+
+    /// `rects` of `page` (fractions of the displayed page) as quadrilaterals in user space: the
+    /// crop box turned by the page's /Rotate.
+    fn quads(&self, page: u32, rects: &[[f64; 4]]) -> Result<Vec<[f64; 8]>, PdfError> {
+        rects
+            .iter()
+            .map(|r| {
+                let corners = [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]];
+                let user = self.user_strokes(page, &[corners.to_vec()])?;
+                let mut q = [0.0; 8];
+                for (i, [x, y]) in user[0].iter().enumerate() {
+                    q[2 * i] = *x;
+                    q[2 * i + 1] = *y;
+                }
+                Ok(q)
+            })
+            .collect()
+    }
+
+    /// One black-out mark over `rects` (fractions of the displayed page) of `page`.
+    fn mark_rects(&mut self, page: u32, rects: &[[f64; 4]]) -> Result<(), PdfError> {
+        let quads = self.quads(page, rects)?;
+        let shape = annot::Shape::Redact { quads, overlay: String::new(), look: Default::default() };
         let style = annot::Style::default_for(&shape);
         self.annotate(page, shape, style, String::new())
     }
@@ -1077,6 +1110,20 @@ fn display_point(crop: [f64; 4], turn: i64, [x, y]: [f64; 2]) -> [f64; 2] {
         270 => [(y1 - y) / h, (x1 - x) / w],
         _ => [(x - x0) / w, (y1 - y) / h],
     }
+}
+
+/// The bounding box of quadrilateral `q`.
+fn quad_rect(q: &[f64; 8]) -> [f64; 4] {
+    [q[0].min(q[2]).min(q[4]).min(q[6]), q[1].min(q[3]).min(q[5]).min(q[7]), q[0].max(q[2]).max(q[4]).max(q[6]), q[1].max(q[3]).max(q[5]).max(q[7])]
+}
+
+/// Pending marks of `doc` in user space, by page.
+fn pending_marks(doc: &pdfcraft_cos::Document) -> std::collections::HashMap<usize, Vec<[f64; 4]>> {
+    let mut pending = std::collections::HashMap::<usize, Vec<[f64; 4]>>::new();
+    for mark in pdfcraft_redact::marks(doc) {
+        pending.entry(mark.page).or_default().extend(mark.rects);
+    }
+    pending
 }
 
 fn indices(pages: &[u32]) -> Vec<usize> {

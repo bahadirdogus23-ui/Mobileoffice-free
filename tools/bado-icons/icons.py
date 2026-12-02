@@ -139,6 +139,8 @@ icon('Sparkle', 'Özgün: a four-pointed star (Bado\'s sign)', 'M12 3.5c.6 4.6 3
 icon('Conditional', 'Koşullu biçim: cells with data bars', rr(3.5, 4.5, 17, 15, 2) + 'M3.5 9.5h17M3.5 14.5h17', rr(6, 6, 9, 2, 0.6) + rr(6, 11, 5, 2, 0.6) + rr(6, 16, 11, 2, 0.6))
 icon('OpenWith', 'Birlikte aç: an arrow out of a box', 'M13.5 4.5h6v6M19.5 4.5L11 13M10 5.5H6.5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V14')
 icon('Select', 'Seç: a ticked circle', circ(12, 12, 8.5) + pl((8, 12.2), (10.8, 15), (16, 9.5)))
+icon('Snap', 'Yakalama: a snap square on a crosshair', 'M8.5 8.5H15.5V15.5H8.5ZM12 3v3.5M12 17.5V21M3 12h3.5M17.5 12H21')
+icon('EyeOff', 'Gizli: an eye struck through', 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM9 12A3 3 0 1 0 15 12A3 3 0 1 0 9 12ZM4 4l16 16')
 icon('Archive', 'Arşiv', rr(3.5, 4.5, 17, 4.5, 1.2) + 'M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4')
 
 # ---------------------------------------------------------------------------- path flattening
