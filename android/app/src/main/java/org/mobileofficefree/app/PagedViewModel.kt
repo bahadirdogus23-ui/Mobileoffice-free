@@ -440,6 +440,9 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
     /** Something to tell the person once the document is open (an unverified e-signature…). Runs on [engine]. */
     protected open fun openedNotice(): String? = null
 
+    /** The file [info] was opened (after [load]); for what is kept per file. Runs on [engine]; must not throw. */
+    protected open fun loaded(info: FileInfo) {}
+
     /** Opens [uri] (named [name]) and returns its page sizes in points. Runs on [engine]. */
     protected abstract fun load(uri: Uri, name: String): List<Pair<Float, Float>>
 
@@ -462,6 +465,7 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
                     release()
                     val info = FileInfo.of(resolver, uri)
                     val pages = load(uri, info.typedName)
+                    loaded(info)
                     Diagnostics.record("${kind.name} ${info.typedName.substringAfterLast('.')} açma (${pages.size} sayfa, ${sizeLabel(info.size)})", started)
                     firstPageFrom = SystemClock.elapsedRealtime()
                     recents.remember(uri, info.name, kind, info.size)

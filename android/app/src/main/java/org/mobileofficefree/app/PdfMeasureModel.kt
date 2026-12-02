@@ -75,6 +75,11 @@ class PdfMeasureModel(
     var aim by mutableStateOf<Aim?>(null)
         private set
 
+    /** Which measuring sheet is open (the list, or scale and units). */
+    enum class Sheet { NONE, LIST, SCALE }
+
+    var sheet by mutableStateOf(Sheet.NONE)
+
     private var history = MeasureHistory()
     private var nextId = 1L
     private var key: String? = null
@@ -101,6 +106,7 @@ class PdfMeasureModel(
         finishActive()
         cancelAim()
         calibration = null
+        sheet = Sheet.NONE
         measuring = false
     }
 
@@ -382,6 +388,7 @@ class PdfMeasureModel(
     fun reset() {
         generation++
         measuring = false
+        sheet = Sheet.NONE
         aim = null
         calibration = null
         activeId = null

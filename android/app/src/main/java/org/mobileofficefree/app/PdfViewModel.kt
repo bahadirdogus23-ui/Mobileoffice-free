@@ -77,6 +77,16 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     var restricted by mutableStateOf(false)
         private set
 
+    /**
+     * Measuring on the pages with a set scale (docs/PDF-OLCUM.md). Kept in the app's storage by
+     * file name and size; nothing is written into the PDF.
+     */
+    val measure = PdfMeasureModel(viewModelScope, app.filesDir) { kind -> app.getString(measureKindLabel(kind)) }
+
+    override fun loaded(info: FileInfo) {
+        measure.attach(info.name, info.size)
+    }
+
     override val canEditPages: Boolean get() = !restricted
     override val hasUnsavedChanges: Boolean get() = edited
     override val canRequestClose: Boolean get() = !busy

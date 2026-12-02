@@ -98,7 +98,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -167,6 +169,10 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
     val pdf = vm as? PdfViewModel
     val word = vm as? WordViewModel
     val slides = vm as? SlidesViewModel
+    // Measuring with a set scale on the PDF's pages (docs/PDF-OLCUM.md).
+    val pdfMeasure = pdf?.measure
+    val measuring = pdfMeasure?.measuring == true
+    val haptic = LocalHapticFeedback.current
     var presenting by remember(state.uri) { mutableStateOf(false) }
     // The reflowing text view, from this page (null: the pages are shown).
     var reflowFrom by remember(state.uri) { mutableStateOf<Int?>(null) }
@@ -363,6 +369,10 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
         annotating = false
     }
     BackHandler(enabled = drawingRedaction, onBack = closeArea)
+    // Back first leaves setting a scale, then measuring.
+    BackHandler(enabled = measuring) {
+        if (pdfMeasure?.calibration != null) pdfMeasure.cancelCalibration() else pdfMeasure?.stop()
+    }
     // Follow the page being read aloud.
     LaunchedEffect(vm.readingPage) {
         if (vm.readingPage >= 0) list.animateScrollToItem(vm.readingPage)
@@ -446,6 +456,8 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     // Strokes not yet written go into the PDF first, so closing asks to save them.
                     if (drawingRedaction) {
                         closeArea()
+                    } else if (measuring) {
+                        pdfMeasure?.stop()
                     } else if (annotating) {
                         commitStrokes()
                         annotating = false
@@ -624,6 +636,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                 }
             }
         }
+        if (measuring && pdfMeasure != null) PdfMeasurePanel(pdfMeasure, current - 1)
         BoxWithConstraints(
             Modifier
                 .weight(1f)
@@ -650,11 +663,14 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                         }
                     }
                 }
-                .pointerInput(state.uri) {
-                    detectTapGestures(onDoubleTap = { at ->
-                        focus = at
-                        zoom = if (zoom > 1.01f) 1f else DOUBLE_TAP_ZOOM
-                    })
+                .pointerInput(state.uri, measuring) {
+                    // While measuring, taps place points: a quick second one must not zoom.
+                    if (!measuring) {
+                        detectTapGestures(onDoubleTap = { at ->
+                            focus = at
+                            zoom = if (zoom > 1.01f) 1f else DOUBLE_TAP_ZOOM
+                        })
+                    }
                 },
         ) {
             val widthPx = constraints.maxWidth
@@ -707,7 +723,9 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                             else -> Color(0xFF333333)
                         }
                         val signature = placing
-                        val pageGestures = if (drawingRedaction && pdf != null) {
+                        val pageGestures = if (measuring && pdfMeasure != null) {
+                            Modifier.pdfMeasureGestures(pdfMeasure, i, w, h, haptic)
+                        } else if (drawingRedaction && pdf != null) {
                             Modifier.pointerInput(i, pdf.busy) {
                                 if (pdf.busy) return@pointerInput
                                 fun fraction(at: Offset) = Offset(
@@ -825,7 +843,9 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                             null
                         }
                         Box(
-                            Modifier.fillMaxWidth().aspectRatio(w / h).background(paper).semantics {
+                            // The page with the measuring magnifier is drawn over its neighbours.
+                            Modifier.zIndex(if (measuring && pdfMeasure?.aim?.page == i) 1f else 0f)
+                                .fillMaxWidth().aspectRatio(w / h).background(paper).semantics {
                                 if (pageText != null) {
                                     this.text = AnnotatedString(pageText)
                                 } else {
@@ -945,6 +965,10 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                                     }
                                 }
                             }
+                            if (measuring && pdfMeasure != null) {
+                                val image = remember(bmp) { bmp?.asImageBitmap() }
+                                PdfMeasureOverlay(pdfMeasure, i, w, image)
+                            }
                         }
                     }
                 }
@@ -967,6 +991,8 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     }
                 }
             }
+        } else if (measuring && pdfMeasure != null) {
+            PdfMeasureBar(pdfMeasure)
         } else if (word?.editing == true) {
             WordEditBar(word, onSave = { startWordSave(false) })
         } else if (slides?.editing == true) {
@@ -1026,6 +1052,15 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                 ToolItem(BadoIcons.Pages, stringResource(R.string.pages), onClick = { showPages = true })
                 if (pdf != null) {
                     ToolItem(BadoIcons.Draw, stringResource(R.string.annotate), enabled = !pdf.busy && !pdf.restricted && !annotating, selected = annotating, onClick = { annotating = true })
+                    // Measuring writes nothing into the PDF, so it is offered for restricted files too.
+                    ToolItem(BadoIcons.Ruler, stringResource(R.string.pdf_measure), enabled = !pdf.busy, onClick = {
+                        commitStrokes()
+                        annotating = false
+                        placing = null
+                        pdf.dropPick()
+                        pdf.clearSelection()
+                        pdf.measure.start()
+                    })
                     ToolItem("✍", stringResource(R.string.sign), enabled = !pdf.busy && !pdf.restricted, onClick = { drawSignature = true })
                     ToolItem("🔒", stringResource(R.string.password), enabled = !pdf.busy && !pdf.restricted, onClick = { showPassword = true })
                     ToolItem("▬", stringResource(R.string.redact), enabled = !pdf.busy && !pdf.restricted, onClick = { showRedact = true })
@@ -1078,6 +1113,12 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             },
             confirmButton = { TextButton(onClick = { showAttachments = false }) { Text(stringResource(R.string.close)) } },
         )
+    }
+    if (measuring && pdfMeasure != null) {
+        PdfMeasureSheets(pdfMeasure, state.fileName, current - 1, state.pages.getOrNull(current - 1), onShow = { p ->
+            scope.launch { list.animateScrollToItem(p.coerceIn(0, state.pages.lastIndex)) }
+            Unit
+        })
     }
     ocrPage?.let { page ->
         // The page drawn at about 300 dpi for an A4 page, the size Tesseract reads best.
