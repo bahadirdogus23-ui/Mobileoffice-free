@@ -87,6 +87,19 @@ object ContentSearch {
         return Entry(text, folded)
     }
 
+    /** The search form of [d]'s words: the kept one when there is one, else read now. Call on [reader]. */
+    private fun foldedOf(context: Context, d: Doc): String? {
+        val kept = File(dir(context), "${key(d)}.fold")
+        if (kept.length() > 0) {
+            try {
+                return kept.readText()
+            } catch (_: IOException) {
+                // Made again below.
+            }
+        }
+        return entryOf(context, d)?.folded
+    }
+
     /** The file's words, read through a descriptor so its bytes stay out of the Java heap. Opening never writes. */
     private fun read(context: Context, d: Doc): String? {
         val started = SystemClock.elapsedRealtime()
@@ -132,9 +145,11 @@ object ContentSearch {
                 continue
             }
             val outcome = withContext<Outcome>(reader) {
-                val e = entryOf(context, d) ?: return@withContext Outcome.Unreadable
-                if (!e.folded.contains(needle)) return@withContext Outcome.Missing
-                val s = runCatching { org.mobileofficefree.engine.searchSnippet(e.text, q, SNIPPET_CONTEXT.toUInt()) }.getOrNull()
+                // Only the search form is read for every file; the words themselves only for a match.
+                val folded = foldedOf(context, d) ?: return@withContext Outcome.Unreadable
+                if (!folded.contains(needle)) return@withContext Outcome.Missing
+                val text = entryOf(context, d)?.text ?: return@withContext Outcome.Unreadable
+                val s = runCatching { org.mobileofficefree.engine.searchSnippet(text, q, SNIPPET_CONTEXT.toUInt()) }.getOrNull()
                     ?: return@withContext Outcome.Missing
                 Outcome.Found(Hit(d.uri, d.name, s.before, s.matched, s.after, s.exact))
             }

@@ -38,7 +38,7 @@ okuyup düzenleyebildiği; verisini asla kaybettirmeyen, kendine ait bir görün
 | 4 | Uygulama içi çöp kutusu; uzun basma ve ⋮ menüsünde aynı dosya eylemleri | Yapılıyor |
 | 5 | Taranmış PDF'de resmi koruyan karartma | Yapılıyor |
 | 6 | Zengin slayt tabloları (bütün stil aileleri, düzen, hücre biçimi) | Yapılıyor |
-| 7 | Belgelerin içinde çevrimdışı arama (PDF/Word/Excel/sunu metninde, telefonda dizinle) | Sırada |
+| 7 | Belgelerin içinde çevrimdışı arama (PDF/Word/Excel/sunu metninde, telefonda dizinle; [ICERIK-ARAMA.md](ICERIK-ARAMA.md)) | Yapılıyor |
 | 8 | PDF çiziminde ölçek ayarlı ölçüm (taranmış pafta/proje üzerinde mesafe ve alan) | Sırada |
 | 9 | Türk resmî belge şablonları (dilekçe, tutanak, hakediş, teklif) | Sırada |
 | 10 | Ölçüm ve tablolardan doğrudan Excel'e aktarma | Sırada |

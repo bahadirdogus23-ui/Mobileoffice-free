@@ -196,7 +196,8 @@ kırmızı yazı, vazgeç solunda.
 - **Kısayollar:** tek kâğıt kartta Aç, Tara, Fotoğraflardan PDF, Birleştir (dar ekranda ya da büyük yazıda iki satır).
 - **Liste:** satırlar kâğıt bir grupta; seçili satırda rozet yerine onay kutusu; okuma ilerlemesi satırın altında ince
   bir çizgi. **Izgara** seçilirse her belge bir kart (tablette 4 sütun).
-- **Arama:** dosya adında anında; iki harften sonra "İçerikte ara" belgelerin içini okur (iptal edilebilir; atlanan ve
+- **Arama:** dosya adında anında; iki harften sonra "İçerikte ara" çipi açıksa yazmaya ara verilince belgelerin içinde de
+  aranır, eşleşen sözcük vurgulanır ([ICERIK-ARAMA.md](ICERIK-ARAMA.md); iptal edilebilir; atlanan, çok büyük ve
   okunamayan dosyalar söylenir). Geri tuşu önce seçimi, sonra aramayı bırakır.
 - **Dosya yönetimi:** ⋮ ve seçim çubuğu aynı eylem listesini açar; silinen dosya Android'in çöp kutusuna gider ve
   "Çöp kutusu" bölümünden geri yüklenir ya da kalıcı silinir.
