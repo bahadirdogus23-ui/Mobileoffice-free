@@ -1066,6 +1066,18 @@ pub struct OcrWord {
     pub bottom: f64,
 }
 
+#[derive(uniffi::Record)]
+pub struct OcrPage {
+    pub page: u32,
+    pub words: Vec<OcrWord>,
+}
+
+impl OcrPage {
+    fn into_core(self) -> mo_pdf::OcrPage {
+        mo_pdf::OcrPage { page: self.page, words: self.words.into_iter().map(|w| (w.text, [w.left, w.top, w.right, w.bottom])).collect() }
+    }
+}
+
 /// One of PowerPoint's built-in table styles, as the slide editor's gallery offers it.
 #[derive(uniffi::Record)]
 pub struct SlideTableStyle {
@@ -2016,6 +2028,18 @@ pub struct PdfTextHit {
     pub rects: Vec<PageRect>,
 }
 
+fn sensitive(kinds: Vec<SensitiveKind>) -> Vec<Sensitive> {
+    kinds
+        .into_iter()
+        .map(|k| match k {
+            SensitiveKind::TurkishId => Sensitive::TurkishId,
+            SensitiveKind::Iban => Sensitive::Iban,
+            SensitiveKind::Phone => Sensitive::Phone,
+            SensitiveKind::Email => Sensitive::Email,
+        })
+        .collect()
+}
+
 fn text_hits(hits: Vec<mo_pdf::TextHit>) -> Vec<PdfTextHit> {
     hits.into_iter()
         .map(|h| PdfTextHit {
@@ -2224,6 +2248,21 @@ impl PdfDocument {
         Ok(self.doc().add_ocr_words(page, &words)?)
     }
 
+    /// Mixed pages need OCR too: a native heading does not make a scanned body searchable.
+    pub fn page_has_images(&self, page: u32) -> Result<bool, MoError> {
+        Ok(self.doc().page_has_images(page)?)
+    }
+
+    pub fn add_ocr_pages(&self, pages: Vec<OcrPage>) -> Result<u32, MoError> {
+        Ok(self.doc().add_ocr_pages(&pages.into_iter().map(OcrPage::into_core).collect::<Vec<_>>())?)
+    }
+
+    pub fn mark_redactions_with_ocr(&self, kinds: Vec<SensitiveKind>, words: Vec<String>, pages: Vec<OcrPage>) -> Result<Vec<PdfTextHit>, MoError> {
+        let kinds = sensitive(kinds);
+        let pages: Vec<_> = pages.into_iter().map(OcrPage::into_core).collect();
+        Ok(text_hits(self.doc().mark_redactions_with_ocr(&kinds, &words, &pages)?))
+    }
+
     /// Text typed on `page`, its top-left corner at (`x`, `y`) (fractions of the displayed page).
     pub fn add_text(&self, page: u32, x: f64, y: f64, text: String, look: TextLook) -> Result<(), MoError> {
         let c = [0, 1, 2].map(|i| look.color.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0));
@@ -2376,16 +2415,13 @@ impl PdfDocument {
 
     /// Marks every place of `kinds` and `words` for blacking out; returns the places.
     pub fn mark_redactions(&self, kinds: Vec<SensitiveKind>, words: Vec<String>) -> Result<Vec<PdfTextHit>, MoError> {
-        let kinds: Vec<Sensitive> = kinds
-            .into_iter()
-            .map(|k| match k {
-                SensitiveKind::TurkishId => Sensitive::TurkishId,
-                SensitiveKind::Iban => Sensitive::Iban,
-                SensitiveKind::Phone => Sensitive::Phone,
-                SensitiveKind::Email => Sensitive::Email,
-            })
-            .collect();
-        Ok(text_hits(self.doc().mark_redactions(&kinds, &words)?))
+        Ok(text_hits(self.doc().mark_redactions(&sensitive(kinds), &words)?))
+    }
+
+    /// Marks a displayed page rectangle for a later black-out.
+    pub fn mark_redaction_area(&self, page: u32, rect: PageRect) -> Result<(), MoError> {
+        let bounds = [rect.left, rect.top, rect.right, rect.bottom].map(f64::from);
+        Ok(self.doc().mark_redaction_area(page, bounds)?)
     }
 
     /// Drops the black-out marks not yet applied; returns how many.
@@ -2509,6 +2545,13 @@ mod fd_tests {
         assert_eq!(doc.page_count().unwrap(), 2);
 
         assert_eq!(doc.mark_redactions(vec![SensitiveKind::Iban], vec![]).unwrap().len(), 2);
+        assert_eq!(doc.apply_redactions().unwrap(), 2);
+        // A scanned page's recognised words, and a box drawn by hand.
+        let read = vec![OcrWord { text: "Şule".into(), left: 0.1, top: 0.1, right: 0.2, bottom: 0.12 }];
+        let pages = vec![OcrPage { page: 1, words: read }];
+        assert_eq!(doc.mark_redactions_with_ocr(vec![], vec!["sule".into()], pages).unwrap().len(), 1);
+        doc.mark_redaction_area(1, PageRect { left: 0.5, top: 0.5, right: 0.6, bottom: 0.55 }).unwrap();
+        assert_eq!(doc.redaction_marks(), 2);
         assert_eq!(doc.apply_redactions().unwrap(), 2);
 
         let output = scratch("edit", "out.pdf");

@@ -279,8 +279,8 @@
     </plurals>
     <string name="redact_before_save">Some places are marked but not yet blacked out. Black them out first, or the text under them is saved.</string>
     <plurals name="redact_unreadable_images">
-        <item quantity="one">A mark covers part of a picture whose format cannot be read (such as JPEG 2000 or a CMYK JPEG). Removing the picture would also destroy what lies outside the mark, so nothing was blacked out; the marks are still there.</item>
-        <item quantity="other">The marks cover part of %d pictures whose format cannot be read (such as JPEG 2000 or a CMYK JPEG). Removing them would also destroy what lies outside the marks, so nothing was blacked out; the marks are still there.</item>
+        <item quantity="one">A mark covers part of a picture that cannot be read (damaged, or larger than 80 million pixels). Removing the picture would also destroy what lies outside the mark, so nothing was blacked out; the marks are still there.</item>
+        <item quantity="other">The marks cover part of %d pictures that cannot be read (damaged, or larger than 80 million pixels). Removing them would also destroy what lies outside the marks, so nothing was blacked out; the marks are still there.</item>
     </plurals>
     <string name="redact_clear">Remove the marks</string>
     <string name="images_to_pdf">Pictures to PDF</string>

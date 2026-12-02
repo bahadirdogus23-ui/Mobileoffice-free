@@ -163,8 +163,9 @@ fn a_picture_with_a_soft_mask_keeps_its_uncovered_part() {
 
 #[test]
 fn a_picture_that_cannot_be_read_refuses_the_black_out_and_changes_nothing() {
-    // A JPEG in CMYK: its pixels aren't read here, so the covered part can't be blackened.
-    let mut doc = marked(jpeg_scan("DeviceCMYK"), "Gizli", [0.05, 0.05, 0.30, 0.10]);
+    // Damaged JPEG data: its pixels can't be read, so the covered part can't be blackened.
+    let mut doc =
+        marked(Stream::from_raw(image_dict(W, H, "DeviceRGB", Some("DCTDecode")), b"\xFF\xD8 damaged".to_vec()), "Gizli", [0.05, 0.05, 0.30, 0.10]);
     let before = doc.save().unwrap();
     assert_eq!(doc.apply_redactions(), Err(PdfError::Unredactable(1)));
     assert_eq!(doc.redaction_marks(), 1);
@@ -197,4 +198,213 @@ fn coarse_stand_ins_cover_every_pixel_they_touch() {
     cover.rows(10, 5, |j, row| rows.push((j, row.iter().enumerate().filter(|(_, c)| **c).map(|(i, _)| i).collect::<Vec<_>>())));
     // Columns 2–4 overlap stand-in column 1 (2.5–5), rows 0–2 its row 0 (0–2.5).
     assert_eq!(rows, vec![(0, vec![2, 3, 4]), (1, vec![2, 3, 4]), (2, vec![2, 3, 4])]);
+}
+
+#[test]
+fn inline_scan_keeps_the_pixels_outside_the_mark() {
+    let mut cos = pdfcraft_create::blank(595.0, 842.0, 1).unwrap();
+    let page = pdfcraft_annot::page_refs(&cos).unwrap()[0];
+    let mut content = format!("q 595 0 0 842 0 0 cm BI /W {W} /H {H} /CS /RGB /BPC 8 /F /DCT ID\n").into_bytes();
+    content.extend(jpeg());
+    content.extend(b"\nEI Q\n");
+    let stream = cos.add(Object::Stream(Stream::flate(Dict::new(), &content)));
+    cos.update_dict(page, |d| d.set(b"Contents".to_vec(), Object::Ref(stream))).unwrap();
+    let mut doc = PdfDoc::open(pdfcraft_cos::write_full(&cos, &SaveOptions::default()).unwrap(), None).unwrap();
+    assert!(doc.page_has_images(0).unwrap());
+    let before = doc.save().unwrap();
+    let ocr = crate::OcrPage { page: 0, words: vec![("Gizli".into(), [0.05, 0.05, 0.30, 0.10])] };
+    assert_eq!(doc.mark_redactions_with_ocr(&[], &["Gizli".into()], &[ocr]).unwrap().len(), 1);
+    doc.apply_redactions().unwrap();
+    let after = doc.save().unwrap();
+    if let Ok(dir) = std::env::var("MO_REDACTION_IMAGE_CORPUS") {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(std::path::Path::new(&dir).join("inline-before.pdf"), &before).unwrap();
+        std::fs::write(std::path::Path::new(&dir).join("inline-after.pdf"), &after).unwrap();
+    }
+    let again = PdfDoc::open(after, None).unwrap();
+    let scan = picture_of(&again.doc, i64::from(W));
+    let px = pdfcraft_optimize::decode_samples(&again.doc, &scan, &mut ImageBudget::new(&again.doc)).unwrap();
+    let at = |x: u32, y: u32| &px.data[((y * W + x) * 3) as usize..((y * W + x) * 3 + 3) as usize];
+    assert!(at(40, 30).iter().all(|&c| c < 8));
+    assert!(at(200, 300).iter().any(|&c| c > 100), "the rest of the scan must stay visible");
+}
+
+#[test]
+fn an_inline_scan_in_a_shared_form_does_not_change_the_unmarked_page() {
+    let mut cos = pdfcraft_create::blank(595.0, 842.0, 1).unwrap();
+    let page = pdfcraft_annot::page_refs(&cos).unwrap()[0];
+    let mut data = format!("q 595 0 0 842 0 0 cm BI /W {W} /H {H} /CS /RGB /BPC 8 /F /DCT ID\n").into_bytes();
+    data.extend(jpeg());
+    data.extend(b"\nEI Q\n");
+    let mut form = Dict::new();
+    form.set(b"Type".to_vec(), Object::name("XObject"));
+    form.set(b"Subtype".to_vec(), Object::name("Form"));
+    form.set(b"BBox".to_vec(), Object::Array([0, 0, 595, 842].map(Object::Int).to_vec()));
+    // No /Resources: inherit the page's dictionary, which contains /F itself.
+    let form = cos.add(Object::Stream(Stream::flate(form, &data)));
+    let stream = cos.add(Object::Stream(Stream::flate(Dict::new(), b"/F Do\n")));
+    let mut xo = Dict::new();
+    xo.set(b"F".to_vec(), Object::Ref(form));
+    let mut res = Dict::new();
+    res.set(b"XObject".to_vec(), Object::Dict(xo));
+    cos.update_dict(page, |d| {
+        d.set(b"Contents".to_vec(), Object::Ref(stream));
+        d.set(b"Resources".to_vec(), Object::Dict(res));
+    })
+    .unwrap();
+    pdfcraft_organize::duplicate_pages(&mut cos, &[0], None).unwrap();
+    let mut doc = PdfDoc::open(pdfcraft_cos::write_full(&cos, &SaveOptions::default()).unwrap(), None).unwrap();
+    assert!(doc.page_has_images(0).unwrap() && doc.page_has_images(1).unwrap());
+    doc.add_ocr_words(0, &[("Gizli".into(), [0.05, 0.05, 0.30, 0.10])]).unwrap();
+    doc.mark_redactions(&[], &["Gizli".into()]).unwrap();
+    doc.apply_redactions().unwrap();
+    let again = PdfDoc::open(doc.save().unwrap(), None).unwrap();
+    let pages = pdfcraft_annot::page_refs(&again.doc).unwrap();
+    let forms: Vec<_> = pages
+        .iter()
+        .map(|&p| {
+            let res = super::page_resources(&again.doc, p).unwrap();
+            let xo = again.doc.resolve(res.get(b"XObject").unwrap());
+            let xo = xo.as_dict().unwrap();
+            let at = xo
+                .iter()
+                .filter_map(|(_, v)| v.as_ref())
+                .find(|&r| matches!(&*again.doc.get(r), Object::Stream(s) if s.dict.name(b"Subtype") == Some(b"Form".as_slice())))
+                .expect("a form is still drawn");
+            let obj = again.doc.get(at);
+            let Object::Stream(s) = &*obj else { panic!("expected a form") };
+            (at, s.decoded().unwrap())
+        })
+        .collect();
+    assert_ne!(forms[0].0, forms[1].0, "only the marked page gets a rewritten form");
+    assert_eq!(forms[1].1, data, "the other page's scan is byte-for-byte unchanged");
+    assert!(!forms[0].1.windows(3).any(|w| w == b"BI "), "the marked page uses a partially blackened XObject");
+}
+
+#[test]
+fn a_scan_nested_twenty_forms_deep_is_not_removed_whole() {
+    let mut cos = pdfcraft_create::blank(595.0, 842.0, 1).unwrap();
+    let page = pdfcraft_annot::page_refs(&cos).unwrap()[0];
+    let mut child = cos.add(Object::Stream(jpeg_scan("DeviceRGB")));
+    for _ in 0..20 {
+        let mut xo = Dict::new();
+        xo.set(b"Child".to_vec(), Object::Ref(child));
+        let mut res = Dict::new();
+        res.set(b"XObject".to_vec(), Object::Dict(xo));
+        let mut form = Dict::new();
+        form.set(b"Subtype".to_vec(), Object::name("Form"));
+        form.set(b"BBox".to_vec(), Object::Array([0, 0, 1, 1].map(Object::Int).to_vec()));
+        form.set(b"Resources".to_vec(), Object::Dict(res));
+        child = cos.add(Object::Stream(Stream::flate(form, b"/Child Do\n")));
+    }
+    let mut xo = Dict::new();
+    xo.set(b"Root".to_vec(), Object::Ref(child));
+    let mut res = Dict::new();
+    res.set(b"XObject".to_vec(), Object::Dict(xo));
+    let content = cos.add(Object::Stream(Stream::flate(Dict::new(), b"q 595 0 0 842 0 0 cm /Root Do Q\n")));
+    cos.update_dict(page, |d| {
+        d.set(b"Resources".to_vec(), Object::Dict(res));
+        d.set(b"Contents".to_vec(), Object::Ref(content));
+    })
+    .unwrap();
+    let mut doc = PdfDoc::open(pdfcraft_cos::write_full(&cos, &SaveOptions::default()).unwrap(), None).unwrap();
+    assert!(doc.page_has_images(0).unwrap());
+    doc.add_ocr_words(0, &[("Gizli".into(), [0.05, 0.05, 0.30, 0.10])]).unwrap();
+    assert_eq!(doc.mark_redactions(&[], &["Gizli".into()]).unwrap().len(), 1);
+    assert_eq!(doc.apply_redactions().unwrap(), 1);
+    let again = PdfDoc::open(doc.save().unwrap(), None).unwrap();
+    assert!(again.page_has_images(0).unwrap(), "nested scan must remain outside the mark");
+}
+
+#[test]
+fn ocr_blackout_covers_the_recognition_box_on_cropped_rotated_pages() {
+    let crop = [30.0, 40.0, 555.0, 800.0];
+    let rect = [0.10, 0.15, 0.35, 0.20];
+    for turn in [0, 90, 180, 270] {
+        let mut doc = PdfDoc::open(scanned_page(jpeg_scan("DeviceRGB")), None).unwrap();
+        let page = pdfcraft_annot::page_refs(&doc.doc).unwrap()[0];
+        doc.doc
+            .update_dict(page, |d| {
+                d.set(b"CropBox".to_vec(), Object::Array(crop.map(Object::Real).to_vec()));
+                d.set(b"Rotate".to_vec(), Object::Int(turn));
+            })
+            .unwrap();
+        let before = doc.save().unwrap();
+        let words = crate::OcrPage { page: 0, words: vec![("10000000146".into(), rect), ("Kalacak".into(), [0.50, 0.60, 0.70, 0.65])] };
+        let hits = doc.mark_redactions_with_ocr(&[crate::Sensitive::TurkishId], &[], &[words]).unwrap();
+        assert_eq!(hits.len(), 1, "rotation {turn}");
+        let hit = hits[0].rects[0].map(f64::from);
+        assert!(
+            hit[0] <= rect[0] + 0.002 && hit[1] <= rect[1] + 0.002 && hit[2] >= rect[2] - 0.002 && hit[3] >= rect[3] - 0.002,
+            "rotation {turn}: {hit:?} misses part of {rect:?}"
+        );
+        doc.apply_redactions().unwrap();
+        let after = doc.save().unwrap();
+        if let Ok(dir) = std::env::var("MO_REDACTION_IMAGE_CORPUS") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(std::path::Path::new(&dir).join(format!("rotated-{turn}-before.pdf")), &before).unwrap();
+            std::fs::write(std::path::Path::new(&dir).join(format!("rotated-{turn}-after.pdf")), &after).unwrap();
+        }
+        let mut again = PdfDoc::open(after, None).unwrap();
+        let text = again.page_text(0).unwrap();
+        assert!(!text.contains("10000000146") && text.contains("Kalacak"), "{text}");
+        let scan = picture_of(&again.doc, i64::from(W));
+        let px = pdfcraft_optimize::decode_samples(&again.doc, &scan, &mut ImageBudget::new(&again.doc)).unwrap();
+        for [dx, dy] in [[0.12, 0.153], [0.33, 0.197]] {
+            let [x, y] = crate::user_point(crop, turn, [dx, dy]);
+            let (ix, iy) = ((x / 595.0 * f64::from(W)) as usize, ((842.0 - y) / 842.0 * f64::from(H)) as usize);
+            let at = (iy * W as usize + ix) * 3;
+            assert!(px.data[at..at + 3].iter().all(|&v| v < 15), "rotation {turn}: uncovered scan pixel at {dx},{dy}");
+        }
+    }
+}
+
+#[test]
+fn manual_area_blacks_out_only_the_selected_pixels_on_a_rotated_scan() {
+    let crop = [30.0, 40.0, 555.0, 800.0];
+    for turn in [0, 90, 180, 270] {
+        let mut doc = PdfDoc::open(scanned_page(jpeg_scan("DeviceRGB")), None).unwrap();
+        let page = pdfcraft_annot::page_refs(&doc.doc).unwrap()[0];
+        doc.doc
+            .update_dict(page, |d| {
+                d.set(b"CropBox".to_vec(), Object::Array(crop.map(Object::Real).to_vec()));
+                d.set(b"Rotate".to_vec(), Object::Int(turn));
+            })
+            .unwrap();
+        assert!(doc.page_text(0).unwrap().trim().is_empty());
+        assert!(doc.mark_redaction_area(0, [0.20, 0.25, 0.16, 0.45]).is_err());
+        assert!(doc.mark_redaction_area(0, [0.20, f64::NAN, 0.40, 0.45]).is_err());
+        assert_eq!(doc.redaction_marks(), 0);
+        doc.mark_redaction_area(0, [0.20, 0.25, 0.40, 0.45]).unwrap();
+        assert_eq!(doc.redaction_marks(), 1);
+
+        let marked = doc.save().unwrap();
+        let mut pending = PdfDoc::open(marked.clone(), None).unwrap();
+        assert_eq!(pending.clear_redaction_marks().unwrap(), 1);
+        assert_eq!(pending.redaction_marks(), 0);
+        let mut reopened = PdfDoc::open(marked, None).unwrap();
+        assert_eq!(reopened.apply_redactions().unwrap(), 1);
+        let saved = PdfDoc::open(reopened.save().unwrap(), None).unwrap();
+        assert_eq!(saved.redaction_marks(), 0);
+
+        let samples = |d: &PdfDoc| {
+            let scan = picture_of(&d.doc, i64::from(W));
+            pdfcraft_optimize::decode_samples(&d.doc, &scan, &mut ImageBudget::new(&d.doc)).unwrap().data
+        };
+        let sample_offset = |point| {
+            let [x, y] = crate::user_point(crop, turn, point);
+            let (ix, iy) = ((x / 595.0 * f64::from(W)) as usize, ((842.0 - y) / 842.0 * f64::from(H)) as usize);
+            (iy * W as usize + ix) * 3
+        };
+        let inside = sample_offset([0.30, 0.35]);
+        let outside = sample_offset([0.48, 0.53]);
+        let after = samples(&saved);
+        let unchanged = samples(&pending);
+        assert!(unchanged[inside..inside + 3].iter().any(|&v| v > 100), "clearing a mark preserves the scan");
+        assert!(after[inside..inside + 3].iter().all(|&v| v < 15), "rotation {turn}");
+        // JPEG re-encoding can change the decoded samples slightly even far from the mark.
+        for (a, b) in after[outside..outside + 3].iter().zip(&unchanged[outside..outside + 3]) {
+            assert!(a.abs_diff(*b) <= 8, "rotation {turn}: {a} vs {b}");
+        }
+    }
 }

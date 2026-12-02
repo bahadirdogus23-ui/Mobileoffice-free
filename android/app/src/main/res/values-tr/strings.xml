@@ -278,8 +278,8 @@
     </plurals>
     <string name="redact_before_save">İşaretli yerler henüz karartılmadı. Önce karartın; yoksa altlarındaki yazı da kaydedilir.</string>
     <plurals name="redact_unreadable_images">
-        <item quantity="one">İşaretli yerlerden biri bir resmin yalnızca bir kısmını örtüyor ve bu resmin biçimi okunamıyor (ör. JPEG 2000 ya da CMYK JPEG). Resmi silmek işaretin dışında kalan kısmı da yok edeceği için hiçbir şey karartılmadı; işaretler duruyor.</item>
-        <item quantity="other">İşaretli yerler %d resmin yalnızca bir kısmını örtüyor ve bu resimlerin biçimi okunamıyor (ör. JPEG 2000 ya da CMYK JPEG). Resimleri silmek işaretin dışında kalan kısımları da yok edeceği için hiçbir şey karartılmadı; işaretler duruyor.</item>
+        <item quantity="one">İşaretli yerlerden biri bir resmin yalnızca bir kısmını örtüyor ve bu resim okunamıyor (bozuk ya da 80 milyon pikselden büyük). Resmi silmek işaretin dışında kalan kısmı da yok edeceği için hiçbir şey karartılmadı; işaretler duruyor.</item>
+        <item quantity="other">İşaretli yerler %d resmin yalnızca bir kısmını örtüyor ve bu resimler okunamıyor (bozuk ya da 80 milyon pikselden büyük). Resimleri silmek işaretin dışında kalan kısımları da yok edeceği için hiçbir şey karartılmadı; işaretler duruyor.</item>
     </plurals>
     <string name="redact_clear">İşaretleri kaldır</string>
     <string name="images_to_pdf">Resimden PDF</string>

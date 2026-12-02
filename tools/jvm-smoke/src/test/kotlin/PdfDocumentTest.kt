@@ -10,6 +10,8 @@ import org.mobileofficefree.engine.NamedFile
 import org.mobileofficefree.engine.Pen
 import org.mobileofficefree.engine.imagesToPdf
 import org.mobileofficefree.engine.SensitiveKind
+import org.mobileofficefree.engine.OcrPage
+import org.mobileofficefree.engine.OcrWord
 import org.mobileofficefree.engine.SheetDocument
 
 /** The C library's open and close, for file descriptors like the ones Android hands out. */
@@ -25,6 +27,33 @@ private const val O_CREAT = 0x40
 private const val O_TRUNC = 0x200
 
 class PdfDocumentTest {
+    @Test
+    fun recognisedPictureTextIsRedactedAndThePictureStays() {
+        val picture = java.awt.image.BufferedImage(300, 420, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = picture.createGraphics()
+        g.color = java.awt.Color.WHITE
+        g.fillRect(0, 0, 300, 420)
+        g.color = java.awt.Color.BLACK
+        g.drawString("10000000146", 30, 40)
+        g.drawString("KEEP", 100, 300)
+        g.dispose()
+        val png = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(picture, "png", it) }.toByteArray()
+        val source = imagesToPdf(listOf(NamedFile("scan.png", png)), true)
+        PdfDocument.open(source, null).use { doc ->
+            assertTrue(doc.pageHasImages(0u))
+            val words = listOf(OcrWord("10000000146", .10, .06, .45, .12), OcrWord("KEEP", .3, .65, .6, .73))
+            assertEquals(1, doc.markRedactionsWithOcr(listOf(SensitiveKind.TURKISH_ID), emptyList(), listOf(OcrPage(0u, words))).size)
+            assertEquals(1u, doc.applyRedactions())
+            PdfDocument.open(doc.save(), null).use { saved ->
+                assertTrue(saved.pageHasImages(0u), "the scan must not disappear")
+                val text = saved.pageText(0u)
+                assertTrue(!text.contains("10000000146") && text.contains("KEEP"), text)
+            }
+        }
+        // Opening and editing used a copy; the original still contains no OCR layer or marks.
+        PdfDocument.open(source, null).use { assertEquals(0u, it.redactionMarks()) }
+    }
+
     /** A small PDF made by the spreadsheet engine: one page per sheet. */
     private fun pdf(): ByteArray = SheetDocument.blank().use { it.exportPdf(true, null, false) }
 
