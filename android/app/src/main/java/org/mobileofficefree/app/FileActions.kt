@@ -55,6 +55,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
@@ -692,13 +694,36 @@ private fun RenameDialog(target: FileTarget, actions: FileActions) {
     // The keyboard opened for the field can stay up over the list after the dialog's window has
     // gone, and with it up the home screen hides its header (the segments, the trash) and bottom
     // bar. Closed here, on the screen's own window, once the dialog has left.
+    // The keyboard is hidden from the dialog's own window first (focus cleared, then the
+    // controller asked), before the dialog is told to go: once its window is gone, a request from
+    // another window is ignored while the keyboard still serves the old one.
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val closeKeyboard: () -> Unit = {
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+    }
+    val confirm: () -> Unit = {
+        if (canConfirm) {
+            closeKeyboard()
+            actions.confirmRename(target, newName)
+        }
+    }
+    val dismiss: () -> Unit = {
+        closeKeyboard()
+        actions.dismissRename()
+    }
     val hostView = LocalView.current
     DisposableEffect(hostView) {
         onDispose {
-            hostView.post {
+            // And again on the screen's own window once the dialog has left (focus may come back to it).
+            val hide = Runnable {
                 hostView.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                     ?.hideSoftInputFromWindow(hostView.windowToken, 0)
+                androidx.core.view.ViewCompat.getWindowInsetsController(hostView)?.hide(androidx.core.view.WindowInsetsCompat.Type.ime())
             }
+            hostView.post(hide)
+            hostView.postDelayed(hide, 300)
         }
     }
     val problemText = when (problem) {
@@ -710,7 +735,7 @@ private fun RenameDialog(target: FileTarget, actions: FileActions) {
     }
     val message = problemText ?: actions.renameError
     AlertDialog(
-        onDismissRequest = actions::dismissRename,
+        onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.rename_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -725,7 +750,7 @@ private fun RenameDialog(target: FileTarget, actions: FileActions) {
                     isError = message != null,
                     enabled = !actions.busy,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (canConfirm) actions.confirmRename(target, newName) }),
+                    keyboardActions = KeyboardActions(onDone = { confirm() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
                 if (message != null) {
@@ -751,11 +776,11 @@ private fun RenameDialog(target: FileTarget, actions: FileActions) {
             }
         },
         confirmButton = {
-            TextButton(enabled = canConfirm, onClick = { actions.confirmRename(target, newName) }) {
+            TextButton(enabled = canConfirm, onClick = confirm) {
                 Text(stringResource(R.string.file_rename_confirm))
             }
         },
-        dismissButton = { TextButton(enabled = !actions.busy, onClick = actions::dismissRename) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton(enabled = !actions.busy, onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
