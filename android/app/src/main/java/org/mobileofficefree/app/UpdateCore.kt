@@ -176,7 +176,7 @@ internal object MiniJson {
         fun done() = i >= s.length
 
         fun space() {
-            while (i < s.length && s[i] in " \t\r\n﻿") i++
+            while (i < s.length && s[i] in " \t\r\n\uFEFF") i++
         }
 
         fun value(depth: Int): Any? {
