@@ -1059,20 +1059,103 @@ screen_height() {
     echo "${h:-1920}"
 }
 
-# ime_shown: status 0 while the on-screen keyboard is up.
+# ime_state: one line, "shown" or "hidden" first, then what it was decided from. Sources: the
+# input method's window in `dumpsys window windows` (the "Window{… InputMethod}" block:
+# isVisible=, else mHasSurface= with mViewVisibility=0x0), and the system's own view in
+# `dumpsys input_method` (mInputShown, mImeWindowVis: bit 2 = visible). "shown" needs one of them
+# to say shown and none to say hidden. mIsInputViewShown is printed but not used: the input
+# method's flag stays true after the keyboard has gone, and a Back sent on it leaves the screen.
+ime_state() {
+    local windows methods
+    # Read whole first: with pipefail, a reader ending early would fail the pipe.
+    windows=$(sh_adb dumpsys window windows 2> /dev/null || true)
+    methods=$(sh_adb dumpsys input_method 2> /dev/null || true)
+    python3 -c '
+import re
+import sys
+
+windows, methods = sys.argv[1], sys.argv[2]
+block, inside = [], False
+for line in windows.splitlines():
+    if re.search(r"Window #\d+ Window\{", line):
+        if inside:
+            break
+        inside = re.search(r"Window\{[^}]* InputMethod\}", line) is not None
+        continue
+    if inside:
+        block.append(line)
+text = "\n".join(block)
+window = None
+if block:
+    vis = re.search(r"\bisVisible=(true|false)", text)
+    if vis:
+        window = vis.group(1) == "true"
+    else:
+        window = bool(re.search(r"\bmHasSurface=true", text) and re.search(r"\bmViewVisibility=0x0\b", text))
+
+
+def flag(name):
+    m = re.search(r"(?:^|\s)" + name + r"=(\S+)", methods)
+    return m.group(1) if m else None
+
+
+shown_flag = flag("mInputShown")
+input_shown = None if shown_flag is None else shown_flag == "true"
+vis_flag = flag("mImeWindowVis")
+try:
+    window_vis = None if vis_flag is None else bool(int(vis_flag, 0) & 2)
+except ValueError:
+    window_vis = None
+says = [s for s in (window, input_shown, window_vis) if s is not None]
+shown = bool(says) and all(says) and (window is True or input_shown is True)
+print(
+    "%s (input method window visible: %s, mInputShown=%s, mImeWindowVis=%s, mIsInputViewShown=%s)"
+    % ("shown" if shown else "hidden", "none" if window is None else window, shown_flag, vis_flag, flag("mIsInputViewShown"))
+)
+' "$windows" "$methods" 2> /dev/null | tr -d '\r' || echo "hidden (could not read)"
+}
+
+# ime_shown: status 0 while the on-screen keyboard is up (ime_state).
 ime_shown() {
     local state
-    # Read whole first: with pipefail, grep -q ending early would fail the pipe.
-    state=$(sh_adb dumpsys input_method 2> /dev/null || true)
-    grep -qE 'mInputShown=true|mIsInputViewShown=true' <<< "$state"
+    state=$(ime_state)
+    [ "${state%% *}" = shown ]
+}
+
+# ime_report: the keyboard's state and the dumpsys lines it comes from, for the job log.
+ime_report() {
+    local windows methods
+    echo "--- keyboard: $(ime_state)"
+    windows=$(sh_adb dumpsys window windows 2> /dev/null || true)
+    awk '/Window #[0-9]+ Window\{/ { inside = ($0 ~ /InputMethod\}/); if (inside) print "    " $0; next }
+        inside && /isVisible=|isOnScreen=|mHasSurface=|mViewVisibility=/ { print "    " $0 }' <<< "$windows" | tr -d '\r' | head -n 12 || true
+    methods=$(sh_adb dumpsys input_method 2> /dev/null || true)
+    grep -oE '(mInputShown|mImeWindowVis|mIsInputViewShown|mShowInputRequested|mWindowVisible|mDecorViewVisible)=[^ ]*' <<< "$methods" |
+        tr -d '\r' | sort | uniq -c | sed 's/^/    /' || true
+}
+
+# focused_window: the window and activity in front (mCurrentFocus, mFocusedApp), on one line.
+focused_window() {
+    local windows
+    windows=$(sh_adb dumpsys window 2> /dev/null || true)
+    grep -E 'mCurrentFocus=|mFocusedApp=' <<< "$windows" | tr -d '\r' | sed 's/^ *//' | sort -u | tr '\n' ' ' || true
 }
 
 # hide_keyboard: closes the on-screen keyboard if it is up. Back goes to the keyboard first; it
-# is only sent while the keyboard shows, so it never leaves a screen or closes a sheet.
+# is only sent while the keyboard's window shows, so it should not leave a screen or close a
+# sheet. Should it still take the app out of the front (the keyboard went away in between), the
+# job log says so and the app is brought back.
 hide_keyboard() {
     ime_shown || return 0
     sh_adb input keyevent KEYCODE_BACK > /dev/null 2>&1 || true
     sleep 1
+    local windows focus
+    windows=$(sh_adb dumpsys window 2> /dev/null || true)
+    focus=$(grep -E 'mCurrentFocus=' <<< "$windows" || true)
+    if [[ "$focus" != *"$PKG"* ]]; then
+        log "hide_keyboard: Back left the app (in front: $(focused_window); $(ime_state)); bringing it back"
+        app_to_front
+    fi
 }
 
 # collapse_shade: closes the notification shade / quick settings if a stray swipe opened them
@@ -2728,6 +2811,8 @@ files_diag() {
     echo "::group::file actions $1: app log ($FILES_LOG_TAG), screen and folder"
     cat "$OUT/$1.files-log.txt" || true
     echo "--- on screen: $(ui_labels "$xml")"
+    echo "--- in front: $(focused_window)"
+    ime_report
     echo "--- in $FILES_DEVICE_DIR: $(sh_adb "ls -a $FILES_DEVICE_DIR" 2> /dev/null | tr -d '\r' | grep mo-files | tr '\n' ' ' || true)"
     echo "::endgroup::"
 }
@@ -2789,7 +2874,8 @@ files_delete() {
     local note=$1 pre=$2 at deadline sys
     FILES_HOW=""
     if ! wait_label "$pre-list" 20 exact "$FILES_NEW"; then
-        files_note "$note" SKIP "the home list did not show $FILES_NEW within 20 s"
+        files_diag "$pre-list"
+        files_note "$note" SKIP "the home list did not show $FILES_NEW within 20 s; in front: $(focused_window); on screen: $(ui_labels "$OUT/$pre-list.diag.window.xml")"
         return 1
     fi
     at=$(files_more_near "$OUT/$pre-list.window.xml" "$FILES_NEW") || { files_note "$note" SKIP "no \"More options\" button next to $FILES_NEW"; return 1; }
@@ -2982,14 +3068,19 @@ files_pass() {
     done
     files_note rename OK "$FILES_OLD.txt renamed to $FILES_NEW.txt on the device"
     # A keyboard left up by the rename dialog hides the home list's header (the segments). The
-    # dialog hides it on "Rename" and "Cancel"; it may take a moment to slide away.
+    # dialog hides it on "Rename" and "Cancel"; it may take a moment to slide away. Measured by
+    # the input method's window (ime_state), not the input method's own lagging flags.
     deadline=$(($(date +%s) + 3))
     while ime_shown && [ "$(date +%s)" -lt "$deadline" ]; do sleep 1; done
+    echo "::group::file actions keyboard: state after the rename dialog closed"
+    ime_report
+    echo "--- in front: $(focused_window)"
+    echo "::endgroup::"
     if ime_shown; then
-        files_note keyboard WARN "the keyboard was still up 3 s after the rename dialog closed"
+        files_note keyboard WARN "the keyboard was still up 3 s after the rename dialog closed ($(ime_state))"
         hide_keyboard
     else
-        files_note keyboard OK "the keyboard closed with the rename dialog"
+        files_note keyboard OK "the keyboard closed with the rename dialog ($(ime_state))"
     fi
 
     files_delete delete files-delete || return 0
