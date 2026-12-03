@@ -356,9 +356,19 @@ pub fn from_engine(stored: &str) -> String {
     stored.to_string()
 }
 
-/// "1.250,5", "1250,5", "-12,5%" as "1250.5", "1250.5", "-12.5%"; None for anything else.
+/// "1.250,5", "1250,5", "-12,5%" as "1250.5", "1250.5", "-12.5%"; the Turkish percent sign
+/// written first, "%20" and "%12,5", as "20%" and "12.5%"; None for anything else.
 fn number_to_engine(input: &str) -> Option<String> {
     let t = input.trim();
+    let leading = t.strip_prefix('%').map(|r| ("", r)).or_else(|| t.strip_prefix("-%").map(|r| ("-", r)));
+    if let Some((sign, rest)) = leading {
+        let rest = rest.trim_start();
+        if rest.is_empty() || rest.contains(['%', '-']) {
+            return None;
+        }
+        let moved = format!("{sign}{rest}%");
+        return number_to_engine(&moved).or_else(|| rest.bytes().all(|b| b.is_ascii_digit()).then_some(moved));
+    }
     let (body, percent) = match t.strip_suffix('%') {
         Some(b) => (b.trim_end(), "%"),
         None => (t, ""),
@@ -492,6 +502,12 @@ mod tests {
         assert_eq!(to_engine("1.250.000"), "1250000");
         assert_eq!(to_engine("-12,5%"), "-12.5%");
         assert_eq!(to_engine("42"), "42");
+        // The percent sign comes first in Turkish.
+        assert_eq!(to_engine("%20"), "20%");
+        assert_eq!(to_engine("%12,5"), "12.5%");
+        assert_eq!(to_engine("-%5"), "-5%");
+        assert_eq!(to_engine("%"), "%");
+        assert_eq!(to_engine("%abc"), "%abc");
         // Dates and text are not numbers.
         assert_eq!(to_engine("31.10.2026"), "31.10.2026");
         assert_eq!(to_engine("12.5"), "12.5");
