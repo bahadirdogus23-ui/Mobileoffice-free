@@ -3248,6 +3248,7 @@ MEASURE_LABELS=("Measure" "Ölç")
 DISTANCE_LABELS=("Distance" "Mesafe")
 SCALE_LABELS=("Scale" "Ölçek")
 SCALE_TITLES=("Scale and units" "Ölçek ve birimler")
+CLOSE_SHEET_LABELS=("Close sheet" "Sayfayı kapat" "Paneli kapat")
 SCALE_RATIO="1:100"
 MEASURE_OVERLAY_TEXTS=("measurements on this page" "Bu sayfada")
 # The page itself (a11y_page_of), where the measuring layer is not in the dump.
@@ -3537,6 +3538,10 @@ feat_template() {
         [ -z "$path" ] || sh_adb "rm -f $(device_quote "$path")" > /dev/null 2>&1 || true
     done <<< "$(device_find "$PETITION_GLOB")"
     feat_home "$step"
+    # The home screen remembers its segment: after the file pass it may still show the trash,
+    # where "New" is hidden.
+    files_segment "$step-all" "${ALL_DOCUMENTS_LABELS[@]}" || true
+    hide_keyboard
     if ! wait_label "$step" 30 exact "${NEW_LABELS[@]}"; then
         feat_set SKIP "no \"${NEW_LABELS[0]}\" button on the home screen within 30 s"
         return 0
@@ -3659,8 +3664,13 @@ feat_measure() {
         sh_adb input keyevent KEYCODE_BACK || true
         sleep 1
     fi
+    # Back can be taken by the sheet's own field; its "Close sheet" handle closes it for sure.
+    if wait_label "$step-panel" 2 contains "${SCALE_TITLES[@]}"; then
+        tap_label "$step-panel" center-exact "${CLOSE_SHEET_LABELS[@]}" || true
+        sleep 1
+    fi
     if wait_label "$step-panel" 3 contains "${SCALE_TITLES[@]}"; then
-        feat_set SKIP "\"${SCALE_TITLES[0]}\" stayed open after Back"
+        feat_set SKIP "\"${SCALE_TITLES[0]}\" stayed open after Back and \"${CLOSE_SHEET_LABELS[0]}\""
         return 0
     fi
     if ui_query "$OUT/$step-panel.window.xml" exact "$SCALE_RATIO"; then
