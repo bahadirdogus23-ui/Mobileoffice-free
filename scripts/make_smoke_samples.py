@@ -52,6 +52,12 @@ stopped after its recovery copy is written, the file reopened and the copy resto
 `discard-xlsx` (the copy thrown away instead). Separate copies again ("mo-recover-…"): the app
 keys its recovery copies by the file's URI, so no other pass's edits can be offered back here.
 
+`features/` holds the files of the smoke test's "Yeni özellikler" pass (new features), which puts them
+in Documents rather than the hidden folder: `mo-feat-search.docx`, whose text holds the made-up
+word "ŞİRKETLÜK" (Turkish capitals; the in-document search must find it from "sirketluk"), and
+`mo-feat-plan.pdf`, an A4 page with a simple drawn plan to measure on (PDF measuring and its
+Excel export). Nothing in them is personal data.
+
 Legacy binary formats: only .xls has a file in the repository's test data (mo-grid); there is no
 .doc or .ppt file to copy, so those two are not covered here.
 
@@ -786,6 +792,49 @@ def make_save_samples(out):
 
 
 # --------------------------------------------------------------------------------------------
+# The "Yeni özellikler" pass (features/)
+
+# A made-up word that is in no other sample, in Turkish capitals: the search types it folded.
+FEATURE_WORD = "ŞİRKETLÜK"
+
+
+def make_feature_search_docx(path):
+    paragraphs = [
+        ("Heading1", "İçerikte arama denemesi"),
+        (None, f"Bu paragrafta aranacak sözcük {FEATURE_WORD} olarak yazılmıştır; başka hiçbir örnekte geçmez."),
+        (None, TURKISH),
+    ]
+    write_docx(path, "".join(docx_paragraph(text, style) for style, text in paragraphs))
+
+
+def make_feature_plan_pdf(path):
+    """An A4 page (595 x 842 points) with a drawn plan: an outer wall, two rooms and a scale note,
+    like a small scanned project sheet. Vector lines only: measuring does not need text."""
+    content = (
+        b"0 0 0 RG 2 w 60 260 475 420 re S\n"
+        b"1 w 60 470 m 535 470 l S 300 260 m 300 470 l S\n"
+        b"BT /F1 18 Tf 60 720 Td (Olcum denemesi - kat plani) Tj ET\n"
+        b"BT /F1 12 Tf 60 230 Td (Olcek 1:100) Tj ET"
+    )
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+    ]
+    write_pdf(path, objects)
+
+
+def make_feature_samples(out):
+    """Writes the "Yeni özellikler" pass's files into `out` (created)."""
+    out.mkdir(parents=True, exist_ok=True)
+    make_feature_search_docx(out / "mo-feat-search.docx")
+    make_feature_plan_pdf(out / "mo-feat-plan.pdf")
+    return sorted(p.name for p in out.iterdir())
+
+
+# --------------------------------------------------------------------------------------------
 # Large files for the performance baseline. Fixed seeds: the same bytes on every run, so open
 # times can be compared between runs.
 
@@ -1045,6 +1094,8 @@ def main(out, big=True):
     print("recovery pass (edit, stop the app without saving, reopen and restore or discard):")
     for name, mime, route, expect, size, step, case in recovery_rows:
         print(f"{name:24} {(out / name).stat().st_size:>9} B  {route:8} {step:18} {case:12} {mime}")
+
+    print("new features pass (in Documents):", ", ".join(make_feature_samples(out / "features")))
 
 
 if __name__ == "__main__":
