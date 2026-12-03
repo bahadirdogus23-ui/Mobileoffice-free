@@ -15,9 +15,15 @@ pub enum OutCell {
     /// Stored as the text it is, never read as a number or a date.
     Text(String),
     /// A number with its format code (`#,##0.00`; None: General).
-    Number { value: f64, format: Option<String> },
+    Number {
+        value: f64,
+        format: Option<String>,
+    },
     /// A formula in the engine's (English) form, `=SUM(E2:E9)`, with its format code.
-    Formula { formula: String, format: Option<String> },
+    Formula {
+        formula: String,
+        format: Option<String>,
+    },
 }
 
 /// A sheet to build: rows of cells from A1, header rows (bold, frozen, with an AutoFilter),
@@ -231,7 +237,8 @@ pub fn parse_turkish_number(t: &str) -> Option<(f64, Option<String>)> {
         // is a code, not a number.
         None => {
             let digits = body.strip_prefix('-').unwrap_or(&body);
-            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || (digits.len() > 1 && digits.starts_with('0')) || digits.len() > 15 {
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || (digits.len() > 1 && digits.starts_with('0')) || digits.len() > 15
+            {
                 return None;
             }
             body.clone()
@@ -264,7 +271,13 @@ pub fn table_sheet(name: &str, table: &DocTable) -> OutSheet {
         .map(|r| (0..cols).map(|c| table.cells.get(r * cols + c).map(|t| table_cell(t)).unwrap_or(OutCell::Empty)).collect())
         .collect();
     let in_table = |m: &&[u32; 4]| m[0] < table.rows && m[1] < table.cols && m[0] + m[2].max(1) <= table.rows && m[1] + m[3].max(1) <= table.cols;
-    OutSheet { name: name.to_string(), rows, bold_rows: vec![0], merges: table.merges.iter().filter(in_table).copied().collect(), ..Default::default() }
+    OutSheet {
+        name: name.to_string(),
+        rows,
+        bold_rows: vec![0],
+        merges: table.merges.iter().filter(in_table).copied().collect(),
+        ..Default::default()
+    }
 }
 
 /// `table` as a new XLSX workbook with one sheet called `sheet`.
@@ -390,14 +403,13 @@ pub fn measurement_sheets(e: &MeasureExport) -> [OutSheet; 2] {
         let mut total = vec![OutCell::Empty; header.len()];
         total[1] = OutCell::Text(w.total.clone());
         // Lengths add up by kind (a distance and a chain are lengths; an angle is not).
-        let mut length_kinds: Vec<&str> = e.rows.iter().filter(|m| m.is_length && m.value.is_some_and(f64::is_finite)).map(|m| m.kind.as_str()).collect();
+        let mut length_kinds: Vec<&str> =
+            e.rows.iter().filter(|m| m.is_length && m.value.is_some_and(f64::is_finite)).map(|m| m.kind.as_str()).collect();
         length_kinds.sort_unstable();
         length_kinds.dedup();
         if !length_kinds.is_empty() {
-            let parts: Vec<String> = length_kinds
-                .iter()
-                .map(|k| format!("SUMIF({},\"{}\",{})", span(kind_col), k.replace('"', "\"\""), span(value_col)))
-                .collect();
+            let parts: Vec<String> =
+                length_kinds.iter().map(|k| format!("SUMIF({},\"{}\",{})", span(kind_col), k.replace('"', "\"\""), span(value_col))).collect();
             let decimals = e.rows.iter().filter(|m| m.is_length).map(|m| m.value_decimals).max().unwrap_or(d);
             total[value_col as usize] = OutCell::Formula { formula: format!("={}", parts.join("+")), format: Some(number_format(decimals)) };
         }
