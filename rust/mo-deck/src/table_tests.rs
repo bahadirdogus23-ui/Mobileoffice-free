@@ -187,6 +187,11 @@ fn rows_columns_and_merges_change_and_round_trip() {
     assert_eq!((st.row_span, st.col_span), (2, 2));
     assert_eq!(d.text_shapes(0).unwrap().iter().find(|t| t.cell == Some((1, 1))).unwrap().text, "Tablo hücresi\nB");
     assert!(d.edit_table(0, TABLE, CellRange::cell(0, 0), TableEdit::Merge).is_err(), "one cell does not merge");
+    let cells = d.table_cells(0, TABLE).unwrap();
+    assert_eq!((cells.rows, cells.cols), (4, 4));
+    assert_eq!(cells.cells[5], "Tablo hücresi\nB");
+    assert_eq!(cells.cells[6], "", "covered by the merge");
+    assert!(cells.merges.contains(&[1, 1, 2, 2]), "{:?}", cells.merges);
 
     let bytes = d.save("x.pptx").unwrap();
     let slide = slide_xml(&bytes);

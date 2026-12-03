@@ -284,6 +284,39 @@ pub fn set_table_options(pres: &mut Presentation, index: usize, id: u32, o: Tabl
     Ok(())
 }
 
+/// A table's cell texts on its grid, row by row (the cells a merged area covers are empty), and
+/// its merged areas `[row, col, rows, cols]`: what "Tabloyu Excel'e aktar" writes into a sheet.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TableCells {
+    pub rows: u32,
+    pub cols: u32,
+    pub cells: Vec<String>,
+    pub merges: Vec<[u32; 4]>,
+}
+
+/// Table `id`'s cell texts and merged areas (reading only).
+pub fn table_cells(pres: &Presentation, index: usize, id: u32) -> Result<TableCells, DeckError> {
+    let t = table_ref(pres, index, id)?;
+    let (rows, cols) = (t.n_rows(), t.n_cols());
+    let mut cells = vec![String::new(); rows * cols];
+    let mut merges = Vec::new();
+    for r in 0..rows {
+        for c in 0..cols {
+            let Some(cell) = t.cell(r, c) else { continue };
+            if cell.is_covered() {
+                continue;
+            }
+            cells[r * cols + c] = cell.text.text().trim().to_string();
+            let down = (cell.row_span.max(1) as usize).min(rows - r);
+            let across = (cell.grid_span.max(1) as usize).min(cols - c);
+            if down > 1 || across > 1 {
+                merges.push([r as u32, c as u32, down as u32, across as u32]);
+            }
+        }
+    }
+    Ok(TableCells { rows: rows as u32, cols: cols as u32, cells, merges })
+}
+
 /// Table `id`'s size, style and options.
 pub fn table_info(pres: &Presentation, index: usize, id: u32) -> Result<TableInfo, DeckError> {
     let t = table_ref(pres, index, id)?;

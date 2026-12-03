@@ -7,10 +7,12 @@ mod charset;
 mod find;
 mod fonts;
 mod losses;
+mod table;
 pub mod udf;
 
 pub use find::{Hit, MAX_MATCHES, fold};
 pub use losses::Loss;
+pub use table::TableCells;
 
 /// Hands the Office stand-in font files the app ships (Carlito, Caladea, Liberation Sans/Serif;
 /// see `src/fonts.rs`) to WordCraft's process-wide font database, unmodified, so documents naming
@@ -261,6 +263,13 @@ impl WordDoc {
             .into_iter()
             .map(|(page, r)| PageBox { page: page as u32, x: r.x, y: r.y, w: r.w, h: r.h })
             .collect()
+    }
+
+    /// The table the caret (or the selection's start) is in, as cell texts on its grid and its
+    /// merged areas; None outside a table.
+    pub fn table_at_caret(&self) -> Option<TableCells> {
+        let sel = &self.session.sel;
+        table::table_at(self.doc(), &sel.focus).or_else(|| table::table_at(self.doc(), &sel.anchor))
     }
 
     /// The selected text.

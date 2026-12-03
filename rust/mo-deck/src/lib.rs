@@ -9,7 +9,7 @@ mod ppt;
 mod table;
 mod table_styles;
 pub use edit::{ObjectKind, ObjectStyle, SlideObject, TextShape};
-pub use table::{BorderSet, CellFormat, CellRange, CellState, TableEdit, TableInfo, TableStyleChoice};
+pub use table::{BorderSet, CellFormat, CellRange, CellState, TableCells, TableEdit, TableInfo, TableStyleChoice};
 pub use table_styles::{BUILTINS as TABLE_STYLES, PREVIEW_COLS, PREVIEW_ROWS, PreviewCell, TableOptions};
 
 use deckcraft_model::Presentation;
@@ -282,6 +282,11 @@ impl DeckDoc {
     /// Table `id`'s size, style and options.
     pub fn table_info(&self, slide: u32, id: u32) -> Result<TableInfo, DeckError> {
         table::table_info(&self.pres, slide as usize, id)
+    }
+
+    /// Table `id`'s cell texts and merged areas, to write into a spreadsheet.
+    pub fn table_cells(&self, slide: u32, id: u32) -> Result<TableCells, DeckError> {
+        table::table_cells(&self.pres, slide as usize, id)
     }
 
     /// How cell (`row`, `col`) of table `id` looks now (for the format tools).

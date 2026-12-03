@@ -556,3 +556,24 @@ fn what_web_pages_and_markdown_lose_is_reported() {
     // Formats not saved over the opened file are not checked.
     assert!(losses::find("a.doc", b"anything").is_empty());
 }
+
+#[test]
+fn reads_the_table_at_the_caret_with_its_merged_cells() {
+    let page = "<html><body><p>Önce</p><table border=\"1\">\
+        <tr><td colspan=\"2\">Kalem</td><td>Tutar</td></tr>\
+        <tr><td rowspan=\"2\">Çimento</td><td>50 kg</td><td>1.250,00 ₺</td></tr>\
+        <tr><td>KDV</td><td>%20</td></tr>\
+        </table><p>Sonra</p></body></html>";
+    let mut doc = WordDoc::open("a.html", page.as_bytes(), None).unwrap();
+    let before = doc.find("Önce")[0].clone();
+    doc.tap(before.page, before.x + 0.5, before.y + before.h / 2.0, false).unwrap();
+    assert_eq!(doc.table_at_caret(), None, "outside a table");
+    let hit = doc.find("KDV")[0].clone();
+    doc.tap(hit.page, hit.x + 0.5, hit.y + hit.h / 2.0, false).unwrap();
+    let t = doc.table_at_caret().expect("the caret is in the table");
+    assert_eq!((t.rows, t.cols), (3, 3));
+    assert_eq!(t.cells, ["Kalem", "", "Tutar", "Çimento", "50 kg", "1.250,00 ₺", "", "KDV", "%20"]);
+    assert!(t.merges.contains(&[0, 0, 1, 2]), "{:?}", t.merges);
+    assert!(t.merges.contains(&[1, 0, 2, 1]), "{:?}", t.merges);
+    assert!(!doc.is_dirty(), "reading a table changes nothing");
+}
