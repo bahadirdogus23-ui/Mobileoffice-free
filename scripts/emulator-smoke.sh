@@ -3616,7 +3616,10 @@ feat_template() {
     # On a small screen the first row can sit below the sheet's visible part: dragged up into view.
     wait_label "$step-gallery" 20 exact "${TEMPLATE_TITLES[@]}" || true
     sleep 2
-    if ! sheet_reveal "$step-gallery" exact 4 "${PETITION_LABELS[@]}"; then
+    if ! sheet_reveal "$step-gallery" exact 6 "${PETITION_LABELS[@]}"; then
+        echo "::group::new features $step: template gallery, the last dump's lower third"
+        ui_lower_nodes "$OUT/$step-gallery.window.xml"
+        echo "::endgroup::"
         feat_set SKIP "the template gallery did not list \"${PETITION_LABELS[0]}\" within 20 s (title shown: $(ui_query "$OUT/$step-gallery.window.xml" exact "${TEMPLATE_TITLES[@]}" && echo yes || echo no))"
         return 0
     fi
