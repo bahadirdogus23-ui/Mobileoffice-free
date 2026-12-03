@@ -259,13 +259,18 @@ fun BadoMoreButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     BadoIconButton(BadoIcons.More, stringResource(R.string.a11y_more), onClick, modifier)
 }
 
-/** The screen's main action: the leaf-shaped button in the main colour. */
+/**
+ * The screen's main action: the leaf-shaped button in the main colour. Material's extended FAB
+ * hides its text from accessibility (clearAndSetSemantics) and expects the icon to carry the
+ * name, so the icon is described by [text]: otherwise TalkBack and UI Automator see a button
+ * without a name.
+ */
 @Composable
 fun BadoFab(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
     ExtendedFloatingActionButton(
         onClick = onClick,
         text = { Text(text, style = MaterialTheme.typography.labelLarge) },
-        icon = { Icon(icon, null, Modifier.size(22.dp)) },
+        icon = { Icon(icon, contentDescription = text, modifier = Modifier.size(22.dp)) },
         shape = Bado.shapes.leaf,
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,

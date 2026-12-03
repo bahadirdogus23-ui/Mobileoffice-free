@@ -310,16 +310,18 @@ fun PdfMeasurePanel(model: PdfMeasureModel, page: Int) {
     Surface(color = colors.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (calibration == null) {
+                // The scale chip comes first: at the end of the row it scrolled off a narrow
+                // screen, and the page's scale (1:100…) is what every result depends on.
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (k in PdfMeasureKinds) {
-                        BadoChip(stringResource(measureKindLabel(k)), selected = model.kind == k, onClick = { model.selectKind(k) })
-                    }
                     BadoChip(
                         scale?.let { model.scaleLabel(it, locale) } ?: stringResource(R.string.pdf_measure_scale),
                         selected = false,
                         onClick = { model.sheet = PdfMeasureModel.Sheet.SCALE },
                         icon = BadoIcons.Ruler,
                     )
+                    for (k in PdfMeasureKinds) {
+                        BadoChip(stringResource(measureKindLabel(k)), selected = model.kind == k, onClick = { model.selectKind(k) })
+                    }
                 }
             }
             val lines = shown?.let { pdfResultLines(it, it.measured(), format, words) }.orEmpty()

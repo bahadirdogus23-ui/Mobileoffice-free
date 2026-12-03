@@ -6,7 +6,7 @@ paylaşır. *English summary at the end.*
 
 ## Kullanım
 
-PDF'i açın, alttaki araç çubuğunda **Ölç**'e dokunun. Üstte ölçüm türü çipleri, ölçek çipi ve sonuç kartı çıkar; alt çubuk
+PDF'i açın, alttaki araç çubuğunda **Ölç**'e dokunun. Üstte ölçek çipi (sayfanın geçerli ölçeği, ör. 1:100), ölçüm türü çipleri ve sonuç kartı çıkar; alt çubuk
 ölçme araçlarına döner (Ölçümler, Geri al, Yinele, Ölçek, Ölçmeyi bitir).
 
 | Tür | Noktalar | Sonuç |

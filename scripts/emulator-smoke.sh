@@ -1823,6 +1823,27 @@ except Exception:
 PY
 }
 
+# ui_lower_nodes XML: every node of the dump's lower third (by its centre, against the tallest
+# bounds in the dump), one raw line each: class, text, content-desc, clickable/enabled and bounds.
+# Unlike ui_labels it keeps nodes without a text, such as a button whose name was left out.
+ui_lower_nodes() {
+    python3 - "$1" <<'PY' 2>/dev/null || true
+import re, sys, xml.etree.ElementTree as ET
+try:
+    nodes = list(ET.parse(sys.argv[1]).iter("node"))
+except Exception:
+    sys.exit(0)
+def box(n):
+    return list(map(int, re.findall(r"\d+", n.get("bounds", "[0,0][0,0]"))))
+height = max((box(n)[3] for n in nodes), default=0)
+for n in nodes:
+    x1, y1, x2, y2 = box(n)
+    if height and (y1 + y2) / 2 >= height * 2 / 3:
+        print(f'    {n.get("class", "")} text="{n.get("text", "")}" desc="{n.get("content-desc", "")}" '
+              f'clickable={n.get("clickable", "")} enabled={n.get("enabled", "")} bounds={n.get("bounds", "")}')
+PY
+}
+
 pdf_tool() {
     local step=$1 xml="$OUT/$1.window.xml" at y="" width
     shift
@@ -3543,6 +3564,12 @@ feat_template() {
     files_segment "$step-all" "${ALL_DOCUMENTS_LABELS[@]}" || true
     hide_keyboard
     if ! wait_label "$step" 30 exact "${NEW_LABELS[@]}"; then
+        # The button's name comes from its icon's description (BadoFab): an unnamed clickable in
+        # the bottom right means the name went missing, no clickable there that it is not shown.
+        echo "::group::new features $step: no \"${NEW_LABELS[0]}\"; the last dump's lower third, keyboard"
+        ui_lower_nodes "$xml"
+        ime_report
+        echo "::endgroup::"
         feat_set SKIP "no \"${NEW_LABELS[0]}\" button on the home screen within 30 s"
         return 0
     fi
