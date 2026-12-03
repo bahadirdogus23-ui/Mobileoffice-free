@@ -17,6 +17,9 @@ uniffi::setup_scaffolding!();
 
 mod search;
 mod templates;
+mod xlsx_export;
+
+pub use xlsx_export::{DocTable, TableMerge, XlsxMeasureRow, XlsxMeasureWords, XlsxPoint, measurements_xlsx, table_xlsx};
 
 pub use search::{SearchSnippet, document_text, document_text_fd, search_fold, search_snippet, turkish_lowercase};
 
@@ -664,6 +667,12 @@ impl WordDocument {
     /// `params` (empty for none); returns its JSON result.
     pub fn execute(&self, id: String, params: String) -> Result<String, MoError> {
         Ok(self.doc().execute(&id, &params)?)
+    }
+
+    /// The table the caret is in (cell texts and merged areas), to export to a spreadsheet;
+    /// None outside a table.
+    pub fn table_at_caret(&self) -> Option<DocTable> {
+        self.doc().table_at_caret().map(|t| DocTable::new(t.rows, t.cols, t.cells, &t.merges))
     }
 
     /// What opening could not keep (an e-book's fonts, an e-mail's remote pictures…).
@@ -1411,6 +1420,12 @@ impl SlidesDocument {
                 banded_columns: o.band_col,
             },
         })
+    }
+
+    /// Table `id`'s cell texts and merged areas, to export to a spreadsheet.
+    pub fn table_cells(&self, slide: u32, id: u32) -> Result<DocTable, MoError> {
+        let t = self.doc().table_cells(slide, id)?;
+        Ok(DocTable::new(t.rows, t.cols, t.cells, &t.merges))
     }
 
     /// Turns the parts of table `id`'s style on or off.
