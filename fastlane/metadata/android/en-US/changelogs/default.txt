@@ -1,6 +1,6 @@
-• Office-compatible fonts: documents in Calibri, Cambria, Arial and Times look as they do in Office
-• Turkish letters ğ, ş, İ no longer vanish in older PDFs
-• Easier saving: Save in the top bar, Save as in the menu, a save prompt when closing
-• Redacting and editing large PDFs no longer runs out of memory
-• Turkish letters in drawings (DWG) match the drawing's lettering
-• Fill for groups and tables on slides; cleaner Turkish text recognition (OCR)
+• Search inside documents: finds PDFs, Word, Excel and slides by their text, Turkish letters included
+• Measuring on PDFs with a set scale: distance, area (m², dönüm, hectare) and angle
+• Export measurements and document tables to Excel in one tap
+• Turkish official templates: petitions, minutes, progress payments and quotes
+• In-app trash: deleted files can be restored
+• Edit UDF files and save them as UDF again

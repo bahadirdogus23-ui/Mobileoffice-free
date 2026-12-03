@@ -1,6 +1,6 @@
-• Office uyumlu yazı tipleri: Calibri, Cambria, Arial ve Times yazılı belgeler Office'teki gibi görünür
-• Eski Türkçe PDF'lerde kaybolan ğ, ş, İ harfleri artık görünür
-• Kaydetme kolaylaştı: üst çubukta Kaydet, menüde Farklı kaydet, kapatırken kaydetme sorusu
-• Büyük PDF'lerde karartma ve düzenleme bellek hatası vermez
-• Çizimlerde (DWG) Türkçe harfler çizim yazısıyla aynı görünür
-• Slaytlarda grup ve tablo dolgusu; daha temiz Türkçe metin tanıma (OCR)
+• Belgelerin içinde arama: "sirket" yazınca içinde "Şirket" geçen PDF, Word, Excel ve sunular bulunur
+• PDF'de ölçekli ölçüm: 1:100 gibi ölçekle mesafe, alan (m², dönüm, hektar) ve açı
+• Ölçümleri ve belge tablolarını tek dokunuşla Excel'e aktarma
+• Türk resmî şablonları: dilekçeler, tutanaklar, hakediş ve fiyat teklifi
+• Uygulama içi çöp kutusu: silinen dosya geri yüklenebilir
+• UDF düzenleyip yine UDF olarak kaydetme
