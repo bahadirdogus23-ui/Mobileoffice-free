@@ -3246,6 +3246,11 @@ FEAT_PLAN_FILE=mo-feat-plan.pdf
 # is typed: its Turkish search form (ContentSearch folds Ş→s, İ→i, Ü→u), as `input text` sends it.
 FEAT_WORD="ŞİRKETLÜK"
 FEAT_TYPED=sirketluk
+# A second word from the file's heading ("İçerikte arama denemesi"), typed after the first: the two
+# words stand in other paragraphs and the other order, so only a search for every word finds them.
+FEAT_SECOND_WORD=denemesi
+# A result row's match count (search_match_count: "%d match(es)", "%d eşleşme").
+MATCH_COUNT_TEXTS=(" eşleşme" " match")
 FEATURES_STARTED=""
 FEATURES_ENDED=""
 # The home screen's search inside files (search_contents) and what its results say
@@ -3537,6 +3542,7 @@ feat_search() {
         found)
             if ui_query "$xml" contains "$FEAT_SEARCH_FILE" && ui_query "$xml" contains "$FEAT_WORD"; then
                 feat_set OK "\"$FEAT_TYPED\" found $FEAT_SEARCH_FILE: \"$(ui_query "$xml" show "${CONTENT_FOUND_TEXTS[@]}" | head -n 1)\", snippet \"$(ui_query "$xml" show "$FEAT_WORD" | head -n 1)\""
+                feat_search_words "$step"
             elif ui_query "$xml" contains "$FEAT_SEARCH_FILE"; then
                 feat_set WARN "$FEAT_SEARCH_FILE listed for \"$FEAT_TYPED\", but no snippet with \"$FEAT_WORD\" on screen"
             else
@@ -3547,6 +3553,33 @@ feat_search() {
         *) feat_set WARN "no result of the search inside files within 90 s of typing \"$FEAT_TYPED\" (chip selected: $state)" ;;
     esac
     hide_keyboard
+}
+
+# After feat_search found the file: a second word typed after the first ("sirketluk denemesi").
+# Every word must be found, in any order, and the row shows its match count. Adds to the step's
+# detail; WARN (never FAIL) when the file is not listed again.
+feat_search_words() {
+    local step=$1 xml="$OUT/$1-words.window.xml" deadline note=""
+    sh_adb input text "%s$FEAT_SECOND_WORD" || true
+    deadline=$(($(date +%s) + 30))
+    while :; do
+        sleep 2
+        if ui_dump "$xml" && ui_query "$xml" contains "${CONTENT_FOUND_TEXTS[@]}" && ui_query "$xml" contains "$FEAT_SEARCH_FILE"; then
+            if ui_query "$xml" contains "${MATCH_COUNT_TEXTS[@]}"; then
+                note="\"$FEAT_TYPED $FEAT_SECOND_WORD\" found it too: \"$(ui_query "$xml" show "${MATCH_COUNT_TEXTS[@]}" | head -n 1)\""
+            else
+                note="\"$FEAT_TYPED $FEAT_SECOND_WORD\" found it too, but no match count on screen"
+            fi
+            break
+        fi
+        [ "$(date +%s)" -lt "$deadline" ] || break
+    done
+    screenshot "$step-words"
+    if [ -n "$note" ]; then
+        FEAT_DETAIL="$FEAT_DETAIL; $note"
+    else
+        feat_set WARN "$FEAT_DETAIL; but \"$FEAT_TYPED $FEAT_SECOND_WORD\" (two words) did not list $FEAT_SEARCH_FILE within 30 s"
+    fi
 }
 
 # Step template: "New" → "Templates…" → the general petition; the system's "Save as" is saved in

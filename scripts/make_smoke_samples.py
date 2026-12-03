@@ -54,7 +54,8 @@ keys its recovery copies by the file's URI, so no other pass's edits can be offe
 
 `features/` holds the files of the smoke test's "Yeni özellikler" pass (new features), which puts them
 in Documents rather than the hidden folder: `mo-feat-search.docx`, whose text holds the made-up
-word "ŞİRKETLÜK" (Turkish capitals; the in-document search must find it from "sirketluk"), and
+word "ŞİRKETLÜK" (Turkish capitals; the in-document search must find it from "sirketluk", and
+from "sirketluk denemesi" with the heading's word in another paragraph, before it), and
 `mo-feat-plan.pdf`, an A4 page with a simple drawn plan to measure on (PDF measuring and its
 Excel export). Nothing in them is personal data.
 
@@ -799,6 +800,8 @@ FEATURE_WORD = "ŞİRKETLÜK"
 
 
 def make_feature_search_docx(path):
+    # The heading's "denemesi" is the second word of the smoke test's two-word search
+    # (FEAT_SECOND_WORD): another paragraph, before the word, so only an every-word search finds both.
     paragraphs = [
         ("Heading1", "İçerikte arama denemesi"),
         (None, f"Bu paragrafta aranacak sözcük {FEATURE_WORD} olarak yazılmıştır; başka hiçbir örnekte geçmez."),

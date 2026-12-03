@@ -7,9 +7,21 @@ hesap yok; belgelerin metni yalnız telefonda, uygulamanın kendi klasöründe t
 
 - Ana sayfadaki arama kutusu dosya adında anında arar. İki harften sonra kutunun altında **"İçerikte ara"** çipi
   çıkar. Çip açıksa (seçim hatırlanır) yazmaya kısa bir ara verilince o görünümdeki belgelerin içinde de aranır.
-- Sonuçlar "İçinde geçenler (n)" başlığı altında: dosya adı ve eşleşmenin çevresinden kısa bir parça; eşleşen
-  sözcük belgede nasıl yazılmışsa öyle ("sirket" aranınca "Şirket") ve vurgulu gösterilir. Dokununca belge açılır.
-- Harfleri birebir tutan sonuçlar (yalnız büyük/küçük harf farkı) önce, yalnız şapkasız/noktasız eşleşenler sonra.
+- **Birden çok sözcük:** her sözcük dosyanın bir yerinde geçmelidir (VE), sıra önemsizdir: "ankara şirket",
+  "Şirketin Ankara şubesi" geçen belgeyi bulur. Tırnak içi ("ankara şubesi") birebir öbek olarak aranır; tırnaklı
+  öbek ile tek sözcükler karışabilir (`"ankara şubesi" kira`). Satır sonu ve fazla boşluk öbeği bölmez.
+- Sonuçlar "İçinde geçenler (n)" başlığı altında: dosya adı, **eşleşme sayısı** ("12 eşleşme": sözcüklerin toplam
+  geçiş sayısı, tırnaklı öbek bir sözcük sayılır) ve sözcüklerin en çoğunu bir arada tutan kısa bir parça. Parçadaki
+  bütün aranan sözcükler belgede nasıl yazılmışsa öyle ("sirket" aranınca "Şirket") ve vurgulu gösterilir. Başka
+  yerler de varsa "2 yer daha" ile en çok üç parça açılır.
+- Sıralama: önce sorgunun öbek olarak geçtiği dosyalar (tek sözcükte her eşleşme), sonra bütün sözcüklerin yakın
+  (aşağı yukarı bir cümle içinde) geçtiği dosyalar, sonra öbürleri; her grupta harfleri birebir tutanlar (yalnız
+  büyük/küçük harf farkı) önce, yalnız şapkasız/noktasız eşleşenler sonra.
+- **Dokununca belge açılır ve eşleşmeye gidilir:** belgenin kendi "bul" özelliği aranan sözcükle dolu açılır ve ilk
+  eşleşmeyi gösterir: PDF ve Word'de motorun `find` komutu (arama çubuğu), Excel'de hücre bulma (`findCells`), düz
+  metinde metin araması. Aranan, en iyi parçanın ilk vurgulu yeridir, belgede yazıldığı gibi: öbek varsa öbek,
+  yoksa ilk sözcük. Kendi içinde bulma özelliği olmayan sunularda belge açılır ve aranan sözcük küçük bir şeritte
+  yazar.
 - Okuma sürerken ilerleme çubuğu ve "Vazgeç" görünür. Okunamayan dosyaların sayısı ve **40 MB'tan büyük olduğu için
   okunmayan** dosyaların adları sonuçların üstünde yazar.
 - **Ayarlar → İçerikte arama:** "Arama dizinini hazırla" (varsayılan açık) ve "Arama dizinini temizle" (kapladığı
@@ -23,7 +35,17 @@ Eşleştirme Rust'ta yapılır (`rust/mo-ffi/src/search.rs`):
 - `search_fold`: önce Türkçe küçük harf, sonra şapka ve noktalar düşer: `ı`/`i`, `ş`/`s`, `ğ`/`g`, `ü`/`u`, `ö`/`o`,
   `ç`/`c`, `â`/`a`, `î`/`i`, `û`/`u`… Ayrışık yazılmış harflerdeki birleşen işaretler (`s` + U+0327) atılır; tipografik
   kesme ve tireler düz olanlarla eşleşir. Böylece "sirket", "ŞİRKET", "şırket" ve "Şirket" aynıdır.
-- `search_snippet(text, query, context)`: önce birebir (Türkçe büyük/küçük harf dışında) eşleşme aranır, yoksa
+- Bir boşluk dizisi (satır sonu, sekme, iki boşluk) tek boşluğa katlanır; öbek satır sonunda da bulunur.
+- `search_terms(query)`: sorgunun katlanmış terimleri; her sözcük ayrı, tırnaklı öbek tek terim, tekrarlar atılır
+  ("ankara şirket" → `["ankara", "sirket"]`). Kotlin her dosyanın `.fold`'unda bütün terimleri arar (öbeğin
+  sözcüklerini tek tek: eski sürümün dizininde sözcükler arasında satır sonu kalmış olabilir), kesin kararı motor verir.
+- `search_matches(text, query, context, max_passages)`: bütün terimler varsa `count` (toplam geçiş), `rank`
+  (0 öbek, 1 hepsi yakın, 2 öbürleri), `exact` (her terim birebir de geçiyor), en çok `max_passages` parça
+  (`SearchPassage`: vurgulu ve düz `SearchPart`'lar) ve `find` (açılan belgenin arayacağı yazı) döner. Parça seçimi:
+  her geçişten başlayan en çok ~120 baytlık pencere, önce tuttuğu farklı sözcük sayısına, sonra öbeği tutup
+  tutmadığına, sonra birebir geçiş sayısına göre sıralanır; seçilen parçalar birbirinin metnini tekrarlamaz.
+  Terim başına en çok 4000 yer parça seçimine girer, hepsi sayılır; en çok 16 terim.
+- `search_snippet(text, query, context)` (eski, tek öbek): önce birebir (Türkçe büyük/küçük harf dışında) eşleşme aranır, yoksa
   katlanmış eşleşme; sonuç `before` + `matched` + `after` olarak, kelime sınırında kesilmiş ve satır sonları boşluğa
   çevrilmiş döner (`exact` birebir eşleşmeyi söyler).
 
@@ -53,6 +75,19 @@ Eşleştirme Rust'ta yapılır (`rust/mo-ffi/src/search.rs`):
 - Yalnız uygulamanın zaten listelediği dosyalar (MediaStore / tüm dosyalara erişim ya da seçilen klasörler,
   son açılanlar) okunur; yeni izin yoktur.
 
+## Belgede eşleşmeye gitme
+
+`HomeScreen` sonucun `find` yazısını `AppRoot`'un `openDocument`'ına verir; belge açıldıktan sonra ilgili görünüm
+modelinde `requestFind` bekler (`open()` önceki isteği siler; parolalı PDF'de kilit açılınca da kalır). Ekran
+gösterilince `takePendingFind` ile bir kez alır:
+
+- PDF, Word (`PagedScreen`): arama çubuğu açılır, `search()` motorun `findText`'ini çalıştırır, ilk eşleşmeye kaydırır.
+- Excel (`SheetScreen`): bulma çubuğu yazıyla dolu açılır, `find()` → `findCells`, ilk hücre seçilir.
+- Düz metin (`TextScreen`): arama çubuğu açılır, ilk eşleşen satıra kaydırılır.
+- Sunu: bulma yok; "Bu belgede içinde bulma yok; aranan: …" şeridi (kapatılabilir).
+
+Kotlin'de yeni arama yazılmadı (değişmez 2): her görünüm kendi var olan bulma yolunu kullanır.
+
 ## İş parçacıkları (değişmez 3)
 
 Bütün motor çağrıları `ContentSearch`'ün kendi tek iş parçacığında (`Dispatchers.IO.limitedParallelism(1)`) ve
@@ -61,15 +96,20 @@ paylaşır, aynı dosyayı iki kez okumaz.
 
 ## Testler
 
-- Rust: `mo-ffi/src/search.rs` (Türkçe katlama, parça kesme, DOCX/ODT/RTF/UDF/PDF/XLSX/CSV/TSV/PPTX okuma, tanımlayıcı
+- Rust: `mo-ffi/src/search.rs` (Türkçe katlama, parça kesme, çok sözcüklü eşleşme ve sıralama — "ankara şirket" /
+  "Şirketin Ankara şubesi", İ/ı —, tırnaklı öbek, sayım ve birden çok parça seçimi, DOCX/ODT/RTF/UDF/PDF/XLSX/CSV/TSV/PPTX okuma, tanımlayıcı
   ile okuma, sınır ve bozuk dosyada panik olmaması).
-- JVM: `tools/jvm-smoke/src/test/kotlin/SearchTest.kt` (üretilen Kotlin bağlamalarıyla).
+- JVM: `tools/jvm-smoke/src/test/kotlin/SearchTest.kt` (üretilen Kotlin bağlamalarıyla; `searchTerms`, `searchMatches`).
+- Emülatör, "Yeni özellikler" geçişi: "sirketluk" ile örnek DOCX bulunur, sonra "sirketluk denemesi" (başka
+  paragrafta, önce geçen ikinci sözcük) ile yine bulunmalı ve eşleşme sayısı görünmeli (bulunmazsa WARN).
 - Android birim testi: `ContentSearchTest` (önbellek yeniden deneme).
 
 ## Kalanlar
 
 - Taranmış PDF'lerde metin yok: arama yalnız "Aranabilir yap" (OCR) sonrası kaydedilen PDF'de sözcük bulur.
-- Kelime başı/tam kelime araması ve birden çok sözcüğü ayrı ayrı arama yok; sorgu bir bütün olarak aranır.
-- Bir dosyada yalnız ilk eşleşme gösterilir; belge açılınca o yere gidilmez.
+- Kelime başı/tam kelime araması ve "veya"/hariç tutma yok; sözcükler her zaman VE ile aranır.
+- Açılan belge yalnız tek yazıyı (en iyi parçanın ilk vurgulu yeri) arar; çok sözcüklü sorguda öbür sözcükler belgede
+  vurgulanmaz. Görünümlerin bulma özelliği öbeği satır sonunda bulamayabilir.
+- Sunularda belge içinde bulma yok (yalnız şerit); slayt metnini bulan bir motor komutu gelince bağlanmalı.
 - ODS yazılamadığı için Rust testleri ODS okumayı örnek dosyayla denemiyor.
 - Parola korumalı dosyalar okunamaz (okunamayan sayısına girer).
