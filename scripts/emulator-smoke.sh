@@ -152,6 +152,31 @@
 # its bounds, and `logcat -d -s BadoFiles`). Notes in OUT_DIR/file-actions.tsv and its summary section; the files
 # are removed afterwards.
 #
+# After it, "Yeni özellikler" (new features; non-fatal: each step is OK, WARN or SKIP with a reason
+# and diagnostics, FAIL only when the app crashed or its process died; SMOKE_FEATURES_PASS=0 leaves
+# it out). The earlier passes' files are deleted first (as before the screenshots), then the files
+# of SAMPLES_DIR/features (scripts/make_smoke_samples.py) are pushed to Documents:
+#   - search: mo-feat-search.docx holds the made-up "ŞİRKETLÜK". On a cold home screen the search
+#     field gets "sirketluk" (its folded form), "Search inside files" is turned on if it is off
+#     (the chip is selectable; the choice is remembered), and within 90 s "Found inside (n)" must
+#     list mo-feat-search.docx with a snippet showing "ŞİRKETLÜK" as the document writes it.
+#   - template: "New" → "Templates…" → "Petition (general)"; the system's "Save as" is saved in the
+#     folder it opens on (as save-pdf does); the document screen must come up with its name
+#     ("Dilekçe") and the file, found in shared storage and pulled, must be a ZIP with
+#     word/document.xml.
+#   - pdf-measure: mo-feat-plan.pdf (A4) from Documents, "Measure" in its tool bar, the panel's
+#     "Scale" → "Scale and units" → the "1:100" chip (for every page), Back; then two taps on the
+#     page (found by its measuring layer's description, a quarter and three quarters across): the
+#     card must show "Length <number> <unit>", between 1 and 100 m (about 10.5 m expected).
+#   - xlsx-export: on from there, "Measurements" → "Export to Excel (.xlsx)" → "Save as"; the app
+#     must say "Excel file saved" and mo-feat-plan-*.xlsx, pulled, must start with "PK" and list
+#     xl/workbook.xml (`unzip -l` on the host).
+# Upward drags and sideways swipes only (a downward swipe from the top opens the shade); the
+# keyboard is closed only with hide_keyboard. A step that does not happen prints the labels on
+# screen, the window in front, the keyboard and `logcat -d` for the app's tags into the job log
+# (OUT_DIR/feat-*.app-log.txt). Notes in OUT_DIR/new-features.tsv and its summary section; the
+# files it made are deleted afterwards. Its steps stop at SMOKE_FEATURES_TIME_LIMIT.
+#
 # Last pass, "Mağaza ekran görüntüleri" (Google Play phone screenshots; cosmetic, never fails the
 # run, a problem is a warning): with SAMPLES_DIR/store from scripts/make_store_samples.py, the
 # display is set to 1080x1920 at 420 dpi (9:16, as Play recommends), the font scale to 1.0, the light
@@ -181,8 +206,11 @@
 # fewer than 4 min are left), SMOKE_RECOVERY_PASS (1/0, default 1), SMOKE_RECOVERY_TIME_LIMIT (min
 # since the script started, default SMOKE_SAVE_TIME_LIMIT + 2: recovery cases that would start later
 # are skipped, and the whole pass when fewer than 3 min are left), SMOKE_RECOVERY_WAIT (s, default 7:
-# the least time between the edit and stopping the app), SMOKE_SHOTS_PASS (1/0, default 1),
-# SMOKE_SHOTS_TIME_LIMIT (min since the script started, default SMOKE_RECOVERY_TIME_LIMIT + 4: the
+# the least time between the edit and stopping the app), SMOKE_FEATURES_PASS (1/0, default 1),
+# SMOKE_FEATURES_TIME_LIMIT (min since the script started, default SMOKE_RECOVERY_TIME_LIMIT + 4:
+# later steps of the new features pass are skipped, and the whole pass when fewer than 3 min are
+# left; the file actions pass is skipped from 1 min before it), SMOKE_SHOTS_PASS (1/0, default 1),
+# SMOKE_SHOTS_TIME_LIMIT (min since the script started, default SMOKE_FEATURES_TIME_LIMIT + 4: the
 # whole pass is skipped when fewer than 3 min are left, later screenshots when it is reached),
 # SMOKE_SHOTS_LOCALES (default "tr-TR en-US"), SMOKE_SHOTS_SIZE (default 1080x1920),
 # SMOKE_SHOTS_DENSITY (default 420), SMOKE_SHOTS_SETTLE (s after a document is up, default 3),
@@ -3222,6 +3250,8 @@ SCALE_LABELS=("Scale" "Ölçek")
 SCALE_TITLES=("Scale and units" "Ölçek ve birimler")
 SCALE_RATIO="1:100"
 MEASURE_OVERLAY_TEXTS=("measurements on this page" "Bu sayfada")
+# The page itself (a11y_page_of), where the measuring layer is not in the dump.
+PAGE_ONE_TEXTS=("Page 1 of 1" "Sayfa 1 / 1")
 MEASURE_LIST_LABELS=("Measurements" "Ölçümler")
 CSV_TOOL_LABELS=("Share CSV" "CSV paylaş" "Save CSV" "CSV kaydet")
 XLSX_EXPORT_LABELS=("Export to Excel (.xlsx)" "Excel'e aktar (.xlsx)")
@@ -3642,7 +3672,7 @@ feat_measure() {
     # change height after the first point, so the page is read again before the second.
     for pct in 25 75; do
         ui_dump "$xml" || true
-        if ! box=$(ui_query "$xml" bounds "${MEASURE_OVERLAY_TEXTS[@]}"); then
+        if ! box=$(ui_query "$xml" bounds "${MEASURE_OVERLAY_TEXTS[@]}") && ! box=$(ui_query "$xml" bounds "${PAGE_ONE_TEXTS[@]}"); then
             feat_set SKIP "no measuring layer (\"…${MEASURE_OVERLAY_TEXTS[0]}\") over the page; $scale_note"
             return 0
         fi

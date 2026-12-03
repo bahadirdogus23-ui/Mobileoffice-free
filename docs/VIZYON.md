@@ -45,7 +45,8 @@ okuyup düzenleyebildiği; verisini asla kaybettirmeyen, kendine ait bir görün
 
 ## Kararlılık sözü
 
-- Her derlemede emülatörde gerçek APK ile açma, kaydetme, kurtarma ve dosya yönetimi testleri.
+- Her derlemede emülatörde gerçek APK ile açma, kaydetme, kurtarma ve dosya yönetimi testleri; yeni özellikler
+  (içerikte arama, şablondan belge, PDF'te ölçüm, Excel'e aktarma) da aynı testte denenir.
 - Bozuk ve kötü niyetli dosyalarla fuzz testleri; motor paniği uygulamayı çökertmez.
 - Büyük dosyalarda bellek tahmini ve uyarı; büyük PDF'ler Java belleğine kopyalanmadan işlenir.
 - Takılma ve süre ölçümleri telefonda tutulur, kişi isterse raporu kendisi paylaşır.
