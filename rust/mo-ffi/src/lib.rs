@@ -22,8 +22,8 @@ mod xlsx_export;
 pub use xlsx_export::{DocTable, TableMerge, XlsxMeasureRow, XlsxMeasureWords, XlsxPoint, measurements_xlsx, table_xlsx};
 
 pub use search::{
-    SearchMatches, SearchPart, SearchPassage, SearchSnippet, document_text, document_text_fd, search_fold, search_matches, search_snippet, search_terms,
-    turkish_lowercase,
+    SearchMatches, SearchPart, SearchPassage, SearchSnippet, document_text, document_text_fd, search_fold, search_matches, search_snippet,
+    search_terms, turkish_lowercase,
 };
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]

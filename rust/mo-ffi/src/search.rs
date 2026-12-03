@@ -473,11 +473,7 @@ pub fn search_matches(text: String, query: String, context: u32, max_passages: u
         }
         passages.push(SearchPassage { parts: passage(&text, from, to, &merged) });
     }
-    let find = passages
-        .first()
-        .and_then(|p| p.parts.iter().find(|part| part.highlight))
-        .map(|part| part.text.trim().to_string())
-        .unwrap_or_default();
+    let find = passages.first().and_then(|p| p.parts.iter().find(|part| part.highlight)).map(|part| part.text.trim().to_string()).unwrap_or_default();
     Some(SearchMatches { count, rank, exact: exact_terms.iter().all(|&e| e), passages, find })
 }
 

@@ -235,7 +235,7 @@ private fun <T> rememberComputed(vararg keys: Any?, cheap: Boolean, compute: () 
 private val searchableKinds = setOf(DocumentKind.WORD, DocumentKind.SHEET, DocumentKind.SLIDES, DocumentKind.PDF, DocumentKind.TEXT)
 
 @Composable
-fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit, onNewSheet: () -> Unit, onDiagnostics: () -> Unit, engineVersion: String, onNeedEngineVersion: () -> Unit, reading: ReadingSettings) {
+fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, String) -> Unit, onEdit: (Uri) -> Unit, onNewSheet: () -> Unit, onDiagnostics: () -> Unit, engineVersion: String, onNeedEngineVersion: () -> Unit, reading: ReadingSettings) {
     val context = LocalContext.current
     val appearance = remember(context) { ThemeSettings.get(context) }
     val recents = remember { RecentFiles(context) }
@@ -859,29 +859,57 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
                             background = MaterialTheme.colorScheme.primaryContainer,
                             fontWeight = FontWeight.Bold,
                         )
+                        // The best passage always; the others (up to two more) when expanded.
+                        var expanded by remember(hit.uri, hit.find) { mutableStateOf(false) }
                         Column(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(MaterialTheme.shapes.medium)
                                 .clickable {
                                     FileInfo.rememberName(hit.uri, hit.name)
-                                    onOpen(hit.uri)
+                                    // The opened document looks for the words found (as it writes them).
+                                    onOpenAt(hit.uri, hit.find.ifBlank { query.trim() })
                                 }.padding(8.dp),
                         ) {
-                            Text(hit.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                remember(hit, highlight) {
-                                    androidx.compose.ui.text.AnnotatedString.Builder().apply {
-                                        append(hit.before)
-                                        pushStyle(highlight)
-                                        append(hit.matched)
-                                        pop()
-                                        append(hit.after)
-                                    }.toAnnotatedString()
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(hit.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    pluralStringResource(R.plurals.search_match_count, hit.count, hit.count),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            val passages = if (expanded) hit.passages else hit.passages.take(1)
+                            for (passage in passages) {
+                                Text(
+                                    remember(passage, highlight) {
+                                        androidx.compose.ui.text.AnnotatedString.Builder().apply {
+                                            for (part in passage.parts) {
+                                                if (part.highlight) {
+                                                    pushStyle(highlight)
+                                                    append(part.text)
+                                                    pop()
+                                                } else {
+                                                    append(part.text)
+                                                }
+                                            }
+                                        }.toAnnotatedString()
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                            if (hit.passages.size > 1) {
+                                TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                                    Text(
+                                        if (expanded) stringResource(R.string.search_fewer_passages)
+                                        else stringResource(R.string.search_more_passages, hit.passages.size - 1),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -302,7 +302,25 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         closeAfterSave = false
     }
 
+    /**
+     * Words to look for once the workbook is shown: it was opened from a search inside files
+     * (docs/ICERIK-ARAMA.md). The screen takes them with [takePendingFind]; [open] forgets them.
+     */
+    var pendingFind by mutableStateOf<String?>(null)
+        private set
+
+    fun requestFind(text: String) {
+        pendingFind = text.trim().ifEmpty { null }
+    }
+
+    fun takePendingFind(): String? {
+        val text = pendingFind
+        pendingFind = null
+        return text
+    }
+
     fun open(uri: Uri) {
+        pendingFind = null
         closeAfterSave = false
         lastCopyAt = 0L
         unsaved = false

@@ -283,6 +283,23 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
         }
     }
 
+    /**
+     * Words to look for once the document is shown: it was opened from a search inside files
+     * (docs/ICERIK-ARAMA.md). The screen takes them with [takePendingFind]; [open] forgets them.
+     */
+    var pendingFind by mutableStateOf<String?>(null)
+        private set
+
+    fun requestFind(text: String) {
+        pendingFind = text.trim().ifEmpty { null }
+    }
+
+    fun takePendingFind(): String? {
+        val text = pendingFind
+        pendingFind = null
+        return text
+    }
+
     fun nextMatch(step: Int) {
         if (matchCount == 0) return
         currentMatch = Math.floorMod(currentMatch + step, matchCount)
@@ -454,6 +471,7 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
 
     fun open(uri: Uri) {
         val session = ++documentSession
+        pendingFind = null
         lastCopyAt = 0L
         val resolver = getApplication<Application>().contentResolver
         loading = true

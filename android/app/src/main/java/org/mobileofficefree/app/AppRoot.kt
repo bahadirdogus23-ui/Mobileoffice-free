@@ -60,7 +60,8 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
     val scope = rememberCoroutineScope()
     // "Edit" on the home list: the file whose screen opens straight in its editing mode.
     var editRequest by remember { mutableStateOf<Uri?>(null) }
-    val openDocument: (Uri, Boolean) -> Unit = { uri, edit ->
+    // [find]: words to look for once the document is shown (opened from a search inside files).
+    val openDocument: (Uri, Boolean, String?) -> Unit = { uri, edit, find ->
         scope.launch {
             val resolver = context.contentResolver
             // The provider is asked off the main thread: a slow one (a cloud drive, a large
@@ -95,9 +96,20 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
                 DocumentKind.SLIDES -> slides.open(uri)
                 else -> notice = resources.getString(R.string.unsupported_file)
             }
+            // After open(), which forgets an earlier request: the screen takes it once shown.
+            if (!find.isNullOrBlank()) {
+                when (info.kind) {
+                    DocumentKind.WORD -> word.requestFind(find)
+                    DocumentKind.PDF -> pdf.requestFind(find)
+                    DocumentKind.SLIDES -> slides.requestFind(find)
+                    DocumentKind.SHEET -> sheet.requestFind(find)
+                    DocumentKind.TEXT -> text.requestFind(find)
+                    else -> Unit
+                }
+            }
         }
     }
-    val openAny: (Uri) -> Unit = { openDocument(it, false) }
+    val openAny: (Uri) -> Unit = { openDocument(it, false, null) }
     val anyLoading = word.loading || slides.loading || text.loading
     LaunchedEffect(editRequest, anyLoading, word.state?.uri, slides.state?.uri, text.state?.uri) {
         val wanted = editRequest ?: return@LaunchedEffect
@@ -222,7 +234,8 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
                 else -> HomeScreen(
                     home = home,
                     onOpen = openAny,
-                    onEdit = { openDocument(it, true) },
+                    onOpenAt = { uri, find -> openDocument(uri, false, find) },
+                    onEdit = { openDocument(it, true, null) },
                     onNewSheet = sheet::newBlank,
                     onDiagnostics = { showDiagnostics = true },
                     engineVersion = sheet.engineVersion,

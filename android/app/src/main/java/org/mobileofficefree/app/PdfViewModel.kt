@@ -97,7 +97,10 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         val uri = locked ?: return
         locked = null
         password = pass
+        // Words from a search inside files still wait for the unlocked document.
+        val find = pendingFind
         open(uri)
+        find?.let(::requestFind)
     }
 
     fun cancelUnlock() {

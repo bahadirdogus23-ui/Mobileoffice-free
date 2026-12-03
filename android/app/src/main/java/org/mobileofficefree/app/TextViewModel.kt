@@ -71,7 +71,25 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var searchJob: Job? = null
 
+    /**
+     * Words to look for once the text is shown: it was opened from a search inside files
+     * (docs/ICERIK-ARAMA.md). The screen takes them with [takePendingFind]; [open] forgets them.
+     */
+    var pendingFind by mutableStateOf<String?>(null)
+        private set
+
+    fun requestFind(text: String) {
+        pendingFind = text.trim().ifEmpty { null }
+    }
+
+    fun takePendingFind(): String? {
+        val text = pendingFind
+        pendingFind = null
+        return text
+    }
+
     fun open(uri: Uri) {
+        pendingFind = null
         val resolver = getApplication<Application>().contentResolver
         loading = true
         viewModelScope.launch {

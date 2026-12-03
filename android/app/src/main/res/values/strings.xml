@@ -1139,4 +1139,11 @@
     <string name="table_to_excel_none">Put the cursor inside a table first</string>
     <string name="table_to_excel_sheet">Table</string>
     <string name="table_to_excel_file">table</string>
+    <plurals name="search_match_count">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="search_more_passages">%1$d more places</string>
+    <string name="search_fewer_passages">Show less</string>
+    <string name="search_opened_no_find">This document has no find; searched for: “%1$s”</string>
 </resources>

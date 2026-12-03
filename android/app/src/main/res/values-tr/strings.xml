@@ -1138,4 +1138,11 @@
     <string name="table_to_excel_none">Önce imleci bir tablonun içine koyun</string>
     <string name="table_to_excel_sheet">Tablo</string>
     <string name="table_to_excel_file">tablo</string>
+    <plurals name="search_match_count">
+        <item quantity="one">%1$d eşleşme</item>
+        <item quantity="other">%1$d eşleşme</item>
+    </plurals>
+    <string name="search_more_passages">%1$d yer daha</string>
+    <string name="search_fewer_passages">Daha az göster</string>
+    <string name="search_opened_no_find">Bu belgede içinde bulma yok; aranan: “%1$s”</string>
 </resources>

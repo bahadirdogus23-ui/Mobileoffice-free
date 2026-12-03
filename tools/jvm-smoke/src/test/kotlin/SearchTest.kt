@@ -7,6 +7,8 @@ import kotlin.test.assertTrue
 import org.mobileofficefree.engine.blankDocument
 import org.mobileofficefree.engine.documentText
 import org.mobileofficefree.engine.searchFold
+import org.mobileofficefree.engine.searchMatches
+import org.mobileofficefree.engine.searchTerms
 import org.mobileofficefree.engine.searchSnippet
 import org.mobileofficefree.engine.templateDocument
 import org.mobileofficefree.engine.turkishLowercase
@@ -24,6 +26,18 @@ class SearchTest {
         assertFalse(s.exact)
         assertTrue(assertNotNull(searchSnippet("ŞİRKET", "şirket", 10u)).exact)
         assertNull(searchSnippet("Ankara", "izmir", 10u))
+    }
+
+    @Test
+    fun everyWordInAnyOrder() {
+        assertEquals(listOf("ankara", "sirket"), searchTerms("ankara şirket"))
+        assertEquals(listOf("ankara subesi"), searchTerms("\"Ankara Şubesi\""))
+        val m = assertNotNull(searchMatches("Şirketin Ankara şubesi", "ankara şirket", 40u, 3u))
+        assertEquals(1u, m.rank)
+        assertEquals(2u, m.count)
+        assertEquals("Şirket", m.find)
+        assertEquals(listOf("Şirket", "Ankara"), m.passages.single().parts.filter { it.highlight }.map { it.text })
+        assertNull(searchMatches("Şirketin Ankara şubesi", "\"ankara şirket\"", 40u, 3u))
     }
 
     @Test

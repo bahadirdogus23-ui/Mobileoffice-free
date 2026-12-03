@@ -124,6 +124,14 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
     }
 
     // Bring the current hit into view.
+    // Opened from a search inside files: the search bar opens with the words and shows the first match.
+    LaunchedEffect(state.uri, vm.pendingFind) {
+        val wanted = vm.takePendingFind() ?: return@LaunchedEffect
+        if (!vm.editing) {
+            searching = true
+            vm.search(wanted)
+        }
+    }
     LaunchedEffect(vm.currentMatch, vm.matches) {
         vm.matches.getOrNull(vm.currentMatch)?.let { list.scrollToItem((it.line - 2).coerceAtLeast(0)) }
     }

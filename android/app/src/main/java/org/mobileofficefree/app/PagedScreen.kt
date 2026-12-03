@@ -355,6 +355,18 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
         }
     }
     var showSearch by remember(state.uri) { mutableStateOf(false) }
+    // Opened from a search inside files: the engine's find opens with the words and shows the
+    // first match; a document without find (slides) names them in a small banner instead.
+    var foundElsewhere by remember(state.uri) { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.uri, vm.pendingFind) {
+        val wanted = vm.takePendingFind() ?: return@LaunchedEffect
+        if (vm.searchable) {
+            showSearch = true
+            vm.search(wanted)
+        } else {
+            foundElsewhere = wanted
+        }
+    }
     val hitsByPage = remember(vm.found) { vm.found.groupBy { it.page } }
     // Night mode darkens what is around the pages; the pages themselves only when asked.
     val night = reading.night
@@ -510,6 +522,19 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             },
         )
         if (pdf?.busy == true) LinearProgressIndicator(Modifier.fillMaxWidth())
+        foundElsewhere?.let { words ->
+            Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.search_opened_no_find, words),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BadoIconButton(BadoIcons.Close, stringResource(R.string.close), onClick = { foundElsewhere = null })
+                }
+            }
+        }
         if (showSearch) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(

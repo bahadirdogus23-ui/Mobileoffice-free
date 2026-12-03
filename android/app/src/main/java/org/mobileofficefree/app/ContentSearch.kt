@@ -16,6 +16,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import org.mobileofficefree.engine.SearchPassage
 
 /**
  * Searching inside files (VIZYON #7, docs/ICERIK-ARAMA.md): each document's words are read once
@@ -36,10 +37,23 @@ object ContentSearch {
     /** One file the search may read: its address, name, size and date (for the kept text). */
     class Doc(val uri: Uri, val name: String, val size: Long, val date: Long)
 
-    /** A file where the words were found, with a little of the text around them; [matched] is highlighted. */
-    class Hit(val uri: Uri, val name: String, val before: String, val matched: String, val after: String, val exact: Boolean) {
-        val snippet: String get() = before + matched + after
-    }
+    /** The most passages shown for one file (the first one always, the others when expanded). */
+    private const val MAX_PASSAGES = 3
+
+    /**
+     * A file where every word was found: [count] times in all, [passages] of the text around them
+     * (best first, the words highlighted), [rank] 0 for the exact phrase, 1 for all words close
+     * together, 2 for the rest; [find] is what the opened document looks for first.
+     */
+    class Hit(
+        val uri: Uri,
+        val name: String,
+        val passages: List<SearchPassage>,
+        val count: Int,
+        val rank: Int,
+        val exact: Boolean,
+        val find: String,
+    )
 
     /**
      * [skipped]: files that could not be read; [tooLarge]: the names of files over [MAX_FILE],
@@ -124,14 +138,16 @@ object ContentSearch {
     }
 
     /**
-     * The files among [docs] whose words contain [query] (Turkish case, accents and ı/i folded:
-     * "sirket" finds "Şirket"), at most [limit], those with the query's own letters first;
-     * [progress] hears how many were looked at.
+     * The files among [docs] whose words contain every word of [query] in any order, a "quoted
+     * phrase" as written (Turkish case, accents and ı/i folded: "sirket" finds "Şirket"), at
+     * most [limit]: the exact phrase first, then all words close together, then the rest, and
+     * within each those with the query's own letters first; [progress] hears how many were
+     * looked at.
      */
     suspend fun search(context: Context, docs: List<Doc>, query: String, limit: Int = 100, progress: (Int, Int) -> Unit): Result {
         val q = query.trim()
-        val needle = withContext(reader) { runCatching { org.mobileofficefree.engine.searchFold(q) }.getOrDefault("") }
-        if (needle.trim().length < 2) return Result(emptyList(), 0, emptyList(), 0, docs.size)
+        val terms = withContext(reader) { runCatching { org.mobileofficefree.engine.searchTerms(q) }.getOrDefault(emptyList()) }
+        if (terms.sumOf { it.trim().length } < 2) return Result(emptyList(), 0, emptyList(), 0, docs.size)
         val hits = ArrayList<Hit>()
         val tooLarge = ArrayList<String>()
         var skipped = 0
@@ -147,11 +163,13 @@ object ContentSearch {
             val outcome = withContext<Outcome>(reader) {
                 // Only the search form is read for every file; the words themselves only for a match.
                 val folded = foldedOf(context, d) ?: return@withContext Outcome.Unreadable
-                if (!folded.contains(needle)) return@withContext Outcome.Missing
+                // Each word of a quoted phrase on its own: an index kept by an older version may still
+                // have line breaks between words. The engine then checks the phrase itself.
+                if (!terms.all { t -> t.split(' ').all { folded.contains(it) } }) return@withContext Outcome.Missing
                 val text = entryOf(context, d)?.text ?: return@withContext Outcome.Unreadable
-                val s = runCatching { org.mobileofficefree.engine.searchSnippet(text, q, SNIPPET_CONTEXT.toUInt()) }.getOrNull()
+                val m = runCatching { org.mobileofficefree.engine.searchMatches(text, q, SNIPPET_CONTEXT.toUInt(), MAX_PASSAGES.toUInt()) }.getOrNull()
                     ?: return@withContext Outcome.Missing
-                Outcome.Found(Hit(d.uri, d.name, s.before, s.matched, s.after, s.exact))
+                Outcome.Found(Hit(d.uri, d.name, m.passages, m.count.toInt(), m.rank.toInt(), m.exact, m.find))
             }
             when (outcome) {
                 Outcome.Unreadable -> skipped++
@@ -161,7 +179,7 @@ object ContentSearch {
             if (hits.size >= limit) break
         }
         // Stable: within each group the files keep the list's order.
-        return Result(hits.sortedBy { if (it.exact) 0 else 1 }, skipped, tooLarge, examined, docs.size)
+        return Result(hits.sortedWith(compareBy<Hit>({ it.rank }, { if (it.exact) 0 else 1 })), skipped, tooLarge, examined, docs.size)
     }
 
     /**

@@ -146,6 +146,14 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
     }
     var pdfSetup by remember { mutableStateOf(PdfSetup()) }
     var finding by remember { mutableStateOf(false) }
+    // Opened from a search inside files: find opens with the words and goes to the first cell.
+    var findPrefill by remember { mutableStateOf("") }
+    LaunchedEffect(vm.pendingFind) {
+        val wanted = vm.takePendingFind() ?: return@LaunchedEffect
+        findPrefill = wanted
+        finding = true
+        vm.find(wanted)
+    }
     var showPdf by remember { mutableStateOf(false) }
     // A keyboard: Ctrl+S saves, Ctrl+F finds, Ctrl+Z/Y undo and redo, Ctrl+P makes the PDF.
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
@@ -258,8 +266,9 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
             }
         }
         if (finding) {
-            FindBar(vm, onClose = {
+            FindBar(vm, initial = findPrefill, onClose = {
                 finding = false
+                findPrefill = ""
                 vm.endFind()
             })
         } else {
@@ -1106,8 +1115,8 @@ private fun FilterSheet(vm: SheetViewModel, values: List<org.mobileofficefree.en
 
 /** Find and replace across the workbook's sheets, ignoring case the Turkish way. */
 @Composable
-private fun FindBar(vm: SheetViewModel, onClose: () -> Unit) {
-    var query by remember { mutableStateOf("") }
+private fun FindBar(vm: SheetViewModel, initial: String, onClose: () -> Unit) {
+    var query by remember(initial) { mutableStateOf(initial) }
     var with by remember { mutableStateOf("") }
     var replacing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
