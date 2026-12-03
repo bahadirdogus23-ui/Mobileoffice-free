@@ -67,10 +67,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.mobileofficefree.engine.CadAreaUnit
 import org.mobileofficefree.engine.CadLengthUnit
 import org.mobileofficefree.engine.CadMeasureKind
 import org.mobileofficefree.engine.CadSnapModes
+import org.mobileofficefree.engine.XlsxMeasureWords
+import org.mobileofficefree.engine.measurementsXlsx
 
 /*
  * The CAD measuring screen parts (docs/CAD-OLCUM.md): the measurements drawn over the drawing
@@ -450,6 +454,41 @@ fun MeasurePanel(vm: CadViewModel, state: CadUiState) {
     }
 }
 
+/**
+ * The column and sheet names of the Excel export, in the app's language. [perimeterUnit] is the
+ * length unit perimeters are given in; [coordinateUnit] names the points' unit ("mm" on paper),
+ * empty for drawing coordinates.
+ */
+@Composable
+fun rememberXlsxMeasureWords(perimeterUnit: String, coordinateUnit: String = ""): XlsxMeasureWords {
+    val res = LocalResources.current
+    val config = LocalConfiguration.current
+    return remember(config, res, perimeterUnit, coordinateUnit) {
+        val axis = { a: String -> if (coordinateUnit.isEmpty()) a else "$a ($coordinateUnit)" }
+        XlsxMeasureWords(
+            sheet = res.getString(R.string.xlsx_sheet_measurements),
+            pointsSheet = res.getString(R.string.xlsx_sheet_points),
+            no = res.getString(R.string.xlsx_col_no),
+            name = res.getString(R.string.xlsx_col_name),
+            kind = res.getString(R.string.xlsx_col_kind),
+            page = res.getString(R.string.xlsx_col_page),
+            value = res.getString(R.string.xlsx_col_value),
+            unit = res.getString(R.string.xlsx_col_unit),
+            areaM2 = res.getString(R.string.xlsx_col_area_m2),
+            donum = res.getString(R.string.xlsx_col_donum),
+            hectare = res.getString(R.string.xlsx_col_hectare),
+            perimeter = res.getString(R.string.xlsx_col_perimeter, perimeterUnit),
+            scale = res.getString(R.string.xlsx_col_scale),
+            points = res.getString(R.string.xlsx_col_points),
+            total = res.getString(R.string.xlsx_total),
+            pointNo = res.getString(R.string.xlsx_col_point_no),
+            x = axis("X"),
+            y = axis("Y"),
+            z = axis("Z"),
+        )
+    }
+}
+
 /** The measurements of this drawing: tap one to see it, rename, hide or delete it; share them as CSV or copy them. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -467,10 +506,23 @@ fun MeasureListSheet(vm: CadViewModel, state: CadUiState, onDismiss: () -> Unit)
         )
         val copiedText = stringResource(R.string.copied)
         val csvName = state.fileName.substringBeforeLast('.') + "-" + stringResource(R.string.measure_csv_file) + ".csv"
+        val xlsxName = XlsxExport.fileName(state.fileName, stringResource(R.string.measure_csv_file))
+        val xlsxWords = rememberXlsxMeasureWords(MeasureFormat.lengthSymbol(format.units.length))
+        // The workbook is plain arithmetic and the spreadsheet engine on a blank workbook: no
+        // drawing is touched, so it is built off the UI thread without the drawing's engine thread.
+        val saveXlsx = rememberXlsxSaver {
+            withContext(Dispatchers.Default) {
+                val rows = measurementXlsxRows(items, words, { format })
+                measurementsXlsx(xlsxWords, false, format.units.decimals.coerceIn(0, 8).toUInt(), maxOf(format.units.decimals, 3).coerceIn(0, 8).toUInt(), rows)
+            }
+        }
         BadoToolRow(Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState())) {
             BadoToolButton(stringResource(R.string.measure_share_csv), enabled = items.isNotEmpty(), icon = BadoIcons.Share, onClick = {
                 val uri = runCatching { Share.textFile(context, measurementsCsv(items, format, words), csvName) }.getOrNull()
                 if (uri != null) Share.file(context, uri, csvName, "text/csv")
+            })
+            BadoToolButton(stringResource(R.string.xlsx_export), enabled = items.isNotEmpty(), icon = BadoIcons.Sheet, onClick = {
+                saveXlsx(xlsxName)
             })
             BadoToolButton(stringResource(R.string.copy), enabled = items.isNotEmpty(), icon = BadoIcons.Duplicate, onClick = {
                 context.getSystemService(android.content.ClipboardManager::class.java)

@@ -1113,4 +1113,29 @@
     <string name="pdf_measure_page">Sayfa %1$d</string>
     <string name="measure_save_csv">CSV kaydet</string>
     <string name="a11y_pdf_measure_overlay">Bu sayfada %1$d ölçüm</string>
+    <!-- Ölçümlerin ve belge tablolarının Excel'e aktarılması (docs/VIZYON.md #10) -->
+    <string name="xlsx_export">Excel\'e aktar (.xlsx)</string>
+    <string name="xlsx_saved_title">Excel dosyası kaydedildi</string>
+    <string name="xlsx_saved_body">Hesap tablosu görüntüleyicisinde açılsın mı?</string>
+    <string name="xlsx_open_here">Hesap tablosunda aç</string>
+    <string name="xlsx_sheet_measurements">Ölçümler</string>
+    <string name="xlsx_sheet_points">Noktalar</string>
+    <string name="xlsx_col_no">No</string>
+    <string name="xlsx_col_name">Ad</string>
+    <string name="xlsx_col_kind">Tür</string>
+    <string name="xlsx_col_page">Sayfa</string>
+    <string name="xlsx_col_value">Değer</string>
+    <string name="xlsx_col_unit">Birim</string>
+    <string name="xlsx_col_area_m2">Alan m²</string>
+    <string name="xlsx_col_donum">Dönüm</string>
+    <string name="xlsx_col_hectare">Hektar</string>
+    <string name="xlsx_col_perimeter">Çevre (%1$s)</string>
+    <string name="xlsx_col_scale">Ölçek</string>
+    <string name="xlsx_col_points">Noktalar</string>
+    <string name="xlsx_col_point_no">Nokta</string>
+    <string name="xlsx_total">Toplam</string>
+    <string name="table_to_excel">Tabloyu Excel\'e aktar</string>
+    <string name="table_to_excel_none">Önce imleci bir tablonun içine koyun</string>
+    <string name="table_to_excel_sheet">Tablo</string>
+    <string name="table_to_excel_file">tablo</string>
 </resources>

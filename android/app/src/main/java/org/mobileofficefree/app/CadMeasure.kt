@@ -7,6 +7,8 @@ import org.mobileofficefree.engine.CadMeasureKind
 import org.mobileofficefree.engine.CadMeasured
 import org.mobileofficefree.engine.CadPoint
 import org.mobileofficefree.engine.CadSnapModes
+import org.mobileofficefree.engine.XlsxMeasureRow
+import org.mobileofficefree.engine.XlsxPoint
 import org.mobileofficefree.engine.cadAreaIn
 import org.mobileofficefree.engine.cadLengthIn
 import org.mobileofficefree.engine.cadMeasure
@@ -14,7 +16,7 @@ import org.mobileofficefree.engine.cadMeasure
 /*
  * CAD measuring, the part without a screen (docs/CAD-OLCUM.md): what a measurement is, its
  * units, the per-file list kept in the app's own storage (never in the drawing), undo/redo and
- * the CSV export. No Android types here, so it is checked on the JVM like the bindings.
+ * the CSV and Excel exports. No Android types here, so it is checked on the JVM like the bindings.
  */
 
 /** A measured point in drawing units, what it snapped to ("" if free) and its elevation if known. */
@@ -391,3 +393,81 @@ fun measureBounds(points: List<MeasurePoint>): DoubleArray? {
 
 /** The default name of the [n]th measurement of [kind] ("Mesafe 3"). */
 fun defaultMeasureName(kindLabel: String, n: Int) = "$kindLabel $n"
+
+/** A point as the Excel export's "Noktalar" sheet holds it: the drawing's coordinates. */
+fun drawingXlsxPoint(f: MeasureFormat, p: MeasurePoint): XlsxPoint = XlsxPoint(p.x, p.y, p.z)
+
+/**
+ * The measurements as rows for the Excel export (the bridge's `measurementsXlsx`): real numbers
+ * in [formatOf]'s units, no text. The main value is a length, an area (in the chosen area unit),
+ * an angle or a slope; areas also give square metres (dönüm and hectare follow from them) and
+ * their perimeter. [page] fills the PDF page column, [scale] the scale column.
+ */
+fun measurementXlsxRows(
+    items: List<Measurement>,
+    w: MeasureWords,
+    formatOf: (Measurement) -> MeasureFormat,
+    pointText: (MeasureFormat, MeasurePoint) -> String = ::drawingPointText,
+    point: (MeasureFormat, MeasurePoint) -> XlsxPoint = ::drawingXlsxPoint,
+    page: (Measurement) -> Int? = { null },
+    scale: (Measurement) -> String = { "" },
+): List<XlsxMeasureRow> = items.mapIndexed { i, m ->
+    val f = formatOf(m)
+    val r = m.measured()
+    val u = f.units
+    fun len(v: Double) = cadLengthIn(v, f.meters, u.scale, u.length)
+    fun area(v: Double, unit: CadAreaUnit) = cadAreaIn(v, f.meters, u.scale, unit)
+    val lengthUnit = MeasureFormat.lengthSymbol(u.length)
+    var value: Double? = null
+    var unit = ""
+    var isLength = false
+    var areaM2: Double? = null
+    var perimeter: Double? = null
+    if (r.ready) {
+        when (m.kind) {
+            CadMeasureKind.DISTANCE, CadMeasureKind.CHAIN -> {
+                value = len(r.length)
+                unit = lengthUnit
+                isLength = true
+            }
+            CadMeasureKind.AREA -> {
+                value = area(r.area, u.area)
+                unit = MeasureFormat.areaSymbol(u.area)
+                areaM2 = area(r.area, CadAreaUnit.SQUARE_METER)
+                perimeter = len(r.perimeter)
+            }
+            CadMeasureKind.ANGLE -> {
+                value = r.angleDegrees
+                unit = "°"
+            }
+            CadMeasureKind.RADIUS -> {
+                value = len(r.radius)
+                unit = lengthUnit
+            }
+            CadMeasureKind.SLOPE -> {
+                value = r.slopePercent.takeIf { it.isFinite() }
+                unit = "%"
+            }
+            CadMeasureKind.DELTA -> {
+                value = len(r.length)
+                unit = lengthUnit
+            }
+            CadMeasureKind.COORDINATE -> Unit
+        }
+    }
+    XlsxMeasureRow(
+        no = (i + 1).toUInt(),
+        name = m.name,
+        kind = w.kinds[m.kind] ?: m.kind.name,
+        page = page(m)?.toUInt(),
+        value = value?.takeIf { it.isFinite() },
+        unit = unit,
+        valueDecimals = u.decimals.coerceIn(0, 8).toUInt(),
+        isLength = isLength,
+        areaM2 = areaM2?.takeIf { it.isFinite() },
+        perimeter = perimeter?.takeIf { it.isFinite() },
+        scale = scale(m),
+        pointsText = m.points.joinToString(" | ") { p -> pointText(f, p) },
+        points = m.points.map { p -> point(f, p) },
+    )
+}

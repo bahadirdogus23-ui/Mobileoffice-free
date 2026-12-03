@@ -79,6 +79,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.mobileofficefree.engine.CadLengthUnit
 import org.mobileofficefree.engine.CadMeasureKind
+import org.mobileofficefree.engine.XlsxPoint
+import org.mobileofficefree.engine.measurementsXlsx
 import org.mobileofficefree.engine.pdfPaperSize
 
 /*
@@ -482,6 +484,26 @@ private fun PdfMeasureListSheet(model: PdfMeasureModel, fileName: String, onShow
         )
     }
     val csvName = fileName.substringBeforeLast('.') + "-" + stringResource(R.string.measure_csv_file) + ".csv"
+    val xlsxName = XlsxExport.fileName(fileName, stringResource(R.string.measure_csv_file))
+    val xlsxWords = rememberXlsxMeasureWords(MeasureFormat.lengthSymbol(model.units.length), "mm")
+    // Plain arithmetic and the spreadsheet engine on a blank workbook: the PDF is not touched.
+    val saveXlsx = rememberXlsxSaver {
+        val list = items
+        val units = model.units
+        val scaleOf = { m: Measurement -> model.scales.of(m.space)?.let { model.scaleLabel(it, locale) } ?: notSet }
+        withContext(Dispatchers.Default) {
+            val rows = measurementXlsxRows(
+                list,
+                words,
+                formatOf = { m -> model.formatOf(m.space, locale) },
+                pointText = { f, p -> pdfPointText(f, p, pointMm) },
+                point = { _, p -> XlsxPoint(p.x * pointMm, p.y * pointMm, null) },
+                page = { m -> m.space + 1 },
+                scale = scaleOf,
+            )
+            measurementsXlsx(xlsxWords, true, units.decimals.coerceIn(0, 8).toUInt(), 1u, rows)
+        }
+    }
     val savedText = stringResource(R.string.saved)
     val failedText = stringResource(R.string.save_failed, "CSV")
     val copiedText = stringResource(R.string.copied)
@@ -510,6 +532,9 @@ private fun PdfMeasureListSheet(model: PdfMeasureModel, fileName: String, onShow
             })
             BadoToolButton(stringResource(R.string.measure_save_csv), enabled = items.isNotEmpty(), icon = BadoIcons.Save, onClick = {
                 saveCsv.launch(CreateFile.Request(csvName, "text/csv"))
+            })
+            BadoToolButton(stringResource(R.string.xlsx_export), enabled = items.isNotEmpty(), icon = BadoIcons.Sheet, onClick = {
+                saveXlsx(xlsxName)
             })
             BadoToolButton(stringResource(R.string.copy), enabled = items.isNotEmpty(), icon = BadoIcons.Duplicate, onClick = {
                 val text = measurementsText(items, words, { m -> model.formatOf(m.space, locale) }, ::pdfResultLines)
