@@ -512,7 +512,10 @@ fun MeasureListSheet(vm: CadViewModel, state: CadUiState, onDismiss: () -> Unit)
         // drawing is touched, so it is built off the UI thread without the drawing's engine thread.
         val saveXlsx = rememberXlsxSaver {
             withContext(Dispatchers.Default) {
-                val rows = measurementXlsxRows(items, words, { format })
+                // The scale factor the person set (1 when none), as the "Ölçek" column shows it.
+                val factor = format.units.scale
+                val scaleText = if (factor == 1.0) "" else "× " + format.number(factor, if (factor % 1.0 == 0.0) 0 else 3)
+                val rows = measurementXlsxRows(items, words, formatOf = { format }, scale = { scaleText })
                 measurementsXlsx(xlsxWords, false, format.units.decimals.coerceIn(0, 8).toUInt(), maxOf(format.units.decimals, 3).coerceIn(0, 8).toUInt(), rows)
             }
         }
