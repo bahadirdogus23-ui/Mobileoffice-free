@@ -41,7 +41,7 @@ okuyup düzenleyebildiği; verisini asla kaybettirmeyen, kendine ait bir görün
 | 7 | Belgelerin içinde çevrimdışı arama (PDF/Word/Excel/sunu metninde, telefonda dizinle; [ICERIK-ARAMA.md](ICERIK-ARAMA.md)) | Yapılıyor |
 | 8 | PDF çiziminde ölçek ayarlı ölçüm (taranmış pafta/proje üzerinde mesafe ve alan; [PDF-OLCUM.md](PDF-OLCUM.md)) | Yapılıyor |
 | 9 | Türk resmî belge şablonları (dilekçe, tutanak, hakediş, teklif; [SABLONLAR.md](SABLONLAR.md)) | Yapılıyor |
-| 10 | Ölçüm ve tablolardan doğrudan Excel'e aktarma | Sırada |
+| 10 | Ölçüm ve tablolardan doğrudan Excel'e aktarma ([CAD-OLCUM.md](CAD-OLCUM.md), [PDF-OLCUM.md](PDF-OLCUM.md), [TABLO-EXCEL.md](TABLO-EXCEL.md)) | Yapılıyor |
 
 ## Kararlılık sözü
 

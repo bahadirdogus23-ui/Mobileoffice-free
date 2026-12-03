@@ -2,6 +2,11 @@ package org.mobileofficefree.app
 
 import androidx.compose.foundation.verticalScroll
 import org.json.JSONObject
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.mobileofficefree.engine.DocTable
+import org.mobileofficefree.engine.tableXlsx
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -227,6 +232,15 @@ fun WordEditBar(vm: WordViewModel, onSave: () -> Unit) {
     var colorMenu by remember { mutableStateOf(false) }
     var highlightMenu by remember { mutableStateOf(false) }
     var tableMenu by remember { mutableStateOf(false) }
+    // "Tabloyu Excel'e aktar": the table is read when chosen, then saved where the person picks.
+    var tableToExport by remember { mutableStateOf<DocTable?>(null) }
+    val tableSheet = stringResource(R.string.table_to_excel_sheet)
+    val noTable = stringResource(R.string.table_to_excel_none)
+    val tableFileName = XlsxExport.fileName(vm.state?.fileName ?: "", stringResource(R.string.table_to_excel_file))
+    val saveTable = rememberXlsxSaver {
+        val t = tableToExport
+        if (t == null) null else withContext(Dispatchers.Default) { tableXlsx(tableSheet, t) }
+    }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         // Above the system's navigation buttons (and the keyboard, which lifts the screen).
         Column(Modifier.navigationBarsPadding()) {
@@ -365,6 +379,17 @@ fun WordEditBar(vm: WordViewModel, onSave: () -> Unit) {
                                 vm.command(id, params)
                             })
                         }
+                        DropdownMenuItem(text = { Text(stringResource(R.string.table_to_excel)) }, onClick = {
+                            tableMenu = false
+                            vm.caretTable { t ->
+                                if (t == null) {
+                                    Toast.makeText(context, noTable, Toast.LENGTH_SHORT).show()
+                                } else {
+                                    tableToExport = t
+                                    saveTable(tableFileName)
+                                }
+                            }
+                        })
                     }
                 }
                 Tool("⇄", R.string.replace) { replaceDialog = true }

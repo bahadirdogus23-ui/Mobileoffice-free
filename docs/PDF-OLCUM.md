@@ -47,6 +47,11 @@ hektar (10 000 m²).
 - **CSV paylaş** (sistem paylaşımı), **CSV kaydet** (sistemin dosya seçicisi; dosya `"wt"` ile baştan yazılır) ve **Kopyala**.
   CSV `;` ayraçlı, BOM'lu UTF-8, ondalık virgüllü (Türkçe Excel'in beklediği gibi). Sütunlar: Ad; Tür; Sonuç; İkinci; Diğer;
   Noktalar (kâğıtta mm, sayfanın sol üstünden); Sayfa; Ölçek.
+- **Excel'e aktar (.xlsx):** DWG'deki gibi ([CAD-OLCUM.md](CAD-OLCUM.md)) motorun ürettiği bir çalışma kitabı; sistemin kaydetme
+  ekranıyla `"wt"` ile yazılır ve uygulamanın hesap tablosu görüntüleyicisinde açılabilir. "Ölçümler" sayfasında **Sayfa**
+  sütunu da vardır: No, Ad, Tür, Sayfa, Değer, Birim, Alan m², Dönüm, Hektar, Çevre, Ölçek, Noktalar. Başlık kalın, dondurulmuş,
+  filtreli; sayılar gerçek sayı; en altta uzunluk (türüne göre `SUMIF`), alan ve çevre toplamları formülle. "Noktalar"
+  sayfasında her nokta kâğıtta mm olarak (X, Y, sayfanın sol üstünden) bir satırdır.
 
 ### Saklama
 
@@ -88,5 +93,6 @@ Measuring on PDF pages with a set scale, for scanned plans and project drawings:
 (shown in m², dönüm and hectare together) and angle. The scale is set per page (or for the whole document) either from two
 points on a known length (mm/cm/m/km) or from a drawing ratio (1:50 … 1:1000 or any) using the page's physical size
 (1 pt = 1/72 in). Points are drag handles with a 3× magnifier and live results; undo/redo; a measurement list with rename,
-hide and delete; CSV share, save (written with "wt") and copy. Everything is kept per file in app storage, never in the PDF.
+hide and delete; CSV share, save (written with "wt") and copy; an Excel workbook (with a page column, numeric cells, totals
+formulas and a points sheet in paper millimetres) built by the spreadsheet engine, saved with "wt" and openable in the app. Everything is kept per file in app storage, never in the PDF.
 The geometry lives in the shared `mo-measure` crate, also used by the DWG viewer.

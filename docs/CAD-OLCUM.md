@@ -30,6 +30,15 @@ Bu belge çizim görüntüleyicisindeki ölçmenin nasıl çalıştığını ve 
   ölçek çarpanı (örn. kâğıt mm'siyle çizilmiş 1:100 pafta için 100). Alan çarpanın karesiyle ölçeklenir.
 - **Ölçümler listesi:** ada dokununca çizimde gösterir (gerekirse sekmesine geçer); yeniden adlandır, gizle/göster, sil (geri alınabilir);
   **CSV paylaş** (`;` ayraçlı, BOM'lu UTF-8, Türkçe Excel'in beklediği ondalık virgül) ve **Kopyala** (düz metin).
+- **Excel'e aktar (.xlsx):** sistemin kaydetme ekranıyla bir Excel dosyası yazılır (`"wt"` ile baştan); kaydedince
+  "Hesap tablosunda aç" ile uygulamanın kendi hesap tablosu görüntüleyicisinde açılabilir. Dosyayı elle yazılmış XML değil,
+  hesap tablosu motoru (`mo-grid`, GridCraft komutlarıyla boş bir çalışma kitabı) üretir. İki sayfa:
+  - **Ölçümler:** No, Ad, Tür, Değer, Birim, Alan m², Dönüm, Hektar, Çevre (uzunluk biriminde), Ölçek, Noktalar.
+    Başlık satırı kalın, dondurulmuş ve otomatik filtreli. Sayılar gerçek sayı hücresidir (metin değil), binlik ayraçlı
+    biçimle (`#,##0.00`; Türkçe Excel'de ve uygulamada "1.250,00" görünür). En altta **Toplam** satırı formüldür:
+    Değer sütununda yalnız uzunluklar türüne göre toplanır (`SUMIF(Tür;"Mesafe";Değer)+…`, açılar ve yarıçaplar katılmaz),
+    Alan m²/Dönüm/Hektar ve Çevre sütunlarında `SUM`. Koordinat ölçümünün Değer'i boştur (noktası ikinci sayfadadır).
+  - **Noktalar:** her nokta bir satır: ölçüm no, ad, nokta no, X, Y (varsa Z), çizim koordinatı olarak.
 - **Saklama:** ölçümler, birimler ve yakalama seçimi uygulamanın kendi klasöründe (`files/cad-olcum/<sha1(ad|boyut)>.txt`) tutulur;
   **DWG/DXF dosyasına hiçbir şey yazılmaz**. Aynı ad ve boyuttaki dosya tekrar açıldığında (WhatsApp'tan gelen yeni bir adres olsa da) geri gelir.
 
@@ -42,6 +51,11 @@ Bu belge çizim görüntüleyicisindeki ölçmenin nasıl çalıştığını ve 
   uç noktası çoklu çizgi iç köşesindeyse "Vertex" olarak ayrılır), yakalanan noktanın kotu, `pick_shape` (dokunulan daire/yay/çoklu çizgi/tarama/elips/bölge),
   `prepare_snaps` (uzamsal dizini ilk dokunuştan önce kurar). Her sorgu motorun **uzamsal dizininden** yalnız dokunulan yerin çevresine bakar.
 - `rust/mo-ffi` — `CadDocument.measureSnap/pickShape/prepareSnaps/insunits` ve belgesiz `cadMeasure`, `cadLengthIn`, `cadAreaIn`, `cadInsunitsMeters`.
+- `rust/mo-grid/src/export.rs` — Excel dışa aktarma: satırlardan çalışma kitabı (`range.setValues`, `home.numberFormat`,
+  `view.freezePanes`, `data.filter`, `home.bold` komutlarıyla), ölçüm sayfaları ve toplam formülleri; testler
+  (`export_tests.rs`) dosyayı motorla yeniden açıp sayıların sayı, formüllerin hesaplanmış olduğunu denetler.
+  `mo-ffi`'de belgesiz `measurementsXlsx` (yapılandırılmış satırlar alır); Kotlin'de `measurementXlsxRows` (CadMeasure.kt) ve
+  `rememberXlsxSaver` (XlsxExport.kt: kaydetme ekranı, `"wt"`, "Hesap tablosunda aç").
 - `CadMeasure.kt` — Android'siz model: `Measurement`, birimler ve biçim, `MeasureHistory` (geri al/yinele), `MeasureFile` (saklama biçimi), CSV/metin.
 - `CadViewModel.kt` — yakalama ve nesne seçme **motor iş parçacığında** (`engine`, belge başına tek); canlı yakalama sorguları birleştirilir
   (aynı anda bir sorgu, sonra yalnız en yeni parmak konumu). Sonuç geometrisi (`cadMeasure`) belge ve kilit kullanmayan saf hesaptır, sürükleme sırasında
@@ -74,5 +88,8 @@ Measuring in the DWG/DXF viewer: distance, chain length, area + perimeter (polyg
 angle, radius/diameter, coordinates (X/Y/Z), slope and ΔX/ΔY. Object snaps (endpoint, midpoint, centre, intersection, nearest, polyline vertex)
 come from the engine through `mo-cad` and its spatial index, each toggleable, with CAD-style markers. Points are drag handles with a 3× magnifier,
 live results and one-step undo/redo. Units follow `$INSUNITS` (or a chosen unit), shown in mm/cm/m/km, m², dönüm (1000 m²) or hectare,
-with decimals and a scale factor. The measurement list renames, hides, deletes and zooms to measurements, shares CSV and copies text.
+with decimals and a scale factor. The measurement list renames, hides, deletes and zooms to measurements, shares CSV, copies text and
+exports an Excel workbook built by the spreadsheet engine (sheet "Ölçümler" with a bold, frozen, filtered header, numeric cells with
+grouped number formats and a totals row of SUMIF/SUM formulas; sheet "Noktalar" with one row per point), which can then be opened in
+the app's own spreadsheet viewer.
 Measurements are kept per file in app storage and never written into the drawing.

@@ -14,6 +14,7 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.mobileofficefree.engine.DocTable
 import org.mobileofficefree.engine.SearchHit
 import org.mobileofficefree.engine.WordCaret
 import org.mobileofficefree.engine.WordDocument
@@ -204,6 +205,22 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
             val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no data")
             val data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
             d.execute("insert.picture", JSONObject().put("data", data).put("width", PICTURE_WIDTH_PT).toString())
+        }
+    }
+
+    /**
+     * The table the caret is in (its cell texts and merged areas, for "Tabloyu Excel'e aktar"),
+     * read on the engine thread and handed to [onTable] on the main thread; null outside a table.
+     */
+    fun caretTable(onTable: (DocTable?) -> Unit) {
+        val d = doc
+        if (d == null) {
+            onTable(null)
+            return
+        }
+        viewModelScope.launch {
+            val table = withContext(engine) { runCatching { d.tableAtCaret() }.getOrNull() }
+            onTable(table)
         }
     }
 

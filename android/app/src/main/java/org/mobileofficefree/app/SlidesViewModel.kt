@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.mobileofficefree.engine.DocTable
 import org.mobileofficefree.engine.SlideCellFormat
 import org.mobileofficefree.engine.SlideCellRange
 import org.mobileofficefree.engine.SlideCellState
@@ -318,6 +319,24 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
         rangeAnchor = (tableRange!!.firstRow.toInt()) to (tableRange!!.firstCol.toInt())
         tableSheet = true
         refreshTable(slide, o.id, styles = true)
+    }
+
+    /**
+     * The picked table's cell texts and merged areas (for "Tabloyu Excel'e aktar"), read on the
+     * engine thread and handed to [onTable] on the main thread; null when no table is picked.
+     */
+    fun pickedTableCells(onTable: (DocTable?) -> Unit) {
+        val p = picked
+        val d = doc
+        if (p == null || d == null || p.second.kind != SlideObjectKind.TABLE) {
+            onTable(null)
+            return
+        }
+        val (slide, o) = p
+        viewModelScope.launch {
+            val table = withContext(engine) { runCatching { d.tableCells(slide.toUInt(), o.id) }.getOrNull() }
+            onTable(table)
+        }
     }
 
     fun closeTableSheet() {

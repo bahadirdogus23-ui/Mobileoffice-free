@@ -1,6 +1,7 @@
 package org.mobileofficefree.app
 
 import androidx.compose.foundation.Canvas
+import android.widget.Toast
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -37,6 +39,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -47,11 +50,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.mobileofficefree.engine.DocTable
 import org.mobileofficefree.engine.SlideBorders
 import org.mobileofficefree.engine.SlideCellFormat
 import org.mobileofficefree.engine.SlideCellRange
 import org.mobileofficefree.engine.SlideTableEdit
 import org.mobileofficefree.engine.SlideTableStyle
+import org.mobileofficefree.engine.tableXlsx
 
 /*
  * The "Tablo" sheet of the slide editor: docked under the slides (not modal, so cells can be
@@ -64,6 +71,16 @@ import org.mobileofficefree.engine.SlideTableStyle
 @Composable
 fun SlideTableSheet(vm: SlidesViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    // "Tabloyu Excel'e aktar": the table is read when chosen, then saved where the person picks.
+    var tableToExport by remember { mutableStateOf<DocTable?>(null) }
+    val tableSheet = stringResource(R.string.table_to_excel_sheet)
+    val noTable = stringResource(R.string.table_to_excel_none)
+    val tableFileName = XlsxExport.fileName(vm.state?.fileName ?: "", stringResource(R.string.table_to_excel_file))
+    val saveTable = rememberXlsxSaver {
+        val t = tableToExport
+        if (t == null) null else withContext(Dispatchers.Default) { tableXlsx(tableSheet, t) }
+    }
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             BadoIcon(BadoIcons.Table, null, Modifier.padding(start = 6.dp), tint = MaterialTheme.colorScheme.primary)
@@ -78,7 +95,16 @@ fun SlideTableSheet(vm: SlidesViewModel) {
             BadoIconButton(BadoIcons.Redo, stringResource(R.string.redo), onClick = vm::tableRedo, enabled = vm.canRedo)
             BadoButton(stringResource(R.string.done), onClick = vm::closeTableSheet, icon = BadoIcons.Check, kind = BadoButtonKind.PRIMARY)
         }
-        SelectionLine(vm)
+        SelectionLine(vm, onExport = {
+            vm.pickedTableCells { t ->
+                if (t == null) {
+                    Toast.makeText(context, noTable, Toast.LENGTH_SHORT).show()
+                } else {
+                    tableToExport = t
+                    saveTable(tableFileName)
+                }
+            }
+        })
         Segmented(
             listOf(stringResource(R.string.table_tab_style), stringResource(R.string.table_tab_layout), stringResource(R.string.table_tab_cell)),
             selected = tab,
@@ -104,7 +130,7 @@ fun SlideTableSheet(vm: SlidesViewModel) {
 
 /** What is selected, said aloud when it changes, and moves for those who cannot drag on the slide. */
 @Composable
-private fun SelectionLine(vm: SlidesViewModel) {
+private fun SelectionLine(vm: SlidesViewModel, onExport: () -> Unit) {
     val r = vm.tableRange ?: return
     val label = rangeLabel(r)
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -122,6 +148,7 @@ private fun SelectionLine(vm: SlidesViewModel) {
             BadoToolButton(stringResource(R.string.table_select_row), onClick = { vm.selectWhole(true) }, icon = BadoIcons.Rows)
             BadoToolButton(stringResource(R.string.table_select_col), onClick = { vm.selectWhole(false) })
             BadoToolButton(stringResource(R.string.table_select_all), onClick = { vm.selectWhole(null) }, icon = BadoIcons.Select)
+            BadoToolButton(stringResource(R.string.table_to_excel), onClick = onExport, icon = BadoIcons.Sheet)
         }
     }
 }
