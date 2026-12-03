@@ -5,6 +5,7 @@
 
 mod calendar;
 mod epub;
+pub mod fold;
 mod mail;
 pub mod package;
 pub mod sfnt;
