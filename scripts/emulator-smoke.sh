@@ -3580,7 +3580,10 @@ feat_template() {
     fi
     tap_label "$step-menu" center-exact "${TEMPLATES_LABELS[@]}" || true
     # The engine's list is read off the main thread: the rows come a moment after the title.
-    if ! wait_label "$step-gallery" 20 exact "${PETITION_LABELS[@]}"; then
+    # On a small screen the first row can sit below the sheet's visible part: dragged up into view.
+    wait_label "$step-gallery" 20 exact "${TEMPLATE_TITLES[@]}" || true
+    sleep 2
+    if ! sheet_reveal "$step-gallery" exact 4 "${PETITION_LABELS[@]}"; then
         feat_set SKIP "the template gallery did not list \"${PETITION_LABELS[0]}\" within 20 s (title shown: $(ui_query "$OUT/$step-gallery.window.xml" exact "${TEMPLATE_TITLES[@]}" && echo yes || echo no))"
         return 0
     fi
