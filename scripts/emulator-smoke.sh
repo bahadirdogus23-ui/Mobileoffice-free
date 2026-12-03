@@ -3514,7 +3514,7 @@ feat_search() {
     case "$outcome" in
         found)
             if ui_query "$xml" contains "$FEAT_SEARCH_FILE" && ui_query "$xml" contains "$FEAT_WORD"; then
-                feat_set OK "\"$FEAT_TYPED\" found $FEAT_SEARCH_FILE: \"$(ui_query "$xml" show "${CONTENT_FOUND_TEXTS[@]}" | head -n 1)\", snippet \"$(ui_query "$xml" show "$FEAT_WORD" | head -n 1 | cut -c 1-120)\""
+                feat_set OK "\"$FEAT_TYPED\" found $FEAT_SEARCH_FILE: \"$(ui_query "$xml" show "${CONTENT_FOUND_TEXTS[@]}" | head -n 1)\", snippet \"$(ui_query "$xml" show "$FEAT_WORD" | head -n 1)\""
             elif ui_query "$xml" contains "$FEAT_SEARCH_FILE"; then
                 feat_set WARN "$FEAT_SEARCH_FILE listed for \"$FEAT_TYPED\", but no snippet with \"$FEAT_WORD\" on screen"
             else
@@ -3765,9 +3765,10 @@ features_cleanup() {
     local path
     if [ -s "$FEAT_CREATED" ]; then
         while IFS= read -r path <&3; do
-            [ -z "$path" ] && continue
-            sh_adb "rm -f $(device_quote "$path")" > /dev/null 2>&1 || true
-            sh_adb content delete --uri content://media/external/file --where "\"_data = '${path//\'/\'\'}'\"" > /dev/null 2>&1 || true
+            # Paths come from `find` for the app's own names ("Dilekçe.docx", "mo-feat-…"): no quotes.
+            [ -n "$path" ] && [[ "$path" != *\'* ]] || continue
+            sh_adb "rm -f '$path'" > /dev/null 2>&1 || true
+            sh_adb content delete --uri content://media/external/file --where "\"_data = '$path'\"" > /dev/null 2>&1 || true
         done 3< "$FEAT_CREATED"
     fi
     sh_adb "find /storage/emulated/0/ -type f -name 'mo-feat-*' -delete" > /dev/null 2>&1 || true
