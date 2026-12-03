@@ -224,7 +224,9 @@ RECOVERY_TIME_LIMIT=${SMOKE_RECOVERY_TIME_LIMIT:-$((SAVE_TIME_LIMIT + 2))}
 RECOVERY_WAIT=${SMOKE_RECOVERY_WAIT:-7}
 SHOTS_PASS=${SMOKE_SHOTS_PASS:-1}
 FILES_PASS=${SMOKE_FILES_PASS:-1}
-SHOTS_TIME_LIMIT=${SMOKE_SHOTS_TIME_LIMIT:-$((RECOVERY_TIME_LIMIT + 4))}
+FEATURES_PASS=${SMOKE_FEATURES_PASS:-1}
+FEATURES_TIME_LIMIT=${SMOKE_FEATURES_TIME_LIMIT:-$((RECOVERY_TIME_LIMIT + 4))}
+SHOTS_TIME_LIMIT=${SMOKE_SHOTS_TIME_LIMIT:-$((FEATURES_TIME_LIMIT + 4))}
 SHOTS_LOCALES=${SMOKE_SHOTS_LOCALES:-tr-TR en-US}
 SHOTS_SIZE=${SMOKE_SHOTS_SIZE:-1080x1920}
 SHOTS_DENSITY=${SMOKE_SHOTS_DENSITY:-420}
@@ -363,7 +365,10 @@ ui_dump() {  # ui_dump FILE: the active window's UI tree, or an empty file if ui
 # button reading "Save" in any case, or the text of its file name field), "after-field" (no labels:
 # the first non-empty text after the first text field, outside it: the viewer's search counter),
 # "checked" (prints "true" or "false": the state of the first node containing a label, or of the
-# checkable control it sits in; status 1 if there is none).
+# checkable control it sits in; status 1 if there is none), "selected" (prints "true" or "false":
+# whether the first node containing a label, or the clickable control it sits in, is selected: a
+# BadoChip is selectable, not checkable), "bounds" (prints "x1 y1 x2 y2" of the first node
+# containing a label, as on screen).
 # Exit status 0 when found.
 ui_query() {
     python3 - "$@" << 'PY'
@@ -445,6 +450,18 @@ if mode == "checked":
             if at is None:
                 sys.exit(1)
             print(at.get("checked", "false"))
+            sys.exit(0)
+    sys.exit(1)
+if mode in ("selected", "bounds"):
+    for node in nodes:
+        if any(l in (node.get("text") or "") or l in (node.get("content-desc") or "") for l in labels):
+            if mode == "bounds":
+                print(" ".join(re.findall(r"\d+", node.get("bounds", "[0,0][0,0]"))))
+                sys.exit(0)
+            at = node
+            while at is not None and at.get("selected") != "true" and at.get("clickable") != "true":
+                at = parents.get(at)
+            print("true" if at is not None and at.get("selected") == "true" else "false")
             sys.exit(0)
     sys.exit(1)
 if mode in ("field-center", "field-text"):
@@ -2601,8 +2618,8 @@ shot_home() {
     shot_capture "$locale" 01-home
     if [ "$seen" != 1 ]; then
         shot_note "$locale" 01-home SKIP "taken without seeing the language's home texts and \"$first\" in the list (on screen: $(ui_labels "$xml"))"
-    elif ui_query "$xml" contains mo-smoke- mo-save- mo-recover- -duzenlendi; then
-        shot_note "$locale" 01-home SKIP "the list still shows earlier passes' files: $(ui_query "$xml" show mo-smoke- mo-save- mo-recover- -duzenlendi | head -3 | tr '\n' ' ')"
+    elif ui_query "$xml" contains mo-smoke- mo-save- mo-recover- mo-feat- -duzenlendi; then
+        shot_note "$locale" 01-home SKIP "the list still shows earlier passes' files: $(ui_query "$xml" show mo-smoke- mo-save- mo-recover- mo-feat- -duzenlendi | head -3 | tr '\n' ' ')"
     fi
 }
 
@@ -2658,10 +2675,11 @@ shots_locale() {
 # rows left for them are deleted too. What MediaStore still lists is logged.
 SAMPLE_ROWS="_data LIKE '%/.mo-smoke/%' OR _display_name LIKE 'mo-smoke-%' OR _display_name LIKE 'mo-save-%'"
 SAMPLE_ROWS="$SAMPLE_ROWS OR _display_name LIKE 'mo-recover-%' OR _display_name LIKE '%-duzenlendi%' OR _display_name LIKE '%mo-files-%'"
+SAMPLE_ROWS="$SAMPLE_ROWS OR _display_name LIKE 'mo-feat-%'"
 shots_forget_samples() {
     local left
     sh_adb rm -rf "$DEVICE_DIR" > /dev/null 2>&1 || true
-    sh_adb "find /storage/emulated/0/ -type f \\( -name 'mo-smoke-*' -o -name 'mo-save-*' -o -name 'mo-recover-*' -o -name '*-duzenlendi*' \\) -delete" > /dev/null 2>&1 || true
+    sh_adb "find /storage/emulated/0/ -type f \\( -name 'mo-smoke-*' -o -name 'mo-save-*' -o -name 'mo-recover-*' -o -name 'mo-feat-*' -o -name '*-duzenlendi*' \\) -delete" > /dev/null 2>&1 || true
     sh_adb content delete --uri content://media/external/file --where "\"$SAMPLE_ROWS\"" > /dev/null 2>&1 || true
     left=$(sh_adb content query --uri content://media/external/file --projection _data --where "\"$SAMPLE_ROWS\"" 2> /dev/null | grep -c '_data=' || true)
     if [ "${left:-0}" -gt 0 ]; then
@@ -3164,6 +3182,592 @@ files_pass() {
     files_note purge OK "$FILES_NEW.txt deleted for good from the app's trash${how:+ ($how)}"
 }
 
+# --------------------------------------------------------------------------------------------
+# New features pass, "Yeni özellikler" (non-fatal: a step is OK, WARN or SKIP; FAIL only for a crash)
+
+FEAT_LOG="$OUT/new-features.tsv"
+# Device paths of the files the pass made (the template and the workbook), deleted afterwards.
+FEAT_CREATED="$OUT/new-features-created.txt"
+FEAT_SAMPLES="$SAMPLES/features"
+FEAT_DEVICE_DIR=/sdcard/Documents
+FEAT_URI_BASE=content://$PKG.files/storage/Documents
+FEAT_SEARCH_FILE=mo-feat-search.docx
+FEAT_PLAN_FILE=mo-feat-plan.pdf
+# The made-up word in mo-feat-search.docx (scripts/make_smoke_samples.py, FEATURE_WORD) and what
+# is typed: its Turkish search form (ContentSearch folds Ş→s, İ→i, Ü→u), as `input text` sends it.
+FEAT_WORD="ŞİRKETLÜK"
+FEAT_TYPED=sirketluk
+FEATURES_STARTED=""
+FEATURES_ENDED=""
+# The home screen's search inside files (search_contents) and what its results say
+# (search_contents_found; search_contents_none, _no_candidates, _no_readable).
+SEARCH_CONTENTS_LABELS=("Search inside files" "İçerikte ara")
+CONTENT_FOUND_TEXTS=("Found inside (" "İçinde geçenler (")
+CONTENT_NONE_TEXTS=("Not found inside the files." "Dosyaların içinde bulunamadı."
+    "No searchable files in this view." "Bu görünümde içeriği aranabilen dosya yok."
+    "None of these files could be searched." "Bu dosyaların içeriği okunamadı.")
+# The home screen's "New" button, its "Templates…" entry, the gallery's title and its general
+# petition (new_document, new_from_template, template_gallery_title; the engine's title_en /
+# title_tr and file_name of the "dilekce" template in rust/mo-ffi/src/templates.rs).
+NEW_LABELS=("New" "Yeni")
+TEMPLATES_LABELS=("Templates…" "Şablonlar…")
+TEMPLATE_TITLES=("Templates" "Şablonlar")
+PETITION_LABELS=("Petition (general)" "Dilekçe (genel)")
+PETITION_GLOB='Dilek*.docx'
+# The PDF screen's measuring (pdf_measure, measure_kind_distance, pdf_measure_scale,
+# pdf_scale_title, measure_list, a11y_pdf_measure_overlay, xlsx_export, xlsx_saved_title, close).
+MEASURE_LABELS=("Measure" "Ölç")
+DISTANCE_LABELS=("Distance" "Mesafe")
+SCALE_LABELS=("Scale" "Ölçek")
+SCALE_TITLES=("Scale and units" "Ölçek ve birimler")
+SCALE_RATIO="1:100"
+MEASURE_OVERLAY_TEXTS=("measurements on this page" "Bu sayfada")
+MEASURE_LIST_LABELS=("Measurements" "Ölçümler")
+CSV_TOOL_LABELS=("Share CSV" "CSV paylaş" "Save CSV" "CSV kaydet")
+XLSX_EXPORT_LABELS=("Export to Excel (.xlsx)" "Excel'e aktar (.xlsx)")
+XLSX_SAVED_TITLES=("Excel file saved" "Excel dosyası kaydedildi")
+CLOSE_LABELS=("Close" "Kapat")
+# The app's own logcat tags (FILES_LOG_TAG, SAVE_LOG_TAG, …) and crashes, for a step's diagnostics.
+# Quoted for the device's shell, which would otherwise expand the "*".
+FEAT_LOG_FILTER="'BadoFiles:*' 'BadoSave:*' 'BadoText:*' 'BadoRecovery:*' 'AndroidRuntime:E'"
+# What a step leaves: OK, WARN, SKIP or FAIL and why (feat_set); FEAT_STARTED 1 once it started the
+# app (only then can a dead process be a crash); FEAT_MEASURED 1 once pdf-measure placed a distance
+# (xlsx-export goes on from that screen).
+FEAT_RESULT=""
+FEAT_DETAIL=""
+FEAT_STARTED=0
+FEAT_MEASURED=0
+FEAT_SUGGESTED=""
+FEAT_PICKER=""
+FEAT_FOUND=""
+FEAT_ZIP=""
+FEAT_CRASH=""
+
+# feat_note STEP RESULT DETAIL
+feat_note() {
+    printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$FEAT_LOG"
+    log "new features $1: $2 - $3"
+    case "$2" in
+        OK) ;;
+        FAIL) echo "::error title=New features $1::$3" ;;
+        *) echo "::warning title=New features $1::$3" ;;
+    esac
+}
+
+feat_set() { FEAT_RESULT=$1; FEAT_DETAIL=$2; }
+
+feat_time_left() { [ $((($(date +%s) - RUN_STARTED) / 60)) -lt "$FEATURES_TIME_LIMIT" ]; }
+
+# feat_diag STEP: the labels on screen, the window in front, the keyboard and the app's own log
+# lines (`logcat -d` for its tags, then its process) into the job log and OUT_DIR/STEP.app-log.txt.
+feat_diag() {
+    local xml="$OUT/$1.diag.window.xml" pid
+    ui_dump "$xml" || true
+    {
+        sh_adb "logcat -d -v time -s $FEAT_LOG_FILTER" 2> /dev/null | tail -n 40 || true
+        pid=$(sh_adb pidof "$PKG" 2> /dev/null | tr -d '\r' | cut -d' ' -f1 || true)
+        if [ -n "$pid" ]; then
+            echo "--- logcat -d --pid=$pid (last lines)"
+            sh_adb logcat -d -v time --pid="$pid" 2> /dev/null | tail -n 25 || true
+        fi
+    } | tr -d '\r' > "$OUT/$1.app-log.txt"
+    echo "::group::new features $1: screen, window in front, app log"
+    echo "--- on screen: $(ui_labels "$xml")"
+    echo "--- in front: $(focused_window)"
+    ime_report
+    echo "--- in $FEAT_DEVICE_DIR: $(sh_adb "ls $FEAT_DEVICE_DIR" 2> /dev/null | tr -d '\r' | tr '\n' ' ' || true)"
+    echo "--- logcat -d -s $FEAT_LOG_FILTER:"
+    cat "$OUT/$1.app-log.txt" || true
+    echo "::endgroup::"
+}
+
+# feat_crash STEP MARK: status 0 when the app's process has died or logcat shows a crash since
+# MARK (check_logs); FEAT_CRASH says which.
+feat_crash() {
+    FEAT_CRASH=""
+    check_logs "$1" "$2" || FEAT_CRASH="crash signals in logcat (see $1.logcat.txt)"
+    alive || FEAT_CRASH="the app process died${FEAT_CRASH:+; $FEAT_CRASH}"
+    [ -n "$FEAT_CRASH" ]
+}
+
+# feat_step NAME FUNCTION: runs one step and notes what it left (feat_set), FAIL instead when the
+# app crashed while the step had it running; anything but OK gets diagnostics.
+feat_step() {
+    local name=$1 fn=$2 step="feat-$1" mark result detail
+    if ! feat_time_left; then
+        feat_note "$name" SKIP "the run reached its $FEATURES_TIME_LIMIT min limit"
+        return 0
+    fi
+    feat_set SKIP "the step stopped before it reached a result"
+    FEAT_STARTED=0
+    collapse_shade
+    mark=$(log_mark)
+    "$fn" "$step" || true
+    result=$FEAT_RESULT
+    detail=$FEAT_DETAIL
+    screenshot "$step"
+    if [ "$FEAT_STARTED" = 1 ] && feat_crash "$step" "$mark"; then
+        result=FAIL
+        detail="$FEAT_CRASH; $detail"
+    fi
+    if [ "$result" != OK ]; then
+        feat_diag "$step"
+        detail="$detail (on screen: $(ui_labels "$OUT/$step.diag.window.xml"); in front: $(focused_window))"
+    fi
+    feat_note "$name" "$result" "$detail"
+}
+
+# feat_home STEP: cold start of the home screen (the update check off, as in launch_home).
+feat_home() {
+    sh_adb am force-stop "$PKG" || true
+    sh_adb am start -W -n "$ACTIVITY" --ez "$NO_UPDATE_CHECK" true > "$OUT/$1.am.txt" 2>&1 || true
+    FEAT_STARTED=1
+    sleep 2
+}
+
+# feat_picker_save STEP: the system's "Save as" (DocumentsUI) the app just asked for, driven as
+# the save pass does (save_copy_as): waits up to 10 s for it, reads the suggested name
+# (FEAT_SUGGESTED) and taps its save button in the folder it opens on, then waits for it to go.
+# Status 0 once tapped, 1 when no picker came up, 2 when it had no enabled save button (closed).
+feat_picker_save() {
+    local xml="$OUT/$1-picker.window.xml" picker="" deadline at
+    FEAT_SUGGESTED=""
+    FEAT_PICKER=""
+    deadline=$(($(date +%s) + 10))
+    while [ -z "$picker" ] && [ "$(date +%s)" -lt "$deadline" ]; do
+        sleep 1
+        picker=$(picker_package)
+    done
+    [ -n "$picker" ] || return 1
+    FEAT_PICKER=$picker
+    # The picker lists its folder and fills in the name.
+    sleep 3
+    ui_dump "$xml" || true
+    FEAT_SUGGESTED=$(ui_query "$xml" picker-name 2> /dev/null || true)
+    if ! at=$(ui_query "$xml" picker-save); then
+        close_picker
+        return 2
+    fi
+    tap_at "$at"
+    deadline=$(($(date +%s) + 15))
+    while [ -n "$(picker_package)" ] && [ "$(date +%s)" -lt "$deadline" ]; do sleep 1; done
+    return 0
+}
+
+# feat_find GLOB DEST SECONDS: polls shared storage for a non-empty file named like GLOB, pulls the
+# first one to DEST and keeps its device path in FEAT_FOUND (and FEAT_CREATED); status 1 if none.
+feat_find() {
+    local deadline=$(($(date +%s) + $3)) path
+    FEAT_FOUND=""
+    while :; do
+        path=$(device_find "$1" | head -n 1)
+        if [ -n "$path" ] && timeout 60 adb pull "$path" "$2" > /dev/null 2>&1 < /dev/null && [ -s "$2" ]; then
+            FEAT_FOUND=$path
+            printf '%s\n' "$path" >> "$FEAT_CREATED"
+            return 0
+        fi
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 2
+    done
+}
+
+# feat_zip_check FILE ENTRY: the file starts with "PK" and lists ENTRY (`unzip -l`, else Python's
+# zipfile); FEAT_ZIP says what was found.
+feat_zip_check() {
+    local file=$1 entry=$2 magic listing
+    magic=$(head -c 2 "$file" 2> /dev/null || true)
+    if [ "$magic" != PK ]; then
+        FEAT_ZIP="not a ZIP: it starts with \"$(head -c 8 "$file" 2> /dev/null | tr -c '[:print:]' '.')\""
+        return 1
+    fi
+    if command -v unzip > /dev/null 2>&1; then
+        listing=$(unzip -l "$file" 2> /dev/null || true)
+    else
+        listing=$(python3 -c 'import sys, zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' "$file" 2> /dev/null || true)
+    fi
+    if grep -qF -- "$entry" <<< "$listing"; then
+        FEAT_ZIP="a ZIP (PK header) listing $entry, $(stat -c %s "$file") bytes"
+        return 0
+    fi
+    FEAT_ZIP="a PK file whose listing has no $entry ($(grep -c . <<< "$listing" || true) lines)"
+    return 1
+}
+
+# feat_distance FILE: "NUMBER UNIT METRES" of the measuring card's main result ("Length 10.50 m",
+# "Uzunluk 10,50 m"; MeasureFormat in either locale); status 1 if the screen shows none.
+feat_distance() {
+    python3 - "$1" << 'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+try:
+    nodes = list(ET.parse(sys.argv[1]).getroot().iter("node"))
+except (ET.ParseError, OSError):
+    sys.exit(1)
+factor = {"mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0}
+for n in nodes:
+    for v in (n.get("text") or "", n.get("content-desc") or ""):
+        m = re.fullmatch(r"\s*(Length|Uzunluk)\s+([0-9][0-9.,   ]*?)\s*(mm|cm|km|m)\s*", v)
+        if not m:
+            continue
+        number = re.sub(r"[   ]", "", m.group(2))
+        number = number.replace(".", "").replace(",", ".") if m.group(1) == "Uzunluk" else number.replace(",", "")
+        try:
+            value = float(number)
+        except ValueError:
+            continue
+        print(f"{m.group(2).strip()} {m.group(3)} {value * factor[m.group(3)]:.3f}")
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# Step search: a DOCX in Documents whose text holds FEAT_WORD; the home search gets the folded
+# FEAT_TYPED, "Search inside files" is turned on (it is remembered: tapped only when off), and the
+# results must list the file with a snippet that shows the word as the document writes it.
+feat_search() {
+    local step=$1 xml="$OUT/$1.window.xml" at state deadline typed outcome=""
+    if [ ! -s "$FEAT_SAMPLES/$FEAT_SEARCH_FILE" ]; then
+        feat_set SKIP "no $FEAT_SEARCH_FILE in $FEAT_SAMPLES (scripts/make_smoke_samples.py writes it)"
+        return 0
+    fi
+    feat_home "$step"
+    # The first scan lists (and so indexes) the pushed file; its row shows the name without extension.
+    if ! wait_label "$step-list" 45 exact "${FEAT_SEARCH_FILE%.*}" "$FEAT_SEARCH_FILE"; then
+        log "new features search: the home list did not show $FEAT_SEARCH_FILE within 45 s; searching anyway"
+    fi
+    ui_dump "$xml" || true
+    if ! at=$(ui_query "$xml" field-center); then
+        feat_set SKIP "no search field on the home screen"
+        return 0
+    fi
+    tap_at "$at"
+    sleep 1
+    sh_adb input text "$FEAT_TYPED" || true
+    sleep 2
+    ui_dump "$xml" || true
+    typed=$(field_text "$step")
+    if [[ "$typed" != *"$FEAT_TYPED"* ]]; then
+        feat_set SKIP "the typed \"$FEAT_TYPED\" did not reach the search field (it shows \"$typed\")"
+        hide_keyboard
+        return 0
+    fi
+    if ! state=$(ui_query "$xml" selected "${SEARCH_CONTENTS_LABELS[@]}"); then
+        feat_set SKIP "no \"${SEARCH_CONTENTS_LABELS[0]}\" chip under the search field after typing \"$FEAT_TYPED\""
+        hide_keyboard
+        return 0
+    fi
+    if [ "$state" != true ]; then
+        tap_label "$step" center-exact "${SEARCH_CONTENTS_LABELS[@]}" || true
+        sleep 1
+        ui_dump "$xml" || true
+        state=$(ui_query "$xml" selected "${SEARCH_CONTENTS_LABELS[@]}" || echo unknown)
+    fi
+    # A pause in typing (400 ms), then every listed document not read yet is read once.
+    deadline=$(($(date +%s) + 90))
+    while :; do
+        if ui_dump "$xml"; then
+            if ui_query "$xml" contains "${CONTENT_FOUND_TEXTS[@]}"; then
+                outcome=found
+                break
+            fi
+            if ui_query "$xml" contains "${CONTENT_NONE_TEXTS[@]}"; then
+                outcome=none
+                break
+            fi
+        fi
+        [ "$(date +%s)" -lt "$deadline" ] || break
+        sleep 2
+    done
+    screenshot "$step-results"
+    case "$outcome" in
+        found)
+            if ui_query "$xml" contains "$FEAT_SEARCH_FILE" && ui_query "$xml" contains "$FEAT_WORD"; then
+                feat_set OK "\"$FEAT_TYPED\" found $FEAT_SEARCH_FILE: \"$(ui_query "$xml" show "${CONTENT_FOUND_TEXTS[@]}" | head -n 1)\", snippet \"$(ui_query "$xml" show "$FEAT_WORD" | head -n 1 | cut -c 1-120)\""
+            elif ui_query "$xml" contains "$FEAT_SEARCH_FILE"; then
+                feat_set WARN "$FEAT_SEARCH_FILE listed for \"$FEAT_TYPED\", but no snippet with \"$FEAT_WORD\" on screen"
+            else
+                feat_set WARN "results came (\"$(ui_query "$xml" show "${CONTENT_FOUND_TEXTS[@]}" | head -n 1)\") without $FEAT_SEARCH_FILE"
+            fi
+            ;;
+        none) feat_set WARN "the search inside files found nothing for \"$FEAT_TYPED\": \"$(ui_query "$xml" show "${CONTENT_NONE_TEXTS[@]}" | head -n 1)\" (chip selected: $state)" ;;
+        *) feat_set WARN "no result of the search inside files within 90 s of typing \"$FEAT_TYPED\" (chip selected: $state)" ;;
+    esac
+    hide_keyboard
+}
+
+# Step template: "New" → "Templates…" → the general petition; the system's "Save as" is saved in
+# the folder it opens on; the document must open (Back and its name in the title bar) and the file
+# must be on the device as a DOCX (a ZIP with word/document.xml).
+feat_template() {
+    local step=$1 xml="$OUT/$1.window.xml" rc=0 base deadline notes=0 opened="" path
+    # A petition left by an earlier run would make the picker call the new one "… (1)".
+    while IFS= read -r path; do
+        [ -z "$path" ] || sh_adb "rm -f $(device_quote "$path")" > /dev/null 2>&1 || true
+    done <<< "$(device_find "$PETITION_GLOB")"
+    feat_home "$step"
+    if ! wait_label "$step" 30 exact "${NEW_LABELS[@]}"; then
+        feat_set SKIP "no \"${NEW_LABELS[0]}\" button on the home screen within 30 s"
+        return 0
+    fi
+    tap_label "$step" center-exact "${NEW_LABELS[@]}" || true
+    if ! wait_label "$step-menu" 10 exact "${TEMPLATES_LABELS[@]}"; then
+        feat_set SKIP "the \"${NEW_LABELS[0]}\" menu has no \"${TEMPLATES_LABELS[0]}\""
+        return 0
+    fi
+    tap_label "$step-menu" center-exact "${TEMPLATES_LABELS[@]}" || true
+    # The engine's list is read off the main thread: the rows come a moment after the title.
+    if ! wait_label "$step-gallery" 20 exact "${PETITION_LABELS[@]}"; then
+        feat_set SKIP "the template gallery did not list \"${PETITION_LABELS[0]}\" within 20 s (title shown: $(ui_query "$OUT/$step-gallery.window.xml" exact "${TEMPLATE_TITLES[@]}" && echo yes || echo no))"
+        return 0
+    fi
+    screenshot "$step-gallery"
+    tap_label "$step-gallery" center-exact "${PETITION_LABELS[@]}" || true
+    feat_picker_save "$step" || rc=$?
+    case "$rc" in
+        1) feat_set SKIP "picking \"${PETITION_LABELS[0]}\" did not bring up the system's \"Save as\" within 10 s"; return 0 ;;
+        2) feat_set SKIP "\"Save as\" ($FEAT_PICKER) came up for \"$FEAT_SUGGESTED\" without an enabled save button"; return 0 ;;
+    esac
+    base=${FEAT_SUGGESTED%.*}
+    [ -n "$base" ] || base=Dilekçe
+    deadline=$(($(date +%s) + 45))
+    while :; do
+        if ui_dump "$xml"; then
+            if ui_query "$xml" contains "${FAILURE_TEXTS[@]}"; then
+                opened="the app reported a problem: $(ui_query "$xml" show "${FAILURE_TEXTS[@]}" | head -n 1)"
+                break
+            fi
+            if [ "$notes" = 0 ] && ui_query "$xml" exact "${IMPORT_NOTES[@]}"; then
+                sh_adb input keyevent KEYCODE_BACK || true
+                notes=1
+            elif ui_query "$xml" exact "${BACK_LABELS[@]}" && ui_query "$xml" title "$base" "$FEAT_SUGGESTED"; then
+                opened=yes
+                break
+            fi
+        fi
+        [ "$(date +%s)" -lt "$deadline" ] || break
+        sleep 1
+    done
+    if ! feat_find "$PETITION_GLOB" "$OUT/$step.saved.docx" 20; then
+        feat_set WARN "saved in \"Save as\" as \"$FEAT_SUGGESTED\", but no $PETITION_GLOB appeared in shared storage within 20 s (opened: ${opened:-no})"
+        return 0
+    fi
+    if ! feat_zip_check "$OUT/$step.saved.docx" word/document.xml; then
+        feat_set WARN "$FEAT_FOUND is $FEAT_ZIP (opened: ${opened:-no})"
+        return 0
+    fi
+    if [ "$opened" != yes ]; then
+        feat_set WARN "$FEAT_FOUND written ($FEAT_ZIP), but its document screen did not come up within 45 s${opened:+: $opened}"
+        return 0
+    fi
+    feat_set OK "\"${PETITION_LABELS[0]}\" saved through \"Save as\" ($FEAT_PICKER) as $FEAT_FOUND ($FEAT_ZIP) and opened"
+}
+
+# Step pdf-measure: the plan PDF opened from Documents, "Measure" in its tool bar, the scale set to
+# 1:100 with the ratio chip of "Scale and units" (for every page), then two taps on the page, a
+# quarter and three quarters of its width across: the card must show a length with a unit, in a
+# sane range (half an A4 width at 1:100 is about 10.5 m; 1 to 100 m is accepted).
+feat_measure() {
+    local step=$1 xml="$OUT/$1.window.xml" uri deadline notes=0 at box x1 y1 x2 y2 y pct shown meters scale_note
+    FEAT_MEASURED=0
+    if [ ! -s "$FEAT_SAMPLES/$FEAT_PLAN_FILE" ]; then
+        feat_set SKIP "no $FEAT_PLAN_FILE in $FEAT_SAMPLES (scripts/make_smoke_samples.py writes it)"
+        return 0
+    fi
+    uri="$FEAT_URI_BASE/$(uri_encode "$FEAT_PLAN_FILE")"
+    sh_adb am force-stop "$PKG" || true
+    sh_adb am start -W -a android.intent.action.VIEW -d "$uri" -t application/pdf -n "$ACTIVITY" > "$OUT/$step.am.txt" 2>&1 || true
+    FEAT_STARTED=1
+    deadline=$(($(date +%s) + 45))
+    while :; do
+        if ui_dump "$xml"; then
+            if ui_query "$xml" contains "${FAILURE_TEXTS[@]}"; then
+                feat_set WARN "the app reported a problem opening $FEAT_PLAN_FILE: $(ui_query "$xml" show "${FAILURE_TEXTS[@]}" | head -n 1)"
+                return 0
+            fi
+            if [ "$notes" = 0 ] && ui_query "$xml" exact "${IMPORT_NOTES[@]}"; then
+                sh_adb input keyevent KEYCODE_BACK || true
+                notes=1
+            elif ui_query "$xml" exact "${BACK_LABELS[@]}" && ui_query "$xml" title "${FEAT_PLAN_FILE%.*}" "$FEAT_PLAN_FILE"; then
+                break
+            fi
+        fi
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            feat_set SKIP "no document screen for $FEAT_PLAN_FILE within 45 s"
+            return 0
+        fi
+        sleep 1
+    done
+    sleep 2
+    if ! pdf_tool "$step" "${MEASURE_LABELS[@]}"; then
+        feat_set SKIP "no \"${MEASURE_LABELS[0]}\" in the PDF tool bar"
+        return 0
+    fi
+    if ! wait_label "$step" 10 exact "${DISTANCE_LABELS[@]}"; then
+        feat_set SKIP "the measuring panel (\"${DISTANCE_LABELS[0]}\" chip) did not come up after \"${MEASURE_LABELS[0]}\""
+        return 0
+    fi
+    # The scale: the panel's "Scale" chip (the bar's "Scale" opens the same sheet).
+    tap_label "$step" center-exact "${SCALE_LABELS[@]}" || true
+    if ! wait_label "$step-scale" 10 contains "${SCALE_TITLES[@]}"; then
+        feat_set SKIP "\"${SCALE_LABELS[0]}\" did not open \"${SCALE_TITLES[0]}\""
+        return 0
+    fi
+    if ! sheet_reveal "$step-scale" center-exact 4 "$SCALE_RATIO"; then
+        feat_set SKIP "no \"$SCALE_RATIO\" ratio chip in \"${SCALE_TITLES[0]}\""
+        hide_keyboard
+        return 0
+    fi
+    at=$(ui_query "$OUT/$step-scale.window.xml" center-exact "$SCALE_RATIO")
+    tap_at "$at"
+    sleep 1
+    screenshot "$step-scale"
+    # Closed with Back only while the sheet is up: on the measuring screen Back stops measuring.
+    hide_keyboard
+    if wait_label "$step-scale" 2 contains "${SCALE_TITLES[@]}"; then
+        sh_adb input keyevent KEYCODE_BACK || true
+        sleep 1
+    fi
+    if wait_label "$step-panel" 3 contains "${SCALE_TITLES[@]}"; then
+        feat_set SKIP "\"${SCALE_TITLES[0]}\" stayed open after Back"
+        return 0
+    fi
+    if ui_query "$OUT/$step-panel.window.xml" exact "$SCALE_RATIO"; then
+        scale_note="the panel's scale chip shows $SCALE_RATIO"
+    else
+        scale_note="the panel's scale chip does not show $SCALE_RATIO"
+    fi
+    # Two taps on the page (its measuring layer describes itself); the panel above the pages may
+    # change height after the first point, so the page is read again before the second.
+    for pct in 25 75; do
+        ui_dump "$xml" || true
+        if ! box=$(ui_query "$xml" bounds "${MEASURE_OVERLAY_TEXTS[@]}"); then
+            feat_set SKIP "no measuring layer (\"…${MEASURE_OVERLAY_TEXTS[0]}\") over the page; $scale_note"
+            return 0
+        fi
+        read -r x1 y1 x2 y2 <<< "$box"
+        y=$((y1 + (y2 - y1) * 35 / 100))
+        sh_adb input tap $((x1 + (x2 - x1) * pct / 100)) "$y" || true
+        sleep 2
+    done
+    deadline=$(($(date +%s) + 10))
+    shown=""
+    while [ -z "$shown" ]; do
+        if ui_dump "$xml"; then shown=$(feat_distance "$xml" || true); fi
+        [ -n "$shown" ] || [ "$(date +%s)" -lt "$deadline" ] || break
+        [ -n "$shown" ] || sleep 1
+    done
+    screenshot "$step-result"
+    if [ -z "$shown" ]; then
+        feat_set WARN "two taps on the page (layer at $box) gave no \"Length …\" result; $scale_note"
+        return 0
+    fi
+    FEAT_MEASURED=1
+    meters=${shown##* }
+    if awk -v m="$meters" 'BEGIN { exit !(m >= 1 && m <= 100) }'; then
+        feat_set OK "scale $SCALE_RATIO set ($scale_note); two taps measured \"${shown% *}\" (about $meters m)"
+    else
+        feat_set WARN "two taps measured \"${shown% *}\" ($meters m), outside 1-100 m: the $SCALE_RATIO scale may not have applied; $scale_note"
+    fi
+}
+
+# Step xlsx-export: from the measuring screen pdf-measure left, "Measurements" → "Export to Excel
+# (.xlsx)", saved through the system's "Save as"; the file must be in shared storage, a ZIP (PK)
+# listing xl/workbook.xml (`unzip -l` on the host after adb pull), and the app must say it saved.
+feat_xlsx() {
+    local step=$1 rc=0 path at w try saved=no
+    local glob="${FEAT_PLAN_FILE%.*}-*.xlsx"
+    if [ "$FEAT_MEASURED" != 1 ]; then
+        feat_set SKIP "no measurement from pdf-measure to export"
+        return 0
+    fi
+    FEAT_STARTED=1
+    while IFS= read -r path; do
+        [ -z "$path" ] || sh_adb "rm -f $(device_quote "$path")" > /dev/null 2>&1 || true
+    done <<< "$(device_find "$glob")"
+    if ! tap_label "$step" center-exact "${MEASURE_LIST_LABELS[@]}"; then
+        feat_set SKIP "no \"${MEASURE_LIST_LABELS[0]}\" in the measuring tool bar"
+        return 0
+    fi
+    # The sheet's tool row scrolls sideways: swiped from its "CSV" tools until the export shows.
+    for try in 1 2 3; do
+        wait_label "$step-list" 5 contains "${XLSX_EXPORT_LABELS[@]}" && break
+        [ "$try" -lt 3 ] || break
+        at=$(ui_query "$OUT/$step-list.window.xml" center "${CSV_TOOL_LABELS[@]}") || break
+        w=$(screen_width)
+        sh_adb input touchscreen swipe $((w * 8 / 10)) "${at#* }" $((w * 2 / 10)) "${at#* }" 700 || true
+        sleep 1
+    done
+    if ! at=$(ui_query "$OUT/$step-list.window.xml" center-enabled "${XLSX_EXPORT_LABELS[@]}"); then
+        feat_set SKIP "no enabled \"${XLSX_EXPORT_LABELS[0]}\" in the measurements sheet"
+        return 0
+    fi
+    tap_at "$at"
+    feat_picker_save "$step" || rc=$?
+    case "$rc" in
+        1) feat_set SKIP "\"${XLSX_EXPORT_LABELS[0]}\" did not bring up the system's \"Save as\" within 10 s"; return 0 ;;
+        2) feat_set SKIP "\"Save as\" ($FEAT_PICKER) came up for \"$FEAT_SUGGESTED\" without an enabled save button"; return 0 ;;
+    esac
+    if wait_label "$step-saved" 20 contains "${XLSX_SAVED_TITLES[@]}"; then
+        saved=yes
+        screenshot "$step-saved"
+        at=$(files_text_center "$OUT/$step-saved.window.xml" "${CLOSE_LABELS[@]}") && tap_at "$at"
+    fi
+    if ! feat_find "$glob" "$OUT/$step.saved.xlsx" 20; then
+        feat_set WARN "saved in \"Save as\" as \"$FEAT_SUGGESTED\", but no $glob appeared in shared storage within 20 s (\"${XLSX_SAVED_TITLES[0]}\" shown: $saved)"
+        return 0
+    fi
+    if ! feat_zip_check "$OUT/$step.saved.xlsx" xl/workbook.xml; then
+        feat_set WARN "$FEAT_FOUND is $FEAT_ZIP"
+        return 0
+    fi
+    if [ "$saved" != yes ]; then
+        feat_set WARN "$FEAT_FOUND written ($FEAT_ZIP), but the app did not say \"${XLSX_SAVED_TITLES[0]}\""
+        return 0
+    fi
+    feat_set OK "measurements exported through \"Save as\" ($FEAT_PICKER) as $FEAT_FOUND ($FEAT_ZIP); \"${XLSX_SAVED_TITLES[0]}\" shown"
+}
+
+# Deletes what the pass put in shared storage (its samples, the petition and the workbook it made)
+# and MediaStore's rows for them, so the store screenshots' home list does not show them.
+features_cleanup() {
+    local path
+    if [ -s "$FEAT_CREATED" ]; then
+        while IFS= read -r path <&3; do
+            [ -z "$path" ] && continue
+            sh_adb "rm -f $(device_quote "$path")" > /dev/null 2>&1 || true
+            sh_adb content delete --uri content://media/external/file --where "\"_data = '${path//\'/\'\'}'\"" > /dev/null 2>&1 || true
+        done 3< "$FEAT_CREATED"
+    fi
+    sh_adb "find /storage/emulated/0/ -type f -name 'mo-feat-*' -delete" > /dev/null 2>&1 || true
+    sh_adb content delete --uri content://media/external/file --where "\"_display_name LIKE 'mo-feat-%'\"" > /dev/null 2>&1 || true
+}
+
+features_pass() {
+    collapse_shade
+    local name
+    : > "$FEAT_CREATED"
+    # Only this pass's documents in the list: the earlier passes' files go now (as before the
+    # screenshots), so the search reads a handful of files rather than the large samples.
+    sh_adb am force-stop "$PKG" || true
+    shots_forget_samples
+    features_cleanup
+    sh_adb mkdir -p "$FEAT_DEVICE_DIR" || true
+    for name in "$FEAT_SEARCH_FILE" "$FEAT_PLAN_FILE"; do
+        if [ -s "$FEAT_SAMPLES/$name" ]; then
+            timeout 60 adb push "$FEAT_SAMPLES/$name" "$FEAT_DEVICE_DIR/$name" > /dev/null 2>&1 < /dev/null ||
+                log "new features: could not push $name"
+        fi
+    done
+    log "new features: $(sh_adb "ls $FEAT_DEVICE_DIR" 2> /dev/null | tr -d '\r' | grep -c mo-feat- || true) files in $FEAT_DEVICE_DIR"
+    feat_step search feat_search
+    feat_step template feat_template
+    feat_step pdf-measure feat_measure
+    feat_step xlsx-export feat_xlsx
+    sh_adb am force-stop "$PKG" || true
+}
+
 finish() {
     local status=$?
     [ -n "${LOGCAT_PID:-}" ] && kill "$LOGCAT_PID" 2> /dev/null || true
@@ -3241,6 +3845,21 @@ finish() {
             echo "A text file in Documents renamed and then deleted through the home list's row menu (⋮ → Rename," \
                 "⋮ → Delete), checked with \`ls\` on the device (cosmetic: problems are warnings, never a failure)." \
                 "Pass: $(((${FILES_ENDED:-$(date +%s)} - ${FILES_STARTED:-$(date +%s)}) / 60)) min."
+        fi
+        if [ -s "$FEAT_LOG" ]; then
+            echo
+            echo "### Yeni özellikler"
+            echo
+            echo "| Step | Result | Detail |"
+            echo "|---|---|---|"
+            awk -F '\t' '{ gsub(/\|/, "\\|", $3); printf "| %s | %s | %s |\n", $1, $2, $3 }' "$FEAT_LOG"
+            echo
+            echo "*search*: a DOCX in Documents holding \"$FEAT_WORD\" found by \"$FEAT_TYPED\" with \"Search inside files\" on." \
+                "*template*: New → Templates… → the general petition, saved through \"Save as\", opened and pulled (a ZIP with word/document.xml)." \
+                "*pdf-measure*: Measure on a plan PDF, scale $SCALE_RATIO, two taps: a length with a unit in 1-100 m." \
+                "*xlsx-export*: those measurements exported through \"Save as\" and pulled (PK header, xl/workbook.xml in \`unzip -l\`)." \
+                "Non-fatal: problems are warnings (WARN/SKIP, diagnostics in the job log); only a crash fails the run." \
+                "Pass: $(((${FEATURES_ENDED:-$(date +%s)} - ${FEATURES_STARTED:-$(date +%s)}) / 60)) min."
         fi
         if [ -s "$SHOTS_LOG" ]; then
             echo
@@ -3339,7 +3958,7 @@ fi
 # on the left of `||` runs without errexit and cannot change FAILED.
 if [ "$FILES_PASS" = 1 ]; then
     FILES_STARTED=$(date +%s)
-    if [ $((($(date +%s) - RUN_STARTED) / 60)) -lt $((SHOTS_TIME_LIMIT - 5)) ]; then
+    if [ $((($(date +%s) - RUN_STARTED) / 60)) -lt $((FEATURES_TIME_LIMIT - 1)) ]; then
         (files_pass) || echo "::warning title=File actions::the file actions pass stopped early (status $?)"
     else
         : > "$FILES_LOG"
@@ -3348,6 +3967,24 @@ if [ "$FILES_PASS" = 1 ]; then
     files_cleanup
     sh_adb am force-stop "$PKG" || true
     FILES_ENDED=$(date +%s)
+fi
+
+# The new features (search inside files, templates, PDF measuring, Excel export), before the
+# screenshots, whose cleanup also covers its files. Non-fatal like the file actions: its subshell
+# cannot change FAILED, so a crash it found (a FAIL row in its notes) is counted here.
+if [ "$FEATURES_PASS" = 1 ]; then
+    FEATURES_STARTED=$(date +%s)
+    : > "$FEAT_LOG"
+    if [ $((($(date +%s) - RUN_STARTED) / 60)) -lt $((FEATURES_TIME_LIMIT - 3)) ]; then
+        (features_pass) || echo "::warning title=New features::the new features pass stopped early (status $?)"
+    else
+        feat_note all SKIP "too close to the $FEATURES_TIME_LIMIT min limit"
+    fi
+    features_cleanup
+    sh_adb am force-stop "$PKG" || true
+    FEATURES_FAILED=$(awk -F '\t' '$2 == "FAIL"' "$FEAT_LOG" | wc -l)
+    FAILED=$((FAILED + FEATURES_FAILED))
+    FEATURES_ENDED=$(date +%s)
 fi
 
 # Last and cosmetic: the Google Play screenshots. A subshell on the left of `||` runs without
