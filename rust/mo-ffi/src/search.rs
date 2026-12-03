@@ -187,13 +187,22 @@ pub fn search_fold(text: String) -> String {
 }
 
 /// `text` folded (strictly: Turkish lower case only; loosely: [`search_fold`]), with each folded
-/// byte's offset in `text`, and one more entry for the end.
+/// byte's offset in `text`, and one more entry for the end. A run of white space (a line break,
+/// a tab, two spaces) folds to one space, so a phrase is found across a line break.
 fn fold(text: &str, loose: bool) -> (String, Vec<usize>) {
     let mut out = String::with_capacity(text.len());
     let mut at = Vec::with_capacity(text.len() + 1);
+    let mut space = false;
     for (i, c) in text.char_indices() {
         let lower = turkish_lower(c);
-        let Some(f) = (if loose { plain(lower) } else { Some(lower) }) else { continue };
+        let Some(mut f) = (if loose { plain(lower) } else { Some(lower) }) else { continue };
+        if f.is_whitespace() {
+            if space {
+                continue;
+            }
+            f = ' ';
+        }
+        space = f == ' ';
         for _ in 0..f.len_utf8() {
             at.push(i);
         }
@@ -243,7 +252,274 @@ pub fn search_snippet(text: String, query: String, context: u32) -> Option<Searc
             (s, e, false)
         }
     };
+    let (from, to) = bounds(&text, start, end, context as usize);
+    let before = &text[..start];
+    let after = &text[end..];
+    let (from, to) = (from, to - end);
+    let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut b = flat(&before[from..]);
+    if before[from..].ends_with(char::is_whitespace) && !b.is_empty() {
+        b.push(' ');
+    }
+    if from > 0 {
+        b.insert(0, '…');
+    }
+    let mut a = flat(&after[..to]);
+    if after[..to].starts_with(char::is_whitespace) && !a.is_empty() {
+        a.insert(0, ' ');
+    }
+    if to < after.len() {
+        a.push('…');
+    }
+    Some(SearchSnippet { before: b, matched: flat(&text[start..end]), after: a, exact })
+}
+
+/// The terms of a search: each word on its own, or a "quoted phrase" kept whole (straight or
+/// typographic quotes; an unclosed quote runs to the end). Also says whether any were quoted.
+fn split_query(query: &str) -> (Vec<String>, bool) {
+    let mut terms = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    let mut any_quote = false;
+    let push = |current: &mut String, terms: &mut Vec<String>| {
+        let t = current.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !t.is_empty() {
+            terms.push(t);
+        }
+        current.clear();
+    };
+    for c in query.chars() {
+        match c {
+            '"' | '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{ab}' | '\u{bb}' => {
+                push(&mut current, &mut terms);
+                quoted = !quoted;
+                any_quote = true;
+            }
+            c if c.is_whitespace() && !quoted => push(&mut current, &mut terms),
+            c => current.push(c),
+        }
+    }
+    push(&mut current, &mut terms);
+    (terms, any_quote)
+}
+
+/// The most terms a query is matched with; further words are ignored.
+const MAX_TERMS: usize = 16;
+/// The most places kept per term for picking the passages shown (all of them are counted).
+const MAX_PLACES: usize = 4000;
+/// Words at most this many bytes apart (about a sentence) are "close together".
+const NEAR: usize = 120;
+
+/// A search term folded: `loose` as [`search_fold`] writes it, `strict` only lower-cased with
+/// Turkish rules (for telling exact matches).
+struct Term {
+    loose: String,
+    strict: String,
+}
+
+/// The terms of `query` (see [`search_terms`]) and, for two or more unquoted words, the whole
+/// query as a phrase, which ranks first when the text has it.
+fn parse_query(query: &str) -> (Vec<Term>, Option<Term>) {
+    let (raw, any_quote) = split_query(query);
+    let term = |t: &str| Term { loose: fold(t, true).0.trim().to_string(), strict: fold(t, false).0.trim().to_string() };
+    let mut terms: Vec<Term> = Vec::new();
+    for t in raw.iter().map(|t| term(t)) {
+        if !t.loose.is_empty() && !terms.iter().any(|u| u.loose == t.loose) && terms.len() < MAX_TERMS {
+            terms.push(t);
+        }
+    }
+    let phrase = (!any_quote && terms.len() >= 2).then(|| term(&raw.join(" ")));
+    (terms, phrase)
+}
+
+/// The folded terms of a search, as [`search_fold`] writes them: every word of `query` on its
+/// own, a "quoted phrase" whole, repeats dropped. A text matches when its folded form has all
+/// of them ("ankara şirket" → ["ankara", "sirket"]; "\"Ankara Şubesi\" kira" → ["ankara subesi", "kira"]).
+#[uniffi::export]
+pub fn search_terms(query: String) -> Vec<String> {
+    parse_query(&query).0.into_iter().map(|t| t.loose).collect()
+}
+
+/// One piece of a passage shown in the results; the words found are highlighted.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SearchPart {
+    pub text: String,
+    pub highlight: bool,
+}
+
+/// A little of the text around some of the words found, written as in the document.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SearchPassage {
+    pub parts: Vec<SearchPart>,
+}
+
+/// How a document's text matches a search ([`search_matches`]).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SearchMatches {
+    /// How many times the terms appear in the text (a quoted phrase is one term).
+    pub count: u32,
+    /// 0: the query is in the text as written (one word, or all the words in order as a
+    /// phrase); 1: all its words close together (about a sentence); 2: farther apart.
+    pub rank: u32,
+    /// Every term appears with its own letters somewhere (only the case differs, Turkish
+    /// rules); false when some were only found without their accents.
+    pub exact: bool,
+    /// The best places, best first; each holds as many of the words as it can.
+    pub passages: Vec<SearchPassage>,
+    /// What to look for when the document is opened, as the document writes it: the first
+    /// highlighted words of the best passage (the phrase, when it is there).
+    pub find: String,
+}
+
+/// One place a term (or the whole phrase: `term` == the number of terms) was found, in bytes.
+struct Place {
+    start: usize,
+    end: usize,
+    term: usize,
+    exact: bool,
+}
+
+/// Whether `text` has every term of `query` (Turkish case, accents and ı/i folded; a "quoted
+/// phrase" as one term, the other words anywhere and in any order), and how: how many times,
+/// how well (the exact phrase first, then all words close together, then the rest) and up to
+/// `max_passages` passages with about `context` characters around the words, each holding as
+/// many of the words as it can, all of them highlighted. None when a term is missing or the
+/// query has no letters.
+#[uniffi::export]
+pub fn search_matches(text: String, query: String, context: u32, max_passages: u32) -> Option<SearchMatches> {
+    let (terms, phrase) = parse_query(&query);
+    if terms.is_empty() {
+        return None;
+    }
+    let (hay, at) = fold(&text, true);
+    let words = terms.len();
+    let mut places = Vec::new();
+    let mut count = 0u32;
+    let mut exact_terms = vec![false; words];
+    for (k, t) in terms.iter().chain(phrase.iter()).enumerate() {
+        let mut found = 0usize;
+        for (s, _) in hay.match_indices(t.loose.as_str()) {
+            found += 1;
+            if found > MAX_PLACES {
+                continue;
+            }
+            let (start, end) = (at[s], at[s + t.loose.len()]);
+            let exact = fold(&text[start..end], false).0.trim() == t.strict;
+            if k < words {
+                exact_terms[k] |= exact;
+            }
+            places.push(Place { start, end, term: k, exact });
+        }
+        if k < words {
+            if found == 0 {
+                return None;
+            }
+            count = count.saturating_add(u32::try_from(found).unwrap_or(u32::MAX));
+        }
+    }
+    places.sort_by_key(|p| (p.start, p.term));
+    let has_phrase = places.iter().any(|p| p.term == words);
+    // For each place, the window of places from it spanning at most NEAR bytes, scored by how
+    // many of the words it holds, then whether it holds the phrase, then how many exact places.
+    let mut windows = Vec::with_capacity(places.len());
+    let mut held = vec![0usize; words + 1];
+    let (mut j, mut exacts) = (0usize, 0usize);
+    for i in 0..places.len() {
+        // A place longer than NEAR (a long phrase) still makes a window of its own.
+        while j < places.len() && (j == i || places[j].end.saturating_sub(places[i].start) <= NEAR) {
+            held[places[j].term] += 1;
+            exacts += usize::from(places[j].exact);
+            j += 1;
+        }
+        let phrase_in = held[words] > 0;
+        let covered = if phrase_in { words } else { held[..words].iter().filter(|&&n| n > 0).count() };
+        windows.push((covered, phrase_in, exacts, i, j));
+        held[places[i].term] -= 1;
+        exacts -= usize::from(places[i].exact);
+    }
+    let best_cover = windows.iter().map(|w| w.0).max().unwrap_or(0);
+    let rank = if has_phrase || (words == 1 && phrase.is_none()) {
+        0
+    } else if best_cover == words {
+        1
+    } else {
+        2
+    };
+    // The best windows first; earlier ones among equals.
+    windows.sort_by(|a, b| (b.0, b.1, b.2).cmp(&(a.0, a.1, a.2)).then(a.3.cmp(&b.3)));
     let context = context as usize;
+    let mut shown: Vec<(usize, usize)> = Vec::new();
+    let mut passages = Vec::new();
+    for &(_, _, _, i, end) in &windows {
+        if passages.len() >= max_passages.max(1) as usize {
+            break;
+        }
+        let start = places[i].start;
+        let stop = places[i..end].iter().map(|p| p.end).max().unwrap_or(start);
+        let (from, to) = bounds(&text, start, stop, context);
+        // Passages never show the same text twice.
+        if shown.iter().any(|&(f, t)| from < t && f < to) {
+            continue;
+        }
+        shown.push((from, to));
+        let mut marks: Vec<(usize, usize)> = places.iter().filter(|p| p.start >= from && p.end <= to).map(|p| (p.start, p.end)).collect();
+        marks.sort_unstable();
+        let mut merged: Vec<(usize, usize)> = Vec::new();
+        for (s, e) in marks {
+            match merged.last_mut() {
+                Some(last) if s <= last.1 => last.1 = last.1.max(e),
+                _ => merged.push((s, e)),
+            }
+        }
+        passages.push(SearchPassage { parts: passage(&text, from, to, &merged) });
+    }
+    let find = passages
+        .first()
+        .and_then(|p| p.parts.iter().find(|part| part.highlight))
+        .map(|part| part.text.trim().to_string())
+        .unwrap_or_default();
+    Some(SearchMatches { count, rank, exact: exact_terms.iter().all(|&e| e), passages, find })
+}
+
+/// `text[from..to]` as pieces with `marks` (sorted, apart) highlighted, white space shown as one
+/// space, and "…" where the text goes on.
+fn passage(text: &str, from: usize, to: usize, marks: &[(usize, usize)]) -> Vec<SearchPart> {
+    let mut parts: Vec<SearchPart> = Vec::new();
+    let mut add = |s: &str, highlight: bool| match parts.last_mut() {
+        Some(last) if last.highlight == highlight => last.text.push_str(s),
+        _ => parts.push(SearchPart { text: s.to_string(), highlight }),
+    };
+    if from > 0 {
+        add("…", false);
+    }
+    let marked = |i: usize| marks.iter().any(|&(s, e)| s <= i && i < e);
+    let mut space: Option<bool> = None;
+    let mut started = false;
+    for (off, c) in text[from..to].char_indices() {
+        let i = from + off;
+        if c.is_whitespace() {
+            if started && space.is_none() {
+                space = Some(marked(i));
+            }
+            continue;
+        }
+        let hl = marked(i);
+        // A space inside a highlighted phrase stays highlighted.
+        if let Some(s) = space.take() {
+            add(" ", s && hl);
+        }
+        add(c.encode_utf8(&mut [0u8; 4]), hl);
+        started = true;
+    }
+    if to < text.len() {
+        add("…", false);
+    }
+    parts
+}
+
+/// Where the text shown around `start..end` begins and ends: about `context` characters on each
+/// side, cut at a word.
+fn bounds(text: &str, start: usize, end: usize, context: usize) -> (usize, usize) {
     let before = &text[..start];
     let after = &text[end..];
     let mut from = before.char_indices().rev().nth(context.saturating_sub(1)).map_or(0, |(i, _)| i);
@@ -261,22 +537,7 @@ pub fn search_snippet(text: String, query: String, context: u32) -> Option<Searc
     {
         to = sp;
     }
-    let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut b = flat(&before[from..]);
-    if before[from..].ends_with(char::is_whitespace) && !b.is_empty() {
-        b.push(' ');
-    }
-    if from > 0 {
-        b.insert(0, '…');
-    }
-    let mut a = flat(&after[..to]);
-    if after[..to].starts_with(char::is_whitespace) && !a.is_empty() {
-        a.insert(0, ' ');
-    }
-    if to < after.len() {
-        a.push('…');
-    }
-    Some(SearchSnippet { before: b, matched: flat(&text[start..end]), after: a, exact })
+    (from, end + to)
 }
 
 #[cfg(test)]
@@ -329,6 +590,110 @@ mod tests {
         assert!(s.before.starts_with('…') && s.after.ends_with('…'), "{s:?}");
         assert!(s.before.chars().count() <= 32 && s.after.chars().count() <= 32, "{s:?}");
         assert!(!s.before.contains("…kel ") && s.before.contains("kelime"), "{s:?}");
+    }
+
+    /// A passage as text, the highlighted pieces in [brackets].
+    fn shown(p: &SearchPassage) -> String {
+        p.parts.iter().map(|x| if x.highlight { format!("[{}]", x.text) } else { x.text.clone() }).collect()
+    }
+
+    fn matches(text: &str, query: &str) -> Option<SearchMatches> {
+        search_matches(text.into(), query.into(), 40, 3)
+    }
+
+    #[test]
+    fn query_terms() {
+        assert_eq!(search_terms("ankara  şirket".into()), ["ankara", "sirket"]);
+        assert_eq!(search_terms("\"Ankara Şubesi\" kira".into()), ["ankara subesi", "kira"]);
+        assert_eq!(search_terms("“İLK  sözleşme” ılık".into()), ["ilk sozlesme", "ilik"]);
+        // Repeats and words without letters go; an unclosed quote runs to the end.
+        assert_eq!(search_terms("Ankara ANKARA - \"kira bedeli".into()), ["ankara", "-", "kira bedeli"]);
+        assert!(search_terms("  \"\" ".into()).is_empty());
+        // White space folds to one space, so a phrase is found across a line break.
+        assert_eq!(search_fold("Ankara\n\n  Şubesi\t".into()), "ankara subesi ");
+    }
+
+    #[test]
+    fn every_word_in_any_order() {
+        let m = matches("Şirketin Ankara şubesi kiralandı.", "ankara şirket").unwrap();
+        assert_eq!(m.rank, 1, "{m:?}");
+        assert!(m.exact, "Turkish case only: {m:?}");
+        assert_eq!(m.count, 2);
+        assert_eq!(m.passages.len(), 1);
+        assert_eq!(shown(&m.passages[0]), "[Şirket]in [Ankara] şubesi kiralandı.");
+        assert_eq!(m.find, "Şirket");
+        // Without its cedilla "sirket" still matches, but not with the document's own letters.
+        assert!(!matches("Şirketin Ankara şubesi", "ankara sirket").unwrap().exact);
+        // A word missing: no match.
+        assert!(matches("Şirketin Ankara şubesi", "ankara izmir").is_none());
+        // The words in order are the phrase: rank 0, highlighted as one piece.
+        let m = matches("Merkez: ANKARA ŞİRKET binası", "ankara şirket").unwrap();
+        assert_eq!(m.rank, 0);
+        assert!(m.exact, "Turkish case only: {m:?}");
+        assert_eq!(shown(&m.passages[0]), "Merkez: [ANKARA ŞİRKET] binası");
+        assert_eq!(m.find, "ANKARA ŞİRKET");
+        // Across a line break too.
+        assert_eq!(matches("ankara\nşirket", "Ankara Şirket").unwrap().rank, 0);
+        // Far apart: rank 2, and each passage shows the words it can.
+        let far = format!("Ankara {} şirket", "dolgu ".repeat(60));
+        let m = matches(&far, "şirket ankara").unwrap();
+        assert_eq!(m.rank, 2);
+        assert!(m.exact);
+        assert_eq!(m.passages.len(), 2, "{m:?}");
+        assert!(shown(&m.passages[0]).starts_with("[Ankara] dolgu"), "{m:?}");
+        assert!(shown(&m.passages[1]).ends_with("dolgu [şirket]"), "{m:?}");
+    }
+
+    #[test]
+    fn turkish_dotted_and_dotless_i() {
+        // "ISPARTA" is "ısparta" in Turkish and "ILICA" is "ılıca": both exact.
+        let m = matches("Isparta'daki ILICA otelleri", "ılıca ISPARTA").unwrap();
+        assert!(m.exact, "{m:?}");
+        assert_eq!(m.rank, 1);
+        assert_eq!(shown(&m.passages[0]), "[Isparta]'daki [ILICA] otelleri");
+        // "subesi" finds "ŞUBESİ" without its cedilla; the dotless "ı" finds the dotted "İ".
+        let m = matches("İSTANBUL ŞUBESİ", "istanbul subesi").unwrap();
+        assert_eq!(m.rank, 0);
+        assert!(!m.exact);
+        assert!(matches("İSTANBUL", "ıstanbul").is_some());
+    }
+
+    #[test]
+    fn quoted_phrase_stays_a_phrase() {
+        assert!(matches("Şirketin Ankara şubesi", "\"ankara şirket\"").is_none());
+        let m = matches("Kira: Ankara Şubesi.\nAnkara merkez, şubesi yok.", "\"ankara şubesi\"").unwrap();
+        assert_eq!((m.rank, m.count), (0, 1));
+        assert_eq!(m.find, "Ankara Şubesi");
+        // A phrase with other words: the phrase anywhere, the words anywhere.
+        let m = matches("Ankara Şubesi açıldı. Uzun bir aradan sonra bedel ödendi.", "bedel \"ankara şubesi\"").unwrap();
+        assert_eq!(m.rank, 1);
+        assert_eq!(shown(&m.passages[0]), "[Ankara Şubesi] açıldı. Uzun bir aradan sonra [bedel] ödendi.");
+    }
+
+    #[test]
+    fn counts_and_several_passages() {
+        let filler = "boş söz ".repeat(30);
+        let text = format!("Ödeme yapıldı. {filler} İkinci ödeme. {filler} Son ÖDEME ve fatura. {filler} ödeme");
+        let m = search_matches(text.clone(), "odeme".into(), 20, 3).unwrap();
+        assert_eq!(m.count, 4);
+        assert_eq!(m.passages.len(), 3);
+        assert!(!m.exact);
+        for p in &m.passages {
+            assert_eq!(p.parts.iter().filter(|x| x.highlight).count(), 1, "{}", shown(p));
+        }
+        // The passage holding the most words comes first, whatever its place in the text.
+        let m = search_matches(text, "ödeme fatura".into(), 20, 3).unwrap();
+        assert_eq!(m.rank, 1);
+        assert_eq!(m.count, 5);
+        assert!(shown(&m.passages[0]).contains("[ÖDEME] ve [fatura]"), "{m:?}");
+        assert_eq!(m.find, "ÖDEME");
+        // Overlapping words are highlighted once, and passages never repeat text.
+        let m = matches("Ankara'da ankaralı bir şirket", "an ankara").unwrap();
+        assert_eq!(m.passages.len(), 1);
+        assert_eq!(shown(&m.passages[0]), "[Ankara]'da [ankara]lı bir şirket");
+        assert_eq!(m.count, 4);
+        assert!(matches("Ankara", "  ").is_none());
+        assert!(matches("", "a").is_none());
     }
 
     #[test]
