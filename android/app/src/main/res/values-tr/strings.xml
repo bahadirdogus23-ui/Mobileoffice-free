@@ -672,7 +672,14 @@
     <string name="recovery_restore">Geri yükle</string>
     <string name="recovery_discard">Sil</string>
     <string name="recovery_failed">Kurtarılan kopya açılamadı.</string>
-    <string name="new_from_template">Şablondan…</string>
+    <string name="new_from_template">Şablonlar…</string>
+    <string name="template_gallery_title">Şablonlar</string>
+    <string name="template_gallery_hint">Türk resmî belgeleri; [köşeli parantez] içindekileri doldurun. Nereye kaydedileceğini siz seçersiniz, sonra açılır.</string>
+    <string name="template_cat_petitions">Dilekçeler</string>
+    <string name="template_cat_records">Tutanaklar</string>
+    <string name="template_cat_work">İş / Teklif</string>
+    <string name="template_cat_contracts">Sözleşme örnekleri</string>
+    <string name="template_cat_other">Diğer</string>
     <string name="tool_fill">Dolgu</string>
     <string name="tool_borders">Kenarlık</string>
     <string name="tool_merge">Birleştir</string>

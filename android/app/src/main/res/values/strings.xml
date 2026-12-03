@@ -673,7 +673,14 @@
     <string name="recovery_restore">Restore</string>
     <string name="recovery_discard">Discard</string>
     <string name="recovery_failed">The recovered copy could not be opened.</string>
-    <string name="new_from_template">From a template…</string>
+    <string name="new_from_template">Templates…</string>
+    <string name="template_gallery_title">Templates</string>
+    <string name="template_gallery_hint">Turkish official forms with [placeholders] to fill in. You choose where to save; then it opens.</string>
+    <string name="template_cat_petitions">Petitions</string>
+    <string name="template_cat_records">Records and minutes</string>
+    <string name="template_cat_work">Work and quotes</string>
+    <string name="template_cat_contracts">Contract samples</string>
+    <string name="template_cat_other">Other</string>
     <string name="tool_fill">Fill</string>
     <string name="tool_borders">Borders</string>
     <string name="tool_merge">Merge</string>

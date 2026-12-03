@@ -347,7 +347,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
     // "New": a blank Word document or presentation written where the person chooses, then opened.
     var newMenu by remember { mutableStateOf(false) }
     var newKind by remember { mutableStateOf("docx") }
-    // A template chosen under New → From a template (null: a blank file).
+    // A template chosen under New → Templates (null: a blank file).
     var newTemplate by remember { mutableStateOf<String?>(null) }
     var templatePicker by remember { mutableStateOf(false) }
     val newScope = rememberCoroutineScope()
@@ -497,7 +497,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onEdit: (Uri) -> Unit
     val shortDate = remember(configuration) { DateFormat.getDateInstance(DateFormat.SHORT) }
 
     if (templatePicker) {
-        TemplatePicker(onDismiss = { templatePicker = false }) { t ->
+        TemplateGallery(onDismiss = { templatePicker = false }) { t ->
             templatePicker = false
             newKind = t.ext
             newTemplate = t.id
@@ -1173,37 +1173,6 @@ private fun SearchPill(query: String, onChange: (String) -> Unit, modifier: Modi
                 }
             }
         },
-    )
-}
-
-/** The Turkish starting documents (petition, CV, budget…) to make a new file from. */
-@Composable
-private fun TemplatePicker(onDismiss: () -> Unit, onPick: (org.mobileofficefree.engine.DocTemplate) -> Unit) {
-    // Read off the main thread: the first engine call loads the native library.
-    val templates by androidx.compose.runtime.produceState(emptyList<org.mobileofficefree.engine.DocTemplate>()) {
-        value = withContext(Dispatchers.IO) { runCatching { org.mobileofficefree.engine.documentTemplates() }.getOrDefault(emptyList()) }
-    }
-    val turkish = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "tr"
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.new_from_template)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                for (t in templates) {
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(t) }.padding(vertical = 12.dp, horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val kind = if (t.ext == "xlsx") DocumentKind.SHEET else DocumentKind.WORD
-                        KindBadge(kind.badge(), kind.color(), small = true)
-                        Spacer(Modifier.width(12.dp))
-                        Text(if (turkish) t.titleTr else t.titleEn, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
