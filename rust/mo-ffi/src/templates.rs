@@ -625,8 +625,8 @@ fn proforma() -> Sheet {
         (8, 3, "Adet"),
         (8, 4, "0"),
         (18, 4, "Ara toplam"),
-        (19, 3, "KDV %"),
-        (19, 4, "20"),
+        (19, 3, "KDV oranı"),
+        (19, 4, "0,2"),
         (20, 4, "Genel toplam"),
         (22, 0, "Ödeme: [gün] gün vadeli, banka havalesi (IBAN: [TR.. .... .... .... .... .... ..])"),
         (23, 0, "Bu belge proforma faturadır; mali değeri yoktur. Teklif geçerlilik süresi: 15 gün."),
@@ -636,7 +636,7 @@ fn proforma() -> Sheet {
     for (i, f) in AMOUNTS.into_iter().enumerate() {
         cells.push((8 + i as u32, 5, f));
     }
-    cells.extend([(18, 5, "=TOPLA(F9:F18)"), (19, 5, "=F19*E20/100"), (20, 5, "=F19+F20")]);
+    cells.extend([(18, 5, "=TOPLA(F9:F18)"), (19, 5, "=YUVARLA(F19*E20;2)"), (20, 5, "=F19+F20")]);
     let mut formats = common("A1:F1", "A8:F8");
     formats.extend([
         ("home.bold", r#"{"on":true}"#, "A3:A6"),
@@ -646,6 +646,8 @@ fn proforma() -> Sheet {
         ("home.bold", r#"{"on":true}"#, "E19:F21"),
         ("home.borders", r#"{"preset":"thickOutside"}"#, "E21:F21"),
         ("home.fillColor", r##"{"color":"#E2EFDA"}"##, "E21:F21"),
+        ("home.numberFormat", RATE, "E20"),
+        ("home.fillColor", r##"{"color":"#FFF2CC"}"##, "E20"),
     ]);
     Sheet { cells, formats, widths: vec![("A:A", 90.0), ("B:B", 260.0), ("C:D", 70.0), ("E:F", 120.0)] }
 }
@@ -886,7 +888,17 @@ mod tests {
             assert!(all.iter().any(|t| t.category == c), "empty group {c}");
         }
         // The official ones asked for are all there.
-        for id in ["dilekce", "istifa_dilekcesi", "izin_dilekcesi", "tutanak", "toplanti_tutanagi", "is_yeri_teslim_tutanagi", "hakedis", "teklif", "kira_sozlesmesi"] {
+        for id in [
+            "dilekce",
+            "istifa_dilekcesi",
+            "izin_dilekcesi",
+            "tutanak",
+            "toplanti_tutanagi",
+            "is_yeri_teslim_tutanagi",
+            "hakedis",
+            "teklif",
+            "kira_sozlesmesi",
+        ] {
             assert!(all.iter().any(|t| t.id == id), "{id}");
         }
     }
@@ -990,6 +1002,9 @@ mod tests {
         input(&mut p, "E9", "250");
         input(&mut p, "C9", "4");
         assert_eq!(shown(&p, "F21"), "1.200,00 ₺");
+        assert_eq!(shown(&p, "E20"), "%20");
+        input(&mut p, "E20", "0,1");
+        assert_eq!(shown(&p, "F21"), "1.100,00 ₺");
     }
 
     #[test]
