@@ -358,7 +358,7 @@ pub fn from_engine(stored: &str) -> String {
 
 /// "1.250,5", "1250,5", "-12,5%" as "1250.5", "1250.5", "-12.5%"; the Turkish percent sign
 /// written first, "%20" and "%12,5", as "20%" and "12.5%"; None for anything else.
-fn number_to_engine(input: &str) -> Option<String> {
+pub(crate) fn number_to_engine(input: &str) -> Option<String> {
     let t = input.trim();
     let leading = t.strip_prefix('%').map(|r| ("", r)).or_else(|| t.strip_prefix("-%").map(|r| ("-", r)));
     if let Some((sign, rest)) = leading {

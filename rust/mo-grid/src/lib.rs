@@ -12,6 +12,7 @@ use gridcraft_engine::model::Workbook;
 use gridcraft_engine::{DocState, Session, Trust, display};
 
 mod encoding;
+pub mod export;
 mod losses;
 
 pub use encoding::{decode_turkish_legacy, looks_like_windows_1254};
@@ -992,6 +993,8 @@ fn is_delimited_text(name: &str) -> bool {
     matches!(FileKind::from_path(name), Some(FileKind::Csv | FileKind::Tsv))
 }
 
+#[cfg(test)]
+mod export_tests;
 #[cfg(test)]
 mod robustness;
 #[cfg(test)]
