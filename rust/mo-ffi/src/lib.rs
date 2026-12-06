@@ -15,6 +15,8 @@ use mo_word::{WordDoc, WordError};
 
 uniffi::setup_scaffolding!();
 
+#[cfg(test)]
+mod brand_tests;
 mod search;
 mod templates;
 mod tiff;

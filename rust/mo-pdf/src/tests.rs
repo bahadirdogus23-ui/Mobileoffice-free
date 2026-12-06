@@ -367,7 +367,7 @@ fn makes_a_pdf_from_pictures() {
     assert_eq!(size(boxes[0][0]), (595.0, 842.0));
     assert_eq!(size(boxes[1][0]), (842.0, 595.0), "a wide picture gets a landscape page");
     let info = a4.doc.trailer().get(b"Info").map(|i| a4.doc.resolve(i)).and_then(|i| i.as_dict().and_then(|d| d.get(b"Producer").cloned()));
-    assert_eq!(info.and_then(|p| p.as_string().map(|s| s.to_text())), Some("Mobile Office Free".to_string()));
+    assert_eq!(info.and_then(|p| p.as_string().map(|s| s.to_text())), Some("BadoOffice".to_string()));
     assert!(images_to_pdf(&[], true).is_err());
     assert!(images_to_pdf(&[("x.png".into(), b"not a picture".to_vec())], true).is_err());
 }

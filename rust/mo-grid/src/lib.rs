@@ -282,7 +282,7 @@ pub struct UsedSize {
 impl GridDoc {
     /// A new, empty workbook.
     pub fn blank() -> GridDoc {
-        let mut session = Session::new();
+        let mut session = new_session();
         session.new_workbook();
         GridDoc {
             session,
@@ -320,7 +320,10 @@ impl GridDoc {
         let styled = if xls { xls_styles::apply(&mut wb, bytes) } else { 0 };
         warnings.extend(engine_warnings.into_iter().map(|w| if styled > 0 { w.replace("Fonts, fills, borders, charts", "Charts") } else { w }));
         let title = std::path::Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or("Book").to_string();
-        let mut session = Session::new();
+        if wb.props.author == ENGINE_USER_NAME {
+            wb.props.author.clear();
+        }
+        let mut session = new_session();
         session.add_document(DocState::new(wb, None, title, Trust::FromFile));
         let strings_kept = warnings.iter().find_map(|w| parse_strings_cut(w));
         let unread_sheets = warnings.iter().filter_map(|w| parse_unread_sheet(w)).map(str::to_string).collect();
@@ -981,8 +984,21 @@ impl GridDoc {
 
     pub fn save(&self, file_name: &str) -> Result<Vec<u8>, GridError> {
         let kind = FileKind::from_path(file_name).unwrap_or(FileKind::Xlsx);
-        io::save_bytes_as(self.wb(), file_name, kind).map_err(|e| GridError::Save(e.to_string()))
+        let bytes = io::save_bytes_as(self.wb(), file_name, kind).map_err(|e| GridError::Save(e.to_string()))?;
+        // Named as written by this app, not the engine (AGENTS.md invariant 5).
+        Ok(mo_convert::brand::rebrand(file_name, bytes))
     }
+}
+
+/// The engine's stand-in for the person's name, which it writes as the author of new workbooks
+/// and comments (and earlier versions of the app saved so).
+const ENGINE_USER_NAME: &str = "GridCraft User";
+
+/// A session that names no author rather than the engine's stand-in (AGENTS.md invariant 5).
+fn new_session() -> Session {
+    let mut session = Session::new();
+    session.prefs.user_name.clear();
+    session
 }
 
 fn xlsx_family(name: &str) -> bool {

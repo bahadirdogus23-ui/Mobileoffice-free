@@ -88,7 +88,8 @@ const UNDO_STEPS: usize = 30;
 impl DeckDoc {
     /// The presentation as a PDF, one slide per page, with real text and shapes.
     pub fn export_pdf(&self) -> Result<Vec<u8>, DeckError> {
-        deckcraft_pdf::export(&self.pres, &Default::default()).map_err(|e| DeckError::Export(e.to_string()))
+        let bytes = deckcraft_pdf::export(&self.pres, &Default::default()).map_err(|e| DeckError::Export(e.to_string()))?;
+        Ok(mo_convert::brand::rebrand("a.pdf", bytes))
     }
 
     /// Opens PPTX, PPSX or POTX bytes.
@@ -381,7 +382,8 @@ impl DeckDoc {
         }
         let bytes = deckcraft_pptx::export_as(office.as_ref().unwrap_or(&self.pres), &ext).map_err(|e| DeckError::Export(e.to_string()))?;
         self.dirty = false;
-        Ok(bytes)
+        // Named as written by this app, not the engine (AGENTS.md invariant 5).
+        Ok(mo_convert::brand::rebrand(file_name, bytes))
     }
 
     /// Runs `edit` on the presentation, remembering it as it was so the change can be taken

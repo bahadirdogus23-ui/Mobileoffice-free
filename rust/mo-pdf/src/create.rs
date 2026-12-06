@@ -103,7 +103,7 @@ pub fn pictures_to_pdf(
 fn finish(mut doc: pdfcraft_cos::Document, title: &str) -> Result<Vec<u8>, PdfError> {
     let mut info = Dict::new();
     info.set(b"Title".to_vec(), PdfString::text(title));
-    info.set(b"Producer".to_vec(), PdfString::text("Mobile Office Free"));
+    info.set(b"Producer".to_vec(), PdfString::text("BadoOffice"));
     let info = doc.add(Object::Dict(info));
     doc.trailer_mut().set(b"Info".to_vec(), Object::Ref(info));
     pdfcraft_cos::write_full(&doc, &SaveOptions::default()).map_err(|e| PdfError::Save(e.to_string()))
