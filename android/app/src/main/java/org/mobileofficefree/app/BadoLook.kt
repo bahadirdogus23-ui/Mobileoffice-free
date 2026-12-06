@@ -81,6 +81,7 @@ object DeskLook : BadoLook {
         DocumentKind.SLIDES -> Color(0xFFBF4E17)
         DocumentKind.PDF -> Color(0xFFD03A35)
         DocumentKind.CAD -> Color(0xFF0B7A90)
+        DocumentKind.TIFF -> Color(0xFFC2185B)
         DocumentKind.IMAGE -> Color(0xFF8E44AD)
         DocumentKind.TEXT -> Color(0xFF546E7A)
         DocumentKind.ARCHIVE -> Color(0xFF8D6E63)

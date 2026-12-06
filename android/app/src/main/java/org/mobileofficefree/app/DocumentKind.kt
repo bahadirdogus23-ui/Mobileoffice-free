@@ -51,6 +51,8 @@ enum class DocumentKind(val extensions: Set<String>, val mimeTypes: Set<String>)
         setOf("dwg", "dxf"),
         setOf("image/vnd.dwg", "application/acad", "application/x-dwg", "image/vnd.dxf", "application/dxf"),
     ),
+    /** Scans and faxes, often several pages (docs/TIFF.md): shown page by page, not as a photo. */
+    TIFF(setOf("tif", "tiff"), setOf("image/tiff", "image/x-tiff", "image/tiff-fx")),
     IMAGE(
         setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif"),
         setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp", "image/x-ms-bmp", "image/heic", "image/heif", "image/avif"),
@@ -80,8 +82,9 @@ enum class DocumentKind(val extensions: Set<String>, val mimeTypes: Set<String>)
         /**
          * Extensions the home screen lists from the whole device. Photos are left to the gallery and
          * configuration files to their apps; both still open from the picker and "Open with".
+         * TIFFs are listed: they are scanned documents more often than photos.
          */
         val listedExtensions: Set<String> =
-            WORD.extensions + SHEET.extensions + SLIDES.extensions + PDF.extensions + CAD.extensions + ARCHIVE.extensions + "txt" + "xml"
+            WORD.extensions + SHEET.extensions + SLIDES.extensions + PDF.extensions + CAD.extensions + TIFF.extensions + ARCHIVE.extensions + "txt" + "xml"
     }
 }

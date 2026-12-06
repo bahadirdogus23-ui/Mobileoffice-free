@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
     private val pdf: PdfViewModel by viewModels()
     private val slides: SlidesViewModel by viewModels()
     private val cad: CadViewModel by viewModels()
+    private val tiff: TiffViewModel by viewModels()
     private val image: ImageViewModel by viewModels()
     private val text: TextViewModel by viewModels()
     private val archive: ArchiveViewModel by viewModels()
@@ -70,7 +71,7 @@ class MainActivity : ComponentActivity() {
                     LockScreen(onUnlock = ::askToUnlock)
                     LaunchedEffect(Unit) { askToUnlock() }
                 } else {
-                    AppRoot(home, sheet, word, pdf, slides, cad, image, text, archive, invoice, openRequest, onOpenHandled = { openRequest = null })
+                    AppRoot(home, sheet, word, pdf, slides, cad, tiff, image, text, archive, invoice, openRequest, onOpenHandled = { openRequest = null })
                 }
             }
         }

@@ -57,6 +57,12 @@ class TextLogicTest {
         // UYAP UDF: content.xml without an OpenDocument "mimetype" entry.
         assertEquals("udf", sniff(zip("content.xml", "documentproperties.xml")))
         assertNull(sniff(byteArrayOf(1, 2)))
+        // TIFF scans in both byte orders, and BigTIFF.
+        assertEquals("tif", sniff(byteArrayOf(0x49, 0x49, 0x2A, 0x00, 8, 0, 0, 0)))
+        assertEquals("tif", sniff(byteArrayOf(0x4D, 0x4D, 0x00, 0x2A, 0, 0, 0, 8)))
+        assertEquals("tif", sniff(byteArrayOf(0x49, 0x49, 0x2B, 0x00, 8, 0, 0, 0)))
+        assertEquals(DocumentKind.TIFF, DocumentKind.of("DİLEKÇE.TIF", null))
+        assertEquals(DocumentKind.TIFF, DocumentKind.of("ek", "image/tiff"))
     }
 
     private fun zip(vararg names: String): ByteArray {

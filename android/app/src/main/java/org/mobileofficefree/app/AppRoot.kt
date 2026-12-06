@@ -40,7 +40,7 @@ import kotlinx.coroutines.withContext
 
 /** Routes between the home screen and the open document, and shows one-shot messages. */
 @Composable
-fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf: PdfViewModel, slides: SlidesViewModel, cad: CadViewModel, image: ImageViewModel, text: TextViewModel, archive: ArchiveViewModel, invoice: InvoiceViewModel, openRequest: Uri?, onOpenHandled: () -> Unit) {
+fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf: PdfViewModel, slides: SlidesViewModel, cad: CadViewModel, tiff: TiffViewModel, image: ImageViewModel, text: TextViewModel, archive: ArchiveViewModel, invoice: InvoiceViewModel, openRequest: Uri?, onOpenHandled: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val snackbar = remember { SnackbarHostState() }
@@ -88,6 +88,7 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
                 DocumentKind.SHEET -> sheet.open(uri)
                 DocumentKind.PDF -> pdf.open(uri)
                 DocumentKind.CAD -> cad.open(uri)
+                DocumentKind.TIFF -> tiff.open(uri)
                 DocumentKind.IMAGE -> image.open(uri)
                 DocumentKind.TEXT -> text.open(uri)
                 DocumentKind.ARCHIVE -> archive.open(uri)
@@ -142,7 +143,7 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
             sheet.consumeMessage()
         }
     }
-    for (paged in listOf(word, pdf, slides)) {
+    for (paged in listOf(word, pdf, slides, tiff)) {
         LaunchedEffect(paged, paged.error) {
             paged.error?.let {
                 showProblem(resources.getString(R.string.open_failed, it))
@@ -200,6 +201,7 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
             val wordState = word.state
             val pdfState = pdf.state
             val slidesState = slides.state
+            val tiffState = tiff.state
             val cadState = cad.state
             val imageState = image.state
             val textState = text.state
@@ -210,6 +212,7 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
                 wordState != null -> if (word.editing) "Word (düzenleme)" else "Word"
                 pdfState != null -> "PDF"
                 slidesState != null -> if (slides.editing) "Sunu (düzenleme)" else "Sunu"
+                tiffState != null -> "TIFF"
                 cadState != null -> "CAD"
                 imageState != null -> "Resim"
                 textState != null -> "Metin"
@@ -219,10 +222,11 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
                 else -> "Ana ekran"
             }
             when {
-                word.loading || pdf.loading || slides.loading || cad.loading || image.loading || text.loading || archive.loading || invoice.loading || sheetScreen == Screen.Loading -> Loading()
+                word.loading || pdf.loading || slides.loading || tiff.loading || cad.loading || image.loading || text.loading || archive.loading || invoice.loading || sheetScreen == Screen.Loading -> Loading()
                 wordState != null -> PagedScreen(word, wordState, reading)
                 pdfState != null -> PagedScreen(pdf, pdfState, reading)
                 slidesState != null -> PagedScreen(slides, slidesState, reading)
+                tiffState != null -> PagedScreen(tiff, tiffState, reading)
                 cadState != null -> CadScreen(cad, cadState)
                 imageState != null -> ImageScreen(image, imageState)
                 textState != null -> TextScreen(text, textState, reading)

@@ -192,6 +192,17 @@
     <string name="filter_cad">Çizim (DWG)</string>
     <string name="filter_archive">Arşiv (ZIP)</string>
     <string name="filter_text">Metin (TXT)</string>
+    <string name="filter_tiff">TIFF tarama</string>
+    <string name="tiff_rotate_page">Sayfayı döndür</string>
+    <string name="tiff_save_pdf">PDF olarak kaydet</string>
+    <string name="tiff_ocr">Metni tanı (OCR)</string>
+    <string name="tiff_save_page">Sayfayı PNG olarak kaydet</string>
+    <string name="tiff_ocr_pdf">Aranabilir PDF kaydet</string>
+    <string name="tiff_ocr_pdf_hint">Her sayfanın metnini telefonda okur ve resmin altına yerleştirir; PDF\'te arama yapılabilir, metin kopyalanabilir.</string>
+    <string name="tiff_ocr_this_page">Yalnızca bu sayfa</string>
+    <string name="tiff_ocr_this_page_hint">Ekrandaki sayfanın metnini kopyalamak ya da paylaşmak için gösterir.</string>
+    <string name="tiff_ocr_saved">Kaydedildi. %1$d sayfada metin bulundu (%2$d sözcük).</string>
+    <string name="tiff_ocr_saved_no_text">Kaydedildi, ancak sayfalarda metin bulunamadı. PDF yalnızca resimleri içeriyor.</string>
     <string name="select">Seç</string>
     <string name="rotate_left">Sola</string>
     <string name="rotate_right">Sağa</string>
