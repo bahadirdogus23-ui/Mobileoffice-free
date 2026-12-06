@@ -184,7 +184,9 @@ object Invoices {
      */
     internal fun transform(xml: ByteArray, xslt: ByteArray): String {
         val factory = TransformerFactory.newInstance()
-        runCatching { factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+        // Secure processing also blocks extension functions; without it the design is not run
+        // at all and [html] shows the app's own layout.
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
         // Not every platform's processor knows these attributes; the resolver below covers it.
         runCatching { factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
         runCatching { factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "") }
