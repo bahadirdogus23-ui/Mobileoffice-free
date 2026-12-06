@@ -47,9 +47,10 @@ a copy of rust/mo-pdf/testdata/jspdf-form.pdf; the PDF without pages mirrors the
 file of rust/mo-pdf's `a_file_whose_pages_cannot_be_found_does_not_open` (`PdfError::NoPages`).
 
 `samples-recovery.tsv` lists what the smoke test's recovery pass edits without saving (section
-"Kurtarma"): the same seven columns, with the case `recover-xlsx`, `recover-docx` (the app is
-stopped after its recovery copy is written, the file reopened and the copy restored) or
-`discard-xlsx` (the copy thrown away instead). Separate copies again ("mo-recover-…"): the app
+"Kurtarma"): the same seven columns, with the case `recover-xlsx`, `recover-docx`, `recover-txt`,
+`recover-pdf` (the app is stopped after its recovery copy is written, the file reopened and the
+copy restored; the PDF is a copy of rust/mo-pdf/testdata/jspdf-form.pdf, whose first form field is
+filled) or `discard-xlsx` (the copy thrown away instead). Separate copies again ("mo-recover-…"): the app
 keys its recovery copies by the file's URI, so no other pass's edits can be offered back here.
 
 `features/` holds the files of the smoke test's "Yeni özellikler" pass (new features), which puts them
@@ -806,6 +807,9 @@ RECOVERY_CASES = [
     ("mo-recover-xlsx.xlsx", XLSX_MIME, "recover-xlsx", "recover-xlsx"),
     ("mo-recover-docx.docx", DOCX_MIME, "recover-docx", "recover-docx"),
     ("mo-discard-xlsx.xlsx", XLSX_MIME, "discard-xlsx", "discard-xlsx"),
+    # Last, so a late run skips these before the older cases.
+    ("mo-recover-txt.txt", "text/plain", "recover-txt", "recover-txt"),
+    ("mo-recover-pdf.pdf", "application/pdf", "recover-pdf", "recover-pdf"),
 ]
 
 
@@ -814,6 +818,9 @@ def make_recovery_samples(out):
     make_xlsx(out / "mo-recover-xlsx.xlsx")
     make_docx(out / "mo-recover-docx.docx")
     make_xlsx(out / "mo-discard-xlsx.xlsx")
+    make_txt(out / "mo-recover-txt.txt")
+    # An AcroForm with a text field first: the recovery pass fills it and does not save.
+    shutil.copyfile(REPO / "rust/mo-pdf/testdata/jspdf-form.pdf", out / "mo-recover-pdf.pdf")
     return [(name, mime, "filter", "viewer", "small", step, case) for name, mime, step, case in RECOVERY_CASES]
 
 

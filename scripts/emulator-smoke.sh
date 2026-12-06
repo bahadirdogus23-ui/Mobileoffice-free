@@ -128,6 +128,16 @@
 #     only the prompt, "Restore" and "Save" are checked.
 #   - discard-xlsx: the same cell edit, then "Discard": the formula bar shows A1's old text and
 #     there is no "Save"; a third cold start must not offer anything (the copy was deleted).
+#   - recover-txt: the save pass's text edit without "Save" ("Edit", the word typed; the top bar's
+#     "Save" must be enabled), then a copy written after the edit is waited for, as for Word.
+#     After "Restore" the editor's field must hold the typed word and "Save" must be enabled (the
+#     draft differs from the file).
+#   - recover-pdf (a copy of jspdf-form.pdf): the save pass's form fill ("Fill in form", the word
+#     typed into the first field, "Apply"; the top bar's "Save" must come up: only an edited PDF
+#     has it), not saved. After "Restore" "Save" must be in the top bar again, and "Fill in form"
+#     must show the typed word in the first field (closed with "Cancel"; without the sheet only
+#     "Save" is checked).
+#   The text and PDF cases come last in samples-recovery.tsv, so a late run skips them first.
 # In every case the opened file must keep its bytes (nothing was saved; recovery never writes
 # over the file by itself) and nothing may appear next to it. On a failure the app's
 # "BadoRecovery" log lines for the file are added to the detail. A UI path that cannot be found
@@ -325,6 +335,8 @@ RESTORE_LABELS=("Restore" "Geri yükle")
 DISCARD_LABELS=("Discard" "Sil")
 SEARCH_LABELS=("Search" "Ara")
 NO_MATCH_TEXTS=("None" "Yok")
+# The PDF form sheet's "Cancel" (cancel), to close it after the restored field was read.
+CANCEL_LABELS=("Cancel" "İptal")
 RECOVERY_LOG_TAG=BadoRecovery
 # The PDF screen's drawing tool (annotate), for the last store screenshot.
 ANNOTATE_LABELS=("Write & draw" "Yaz ve çiz")
@@ -1723,9 +1735,9 @@ block_slides() {
 # app_log TAG [TEXT]: the app's last logcat lines with TAG (those containing TEXT), on one line.
 app_log() { sh_adb logcat -d -s "$1:*" 2> /dev/null | grep -F -- "${2:-}" | tail -n 6 | tr '\n' ' ' || true; }
 
-# text_edit STEP: "Edit", a tap in the text (below it: the caret goes to the end), the word typed,
-# "Save". Status 1 (and a SKIP) when a step is not there.
-text_edit() {
+# text_type STEP: "Edit", a tap in the text (below it: the caret goes to the end), the word typed
+# and seen in the field. Status 1 (and a SKIP) when a step is not there.
+text_type() {
     local step=$1 xml="$OUT/$1.window.xml" at typed
     tap_label "$step" center-exact "${EDIT_LABELS[@]}" || { save_outcome SKIP "no \"Edit\" on the text screen"; return 1; }
     sleep 2
@@ -1738,6 +1750,12 @@ text_edit() {
     ui_dump "$xml" || true
     typed=$(field_text "$step")
     [[ "$typed" == *"$TYPED_WORD"* ]] || { save_outcome SKIP "the typed \"$TYPED_WORD\" did not reach the text field"; return 1; }
+}
+
+# text_edit STEP: text_type, then "Save". Status 1 (and a SKIP) when a step is not there.
+text_edit() {
+    local step=$1
+    text_type "$step" || return 1
     tap_label "$step" center-exact "${SAVE_LABELS[@]}" || { save_outcome SKIP "no \"Save\" while editing"; return 1; }
     save_note "typed \"$TYPED_WORD\", tapped Save"
 }
@@ -2298,6 +2316,39 @@ recovery_word_edit() {
     return 1
 }
 
+# recovery_text_edit STEP: the save pass's text edit without "Save": "Edit", the word typed into
+# the text; the top bar's "Save" must be enabled (only a changed draft enables it). Status 1 (and a
+# SKIP) when it is not.
+recovery_text_edit() {
+    local step=$1
+    text_type "$step" || return 1
+    if ! wait_label "$step" 5 enabled "${SAVE_LABELS[@]}"; then
+        save_outcome SKIP "no enabled \"Save\" in the top bar after typing \"$TYPED_WORD\": the draft did not count as changed"
+        return 1
+    fi
+    save_note "typed \"$TYPED_WORD\" after \"Edit\", not saved: \"Save\" enabled in the top bar"
+}
+
+# recovery_pdf_edit STEP: the save pass's form fill without saving: "Fill in form", the word typed
+# into the form's first field (a text field), "Apply"; the top bar's "Save" must come up enabled
+# (only an edited PDF has it). Status 1 (and a SKIP) when a step is not there.
+recovery_pdf_edit() {
+    local step=$1 xml="$OUT/$1.window.xml" at typed
+    pdf_tool "$step" "${FORM_FILL_LABELS[@]}" || { save_outcome SKIP "no \"Fill in form\" in the PDF tool bar (on screen: $(ui_labels "$xml"))"; return 1; }
+    wait_label "$step" 15 exact "${APPLY_LABELS[@]}" || { save_outcome SKIP "the form sheet (\"Apply\") did not come up after \"Fill in form\""; return 1; }
+    at=$(ui_query "$xml" field-center) || { save_outcome SKIP "no text field in the form sheet"; return 1; }
+    tap_at "$at"
+    sleep 1
+    sh_adb input text "$TYPED_WORD"
+    sleep 1
+    ui_dump "$xml" || true
+    typed=$(field_text "$step")
+    [[ "$typed" == *"$TYPED_WORD"* ]] || { save_outcome SKIP "the typed \"$TYPED_WORD\" did not reach the form's first field (it shows \"$typed\")"; return 1; }
+    tap_label "$step" center-enabled "${APPLY_LABELS[@]}" || { save_outcome SKIP "no enabled \"Apply\" in the form sheet"; return 1; }
+    wait_label "$step" 20 enabled "${SAVE_LABELS[@]}" || { save_outcome SKIP "no enabled \"Save\" in the top bar after \"Apply\": the form was not filled"; return 1; }
+    save_note "\"Fill in form\", typed \"$TYPED_WORD\" into its first field, \"Apply\", not saved: \"Save\" in the top bar"
+}
+
 # recovery_wait_copy MARK NAME: waits at least RECOVERY_WAIT s, and until the app logged the
 # recovery copy of NAME as written (at most 25 s); notes which.
 recovery_wait_copy() {
@@ -2358,6 +2409,65 @@ recovery_restored_sheet() {
         fi
         sleep 1
     done
+}
+
+# recovery_restored_text STEP: after "Restore" the editor's field must hold the typed word (the
+# draft comes back into editing) and the top bar's "Save" must be enabled (the draft differs from
+# the file); status 1 when not within 15 s. R_DETAIL says what was seen.
+recovery_restored_text() {
+    local step=$1 xml="$OUT/$1.window.xml" deadline shown="" has_word=0
+    deadline=$(($(date +%s) + 15))
+    while :; do
+        if ui_dump "$xml"; then
+            shown=$(field_text "$step")
+            has_word=0
+            if [[ "$shown" == *"$TYPED_WORD"* ]]; then has_word=1; fi
+            if [ "$has_word" = 1 ] && ui_query "$xml" enabled "${SAVE_LABELS[@]}"; then
+                R_DETAIL="the editor holds \"$TYPED_WORD\" again, \"Save\" enabled in the top bar"
+                return 0
+            fi
+        fi
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            if [ "$has_word" = 1 ]; then
+                R_DETAIL="the editor holds \"$TYPED_WORD\" after \"Restore\", but the top bar has no enabled \"Save\" (the draft does not count as changed)"
+            elif [ -z "$shown" ]; then
+                R_DETAIL="no text field with the restored draft within 15 s of \"Restore\" (on screen: $(ui_labels "$xml"))"
+            else
+                R_DETAIL="the editor's text lacks the typed \"$TYPED_WORD\" after \"Restore\": the edit did not come back"
+            fi
+            return 1
+        fi
+        sleep 1
+    done
+}
+
+# recovery_restored_pdf STEP: after "Restore" the top bar must show an enabled "Save" (only an
+# edited PDF has it; status 1 when it does not within 20 s); then "Fill in form" again: its first
+# field must show the typed word (status 1 when it shows something else). Without the form sheet
+# only "Save" is checked. The sheet is closed with "Cancel". R_DETAIL says what was seen.
+recovery_restored_pdf() {
+    local step=$1 xml="$OUT/$1.window.xml" shown
+    if ! wait_label "$step" 20 enabled "${SAVE_LABELS[@]}"; then
+        R_DETAIL="no enabled \"Save\" in the top bar within 20 s of \"Restore\": the copy was not opened as an edited document"
+        return 1
+    fi
+    R_DETAIL="\"Save\" in the top bar (the document counts as edited)"
+    if ! pdf_tool "$step" "${FORM_FILL_LABELS[@]}" || ! wait_label "$step" 15 exact "${APPLY_LABELS[@]}"; then
+        R_DETAIL="$R_DETAIL; the form sheet could not be opened again, so the restored field was not checked"
+        return 0
+    fi
+    if ! ui_query "$xml" field-center > /dev/null; then
+        R_DETAIL="$R_DETAIL; no text field in the form sheet, so the restored field was not checked"
+        tap_label "$step" center-exact "${CANCEL_LABELS[@]}" || true
+        return 0
+    fi
+    shown=$(field_text "$step")
+    tap_label "$step" center-exact "${CANCEL_LABELS[@]}" || true
+    if [[ "$shown" != *"$TYPED_WORD"* ]]; then
+        R_DETAIL="$R_DETAIL, but the form's first field shows \"$shown\", not the typed \"$TYPED_WORD\": the copy lacks the edit"
+        return 1
+    fi
+    R_DETAIL="$R_DETAIL; the form's first field shows \"$TYPED_WORD\" again"
 }
 
 # recovery_restored_word STEP: after "Restore" the top bar must show "Save" (status 1 when it does
@@ -2498,6 +2608,10 @@ recovery_case() {
             recover-docx)
                 if recovery_word_edit "$step"; then recovery_wait_settled "$(log_mark)" "$name"; fi
                 ;;
+            recover-txt)
+                if recovery_text_edit "$step"; then recovery_wait_settled "$(log_mark)" "$name"; fi
+                ;;
+            recover-pdf) recovery_pdf_edit "$step" || true ;;
             *) save_outcome SKIP "unknown case \"$case\" in samples-recovery.tsv" ;;
         esac
     fi
@@ -2525,6 +2639,10 @@ recovery_case() {
                 save_outcome SKIP "the prompt's \"Restore\" could not be tapped"
             elif [ "$case" = recover-xlsx ]; then
                 if recovery_restored_sheet "$step"; then save_outcome PASS "\"Restore\": $R_DETAIL"; else save_outcome FAIL "$R_DETAIL"; fi
+            elif [ "$case" = recover-txt ]; then
+                if recovery_restored_text "$step"; then save_outcome PASS "\"Restore\": $R_DETAIL"; else save_outcome FAIL "$R_DETAIL"; fi
+            elif [ "$case" = recover-pdf ]; then
+                if recovery_restored_pdf "$step"; then save_outcome PASS "\"Restore\": $R_DETAIL"; else save_outcome FAIL "$R_DETAIL"; fi
             elif ! recovery_restored_word "$step"; then
                 save_outcome FAIL "$R_DETAIL"
             elif [ "$W_FOUND" = no ]; then
@@ -3996,7 +4114,8 @@ finish() {
                 "at least ${RECOVERY_WAIT} s), end the app with \`am force-stop\` (no onStop: like a crash or the system" \
                 "ending it), then open the same file again: the recovery prompt must come up. *recover-*: \"Restore\" must" \
                 "bring the edit back (the formula bar shows the typed number; for Word, \"Save\" in the top bar and the" \
-                "viewer's search finds the typed word). *discard-*: \"Discard\" must show the file as it is and the next" \
+                "viewer's search finds the typed word; for text, the editor holds the typed word and \"Save\" is enabled;" \
+                "for PDF, \"Save\" in the top bar and the form's first field shows the typed word). *discard-*: \"Discard\" must show the file as it is and the next" \
                 "open must offer nothing. Every case: the opened file keeps its bytes and nothing appears next to it." \
                 "Pass: $(((${RECOVERY_ENDED:-$(date +%s)} - ${RECOVERY_STARTED:-$(date +%s)}) / 60)) min."
         fi
