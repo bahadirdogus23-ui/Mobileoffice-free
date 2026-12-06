@@ -3,12 +3,14 @@
 //! (see `edit.rs`), so the app carries neither the editing engine nor its media decoders.
 
 mod edit;
+mod find;
 mod fonts;
 mod odp;
 mod ppt;
 mod table;
 mod table_styles;
 pub use edit::{ObjectKind, ObjectStyle, SlideObject, TextShape};
+pub use find::FindHit;
 pub use table::{BorderSet, CellFormat, CellRange, CellState, TableCells, TableEdit, TableInfo, TableStyleChoice};
 pub use table_styles::{BUILTINS as TABLE_STYLES, PREVIEW_COLS, PREVIEW_ROWS, PreviewCell, TableOptions};
 
@@ -194,6 +196,22 @@ impl DeckDoc {
     /// The shapes with text on `slide`, with their boxes in points (for tapping on them).
     pub fn text_shapes(&self, slide: u32) -> Result<Vec<TextShape>, DeckError> {
         edit::text_shapes(&self.pres, slide as usize)
+    }
+
+    /// Where `query` is found on the slides (shapes, table cells, grouped shapes, then speaker
+    /// notes), with Turkish folding: "sirket" finds "Şirket". At most `max` places.
+    pub fn find(&self, query: &str, max: u32) -> Vec<FindHit> {
+        find::find(&self.pres, query, max as usize)
+    }
+
+    /// Every place [`DeckDoc::find`] finds `query` made to read `with`, as one change (one undo
+    /// step); the text around keeps its formatting. Returns how many places changed (0 changes
+    /// nothing and leaves nothing to undo).
+    pub fn replace_all(&mut self, query: &str, with: &str) -> Result<u32, DeckError> {
+        if find::find(&self.pres, query, 1).is_empty() {
+            return Ok(0);
+        }
+        self.change(|p| Ok(find::replace_all(p, query, with) as u32))
     }
 
     /// Makes shape `id`'s text on `slide` read `text`, keeping the formatting of what stays.
@@ -417,6 +435,8 @@ impl DeckDoc {
     }
 }
 
+#[cfg(test)]
+mod find_tests;
 #[cfg(test)]
 mod robustness;
 #[cfg(test)]
