@@ -487,9 +487,11 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
                     runCatching {
                         requireAppliedRedactions(editor())
                         check(sourceRevision == c.revision) { getApplication<Application>().getString(R.string.pdf_preview_changed) }
+                        // Never over the opened file, which the engine reads as it goes.
+                        check(!FileOps.sameFile(app, dest, source)) { app.getString(R.string.pdf_save_over_opened) }
+                        val destName = runCatching { FileInfo.of(app.contentResolver, dest).name }.getOrDefault(name)
                         // Copied in chunks: the copy never sits whole in the Java heap.
-                        val out = app.contentResolver.openOutputStream(dest, "wt") ?: error("cannot write")
-                        out.use { o -> c.file.inputStream().use { it.copyTo(o, COPY_BUFFER) } }
+                        SafeSave.writeStream(app, dest, destName) { o -> c.file.inputStream().use { it.copyTo(o, COPY_BUFFER) } }
                     }
                 } finally {
                     c.file.delete()
@@ -703,7 +705,16 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
      */
     private fun writeInto(dest: Uri, block: (Int) -> ULong): Long {
         val app = getApplication<Application>()
-        check(dest != source) { "the opened file is never written" }
+        // The engine reads the opened file as it goes: it is never written, whatever address the
+        // system's "Save as" returns for it.
+        check(!FileOps.sameFile(app, dest, source)) { app.getString(R.string.pdf_save_over_opened) }
+        val name = runCatching { FileInfo.of(app.contentResolver, dest).name }.getOrDefault("document.pdf")
+        // A file the person chose to replace is kept first, and offered back if the write fails.
+        return SafeSave.guarded(app, dest, name) { opened -> writeIntoUnguarded(app, dest, opened, block) }
+    }
+
+    /** [writeInto] without the checks; [opened] is called once [dest] is open for writing (and so emptied). */
+    private fun writeIntoUnguarded(app: Application, dest: Uri, opened: () -> Unit, block: (Int) -> ULong): Long {
         val direct = try {
             app.contentResolver.openFileDescriptor(dest, "wt")
         } catch (e: SecurityException) {
@@ -711,12 +722,16 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         } catch (_: Exception) {
             null
         }
-        if (direct != null) return direct.use { block(it.fd).toLong() }
+        if (direct != null) {
+            opened()
+            return direct.use { block(it.fd).toLong() }
+        }
         val dir = File(app.cacheDir, OUT_DIR).apply { mkdirs() }
         val tmp = File(dir, "out.pdf")
         try {
             val size = writeFd(tmp, block).toLong()
             val out = app.contentResolver.openOutputStream(dest, "wt") ?: error("cannot write")
+            opened()
             out.use { o -> tmp.inputStream().use { it.copyTo(o, COPY_BUFFER) } }
             return size
         } finally {
@@ -738,7 +753,7 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     /** Why saving failed, for the person. */
     private fun saveFailed(e: Throwable): String {
         val app = getApplication<Application>()
-        return if (e.isOutOfMemory()) app.getString(R.string.pdf_out_of_memory) else app.getString(R.string.save_failed, e.message ?: "")
+        return if (e.isOutOfMemory()) app.getString(R.string.pdf_out_of_memory) else SafeSave.failedText(app, e)
     }
 
     /** What the engine repaired to open [doc], for the person; null for a sound file. Engine thread. */

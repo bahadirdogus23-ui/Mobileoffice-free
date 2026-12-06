@@ -1,6 +1,7 @@
 package org.mobileofficefree.app
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,6 +55,10 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
     var crashReport by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { Diagnostics.takeCrashReport(context) }?.let { crashReport = it }
+    }
+    // Originals kept before saves (SafeSave) go once old, also when nothing is saved for a while.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { runCatching { OriginalBackups.store(context).prune(System.currentTimeMillis()) } }
     }
     // The kept update offer, old downloads and the daily update check (off the main thread; ADR-0007).
     LaunchedEffect(Unit) { UpdateController.start(context) }
@@ -304,6 +310,49 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
                     TextButton(onClick = { crashReport = null }) { Text(stringResource(R.string.close)) }
                 }
             },
+        )
+    }
+    // A save that failed partway over a file whose original SafeSave kept: offered back.
+    val backupElsewhere = rememberLauncherForActivityResult(CreateFile()) { dest ->
+        val failed = OriginalBackups.offered
+        if (dest != null && failed != null) {
+            scope.launch {
+                val written = withContext(Dispatchers.IO) { runCatching { OriginalBackups.saveCopy(context, failed, dest) } }
+                notice = written.fold(
+                    onSuccess = { resources.getString(R.string.saved) },
+                    onFailure = { resources.getString(R.string.save_failed, it.message ?: it.javaClass.simpleName) },
+                )
+                if (written.isSuccess) OriginalBackups.dismiss()
+            }
+        }
+    }
+    OriginalBackups.offered?.let { failed ->
+        BackupOfferDialog(
+            name = failed.name,
+            onRestore = {
+                OriginalBackups.dismiss()
+                scope.launch {
+                    val restored = withContext(Dispatchers.IO) { runCatching { OriginalBackups.restore(context, failed) } }
+                    notice = restored.fold(
+                        onSuccess = { resources.getString(R.string.backup_restored) },
+                        onFailure = { resources.getString(R.string.backup_restore_failed, it.message ?: it.javaClass.simpleName) },
+                    )
+                    // Still not back: the offer stays.
+                    if (restored.isFailure) OriginalBackups.offer(failed.dest, failed.name, failed.backup)
+                }
+            },
+            onSaveElsewhere = {
+                backupElsewhere.launch(CreateFile.Request(failed.name, Share.mimeFromName(failed.name) ?: "application/octet-stream", near = failed.dest))
+            },
+            onShare = {
+                val shared = runCatching { FileProvider.getUriForFile(context, ArchiveFiles.authority(context), failed.backup) }.getOrNull()
+                if (shared == null) {
+                    notice = resources.getString(R.string.share_failed)
+                } else {
+                    Share.file(context, shared, failed.name)
+                }
+            },
+            onClose = { OriginalBackups.dismiss() },
         )
     }
     if (sheet.importNotes.isNotEmpty()) {

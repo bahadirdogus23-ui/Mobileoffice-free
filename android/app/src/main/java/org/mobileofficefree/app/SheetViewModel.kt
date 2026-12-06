@@ -986,18 +986,21 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveTo(uri: Uri) {
-        val resolver = getApplication<Application>().contentResolver
+        val app = getApplication<Application>()
+        val resolver = app.contentResolver
         val owner = doc ?: return
-        if (truncated && uri == source) {
-            // Never over the file a sheet was cut from: the rows after the cut would be lost.
-            closeAfterSave = false
-            message = text(if (rowsCut) R.string.save_over_truncated else R.string.save_over_incomplete)
-            return
-        }
+        val opened = source
         val wasTruncated = rowsCut
         val revision = editRevision
         val shouldClose = closeAfterSave
         viewModelScope.launch {
+            // Never over the file a sheet was cut from: the rows after the cut would be lost. The
+            // same file may come back from "Save as" under another address than it was opened by.
+            if (truncated && opened != null && (uri == opened || withContext(Dispatchers.IO) { FileOps.sameFile(app, uri, opened) })) {
+                closeAfterSave = false
+                message = text(if (rowsCut) R.string.save_over_truncated else R.string.save_over_incomplete)
+                return@launch
+            }
             val result = withContext(engine) {
                 if (doc !== owner) return@withContext null
                 runCatching {
@@ -1005,8 +1008,8 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                     val name = displayName(resolver, uri)
                     val bytes = Measurements.time("Excel: kaydetme") { d.save(name) }
                     Diagnostics.event("Excel kaydedildi: ${bytes.size / 1024} KB")
-                    // "wt" truncates: without it some providers leave the old file's tail behind.
-                    resolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("cannot write")
+                    // The whole file ("wt"), its original kept first (see SafeSave).
+                    SafeSave.write(app, uri, name, bytes)
                     // A new .xlsx/.xlsm holds the whole workbook as it is now: the session goes on
                     // in it (as Office does after "Save as"), so the next "Save" writes over it.
                     val continues = uri != source && writesInPlace(name) && !ArchiveFiles.isCacheCopy(getApplication(), uri)
@@ -1018,7 +1021,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             val completed = result ?: return@launch
             message = completed.fold(
                 onSuccess = { text(if (wasTruncated) R.string.saved_truncated else R.string.saved) },
-                onFailure = { text(R.string.save_failed, it.message ?: "") },
+                onFailure = { SafeSave.failedText(app, it) },
             )
             if (completed.isSuccess && revision == editRevision) source?.let(recovery::clear)
             completed.getOrNull()?.let { name -> continueIn(uri, name) }

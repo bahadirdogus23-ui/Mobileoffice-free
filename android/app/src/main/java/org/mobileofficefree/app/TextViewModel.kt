@@ -380,7 +380,8 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
                     android.util.Log.i(LOG_TAG, "save: encoding ${text.length} chars")
                     val bytes = encodeInPlace(withLineEnds(text, s.crlf), s.encoding)
                     android.util.Log.i(LOG_TAG, "save: writing ${bytes.size} bytes to ${s.uri}")
-                    app.contentResolver.openOutputStream(s.uri, "wt")?.use { it.write(bytes) } ?: error("cannot write")
+                    // The whole file ("wt"), its original kept first (see SafeSave).
+                    SafeSave.write(app, s.uri, s.fileName, bytes)
                     android.util.Log.i(LOG_TAG, "save: written")
                     stateFor(s.uri, s.fileName, text, s.encoding, truncated = false, crlf = s.crlf)
                 }
@@ -416,10 +417,19 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
         afterSaveAs = null
         busy = true
         viewModelScope.launch {
+            // A file shown cut short is never written over with the cut text, whatever address
+            // "Save as" returns for it.
+            val overCut = s.truncated && withContext(Dispatchers.IO) { FileOps.sameFile(app, uri, s.uri) }
+            if (overCut) {
+                busy = false
+                notice = app.getString(R.string.save_over_incomplete)
+                return@launch
+            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val bytes = encoding.encode(withLineEnds(text, s.crlf))
-                    app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("cannot write")
+                    val name = runCatching { FileInfo.of(app.contentResolver, uri).name }.getOrDefault(s.fileName)
+                    SafeSave.write(app, uri, name, bytes)
                 }
             }
             busy = false
@@ -473,7 +483,7 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         return when (e) {
             is UnencodableText -> app.getString(R.string.text_unencodable, e.char ?: "?", e.encoding)
-            else -> app.getString(R.string.save_failed, e.message ?: e.javaClass.simpleName)
+            else -> SafeSave.failedText(app, e)
         }
     }
 

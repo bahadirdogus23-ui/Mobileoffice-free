@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.mobileofficefree.engine.DocTable
@@ -600,18 +601,20 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
         val d = doc ?: return
         val app = getApplication<Application>()
         android.util.Log.i(SAVE_LOG_TAG, "Slides save requested: $name, over the opened file=${dest == source}, read whole=${!incomplete}")
-        if (incomplete && dest == source) {
-            // Never over a file DeckCraft did not read whole: what it left out would be lost.
-            android.util.Log.i(SAVE_LOG_TAG, "Slides save refused: $name was not read whole")
-            tell(app.getString(R.string.save_over_incomplete))
-            return
-        }
+        val opened = source
         viewModelScope.launch {
+            // Never over a file DeckCraft did not read whole: what it left out would be lost. The
+            // same file may come back from "Save as" under another address than it was opened by.
+            if (incomplete && opened != null && (dest == opened || withContext(Dispatchers.IO) { FileOps.sameFile(app, dest, opened) })) {
+                android.util.Log.i(SAVE_LOG_TAG, "Slides save refused: $name was not read whole")
+                tell(app.getString(R.string.save_over_incomplete))
+                return@launch
+            }
             val result = withContext(engine) {
                 runCatching {
                     val bytes = Measurements.time("Sunu: kaydetme") { d.save(name) }
                     Diagnostics.event("Sunu kaydedildi: ${bytes.size / 1024} KB")
-                    app.contentResolver.openOutputStream(dest, "wt")?.use { it.write(bytes) } ?: error("cannot write")
+                    SafeSave.write(app, dest, name, bytes)
                     android.util.Log.i(SAVE_LOG_TAG, "Slides save written: $name, ${bytes.size} bytes")
                     newOpenedFile(dest, name, bytes.size.toLong())
                 }
@@ -623,7 +626,7 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
                 result.getOrNull()?.let { (shown, size) -> continueIn(dest, shown, size) }
                 then()
             }
-            tell(result.fold(onSuccess = { app.getString(R.string.saved) }, onFailure = { app.getString(R.string.save_failed, it.message ?: "") }))
+            tell(result.fold(onSuccess = { app.getString(R.string.saved) }, onFailure = { SafeSave.failedText(app, it) }))
         }
     }
 

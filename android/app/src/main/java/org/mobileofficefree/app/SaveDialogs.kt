@@ -153,6 +153,35 @@ internal fun SaveLossDialog(
     )
 }
 
+/**
+ * After a write over the file [name] failed partway (see [SafeSave]): the file may be cut short,
+ * and the app kept the original. Offers putting it back ([onRestore]), saving it elsewhere
+ * ([onSaveElsewhere]), sharing it ([onShare]) and closing ([onClose], also a tap outside or Back;
+ * the original stays kept for a while).
+ */
+@Composable
+internal fun BackupOfferDialog(
+    name: String,
+    onRestore: () -> Unit,
+    onSaveElsewhere: () -> Unit,
+    onShare: () -> Unit,
+    onClose: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.backup_title)) },
+        text = { Text(stringResource(R.string.backup_body, name)) },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Button(onClick = onRestore) { Text(stringResource(R.string.backup_restore)) }
+                OutlinedButton(onClick = onSaveElsewhere) { Text(stringResource(R.string.backup_save_elsewhere)) }
+                TextButton(onClick = onShare) { Text(stringResource(R.string.share)) }
+                TextButton(onClick = onClose) { Text(stringResource(R.string.close)) }
+            }
+        },
+    )
+}
+
 /** What a file with extension [ext] is called for the person: "old Excel (.xls)", "CSV (.csv)"… */
 @Composable
 private fun formatName(ext: String): String {

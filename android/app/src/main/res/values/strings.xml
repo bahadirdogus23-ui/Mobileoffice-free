@@ -9,6 +9,14 @@
     <string name="save_as">Save as…</string>
     <string name="saved">Saved</string>
     <string name="save_failed">Could not save: %1$s</string>
+    <string name="save_failed_backup_kept">The file as it was before saving is kept in the app; you can put it back.</string>
+    <string name="backup_title">Saving did not finish</string>
+    <string name="backup_body">Writing “%1$s” stopped partway, so that file may now be incomplete. The app kept a copy of it as it was before saving, and your changes are still open here.</string>
+    <string name="backup_restore">Put the original back</string>
+    <string name="backup_save_elsewhere">Save the original elsewhere…</string>
+    <string name="backup_restored">The original is back in place.</string>
+    <string name="backup_restore_failed">Could not put the original back: %1$s. The copy is still kept in the app.</string>
+    <string name="pdf_save_over_opened">this is the open PDF; choose another file name</string>
     <string name="open_failed">Could not open the file: %1$s</string>
     <string name="formula_hint">Value or formula</string>
     <string name="cell_update_failed">Could not change the cell: %1$s</string>

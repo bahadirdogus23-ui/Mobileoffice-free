@@ -291,7 +291,7 @@ Toplam: v1.0'da **45'ten fazla uzantı**.
 | Arama: dosya adı (P0); belge içi tam metin araması için yerel dizin (P1) | P0/P1 | 1/4 |
 | Yeni oluştur: boş veya şablondan Belge, Tablo, Sunum; ayrıca Tara ve PDF birleştir | P0 | 2–3 |
 | Kaydetme: yerinde kaydet (yazma izni varsa), "kopya olarak kaydet", "farklı biçimde kaydet" | P0 | 1–3 |
-| Otomatik kayıt, çökme kurtarma, ilk düzenlemede orijinalin yedeği | P0 | 2–3 |
+| Otomatik kayıt, çökme kurtarma, ilk düzenlemede orijinalin yedeği (her yerinde kayıttan önce, [ADR-0008](adr/0008-kaydetmeden-once-orijinalin-yedegi.md)) | P0 | 2–3 |
 | **Kayıp uyarısı:** motorun desteklemediği öğeler kaydederken kaybolacaksa önceden uyarı | P0 | 3 |
 | Dönüştürme merkezi: Office→PDF, PDF→görsel/metin/DOCX, görseller→PDF, DWG/DXF→PDF/PNG, UDF→PDF/DOCX, CSV↔XLSX | P0/P1 | 2–4 |
 | Yazdırma (Android yazdırma servisi) ve paylaşma (orijinal ya da PDF olarak) | P0 | 1 |

@@ -103,6 +103,68 @@ object FileOps {
         else -> pathOf(context, uri)?.takeIf { it.isFile }?.let { mediaUriFor(context, it) }
     }
 
+    /**
+     * Everything the app can learn about where the file at [uri] is (paths, MediaStore record,
+     * name and size), for [sameFile]. Queries providers: call off the main thread.
+     */
+    internal fun identity(context: Context, uri: Uri): FileIdentity {
+        val paths = LinkedHashSet<String>()
+        val ids = LinkedHashSet<Long>()
+        val rawPaths = ArrayList<String>()
+        fun addPath(path: String?) {
+            if (path.isNullOrBlank()) return
+            rawPaths += path
+            paths += normalizedPath(path)
+            // Symbolic links (/sdcard → /storage/emulated/0) resolved by the system.
+            runCatching { File(path).canonicalPath }.getOrNull()?.let { paths += normalizedPath(it) }
+        }
+        fun addMedia(media: Uri) {
+            runCatching { ContentUris.parseId(media) }.getOrNull()?.takeIf { it >= 0 }?.let { ids += it }
+            addPath(pathOf(context, media)?.path)
+        }
+        addPath(pathOf(context, uri)?.path)
+        if (isDocument(context, uri)) {
+            val target = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()?.let { documentTarget(uri.authority, it) }
+            addPath(target?.path)
+            target?.mediaId?.let { addMedia(ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), it)) }
+        }
+        mediaFor(context, uri)?.let { addMedia(it) }
+        if (ids.isEmpty()) {
+            rawPaths.firstOrNull()?.let { File(it) }?.takeIf { it.isFile }?.let { mediaUriFor(context, it) }?.let { addMedia(it) }
+        }
+        var name: String? = null
+        var size: Long? = null
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    name = c.getString(0)
+                    if (!c.isNull(1)) size = c.getLong(1)
+                }
+            }
+        }
+        if (uri.scheme == "file") {
+            uri.path?.let { File(it) }?.takeIf { it.isFile }?.let {
+                name = it.name
+                size = it.length()
+            }
+        }
+        return FileIdentity(uri.toString(), paths, ids, name, size)
+    }
+
+    /**
+     * Whether [a] and [b] are addresses of the same file (the home list's MediaStore or `file://`
+     * address and the storage document "Save as" returns for that file, say). Errs on "same"
+     * when it cannot tell (see [sameFileIdentity]) and when a lookup fails. Queries providers
+     * unless the addresses are equal: call off the main thread.
+     */
+    fun sameFile(context: Context, a: Uri, b: Uri?): Boolean {
+        if (b == null) return false
+        if (a == b) return true
+        val same = runCatching { sameFileIdentity(identity(context, a), identity(context, b)) }.getOrDefault(true)
+        log("same file? $a / $b: $same")
+        return same
+    }
+
     /** Asks MediaStore to index [paths] again (a removed path drops out) and waits a little for the new addresses. */
     internal fun scan(context: Context, paths: List<String>): Map<String, Uri> {
         if (paths.isEmpty()) return emptyMap()
@@ -247,13 +309,11 @@ object FileOps {
 
     // --- Copy ------------------------------------------------------------------------------
 
-    private fun copyBytes(context: Context, from: Uri, to: Uri) {
-        require(from != to) { "same file" }
+    private fun copyBytes(context: Context, from: Uri, to: Uri, name: String) {
+        require(!sameFile(context, from, to)) { "same file" }
         val input = context.contentResolver.openInputStream(from) ?: error("no data")
-        input.use { i ->
-            val output = context.contentResolver.openOutputStream(to, "wt") ?: error("cannot write")
-            output.use { i.copyTo(it) }
-        }
+        // Through SafeSave: a file the person chose to replace in the system's "Save" is kept first.
+        input.use { i -> SafeSave.writeStream(context, to, name) { i.copyTo(it) } }
     }
 
     /** Copies the file at [uri] (named [name]) to "<name> (copy word).ext" next to it. */
@@ -291,7 +351,7 @@ object FileOps {
                 val dest = runCatching { context.contentResolver.insert(MediaStore.Files.getContentUri("external"), values) }.getOrNull()
                 if (dest != null) {
                     try {
-                        copyBytes(context, uri, dest)
+                        copyBytes(context, uri, dest, copyName)
                         context.contentResolver.update(dest, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
                         return FileOutcome.Done(dest, displayName(context, dest) ?: copyName)
                     } catch (_: Exception) {
@@ -309,7 +369,7 @@ object FileOps {
                 val dest = runCatching { DocumentsContract.createDocument(context.contentResolver, parent.first, mime, copyName) }.getOrNull()
                 if (dest != null) {
                     try {
-                        copyBytes(context, uri, dest)
+                        copyBytes(context, uri, dest, copyName)
                         return FileOutcome.Done(dest, displayName(context, dest) ?: copyName)
                     } catch (_: Exception) {
                         runCatching { DocumentsContract.deleteDocument(context.contentResolver, dest) }
@@ -322,7 +382,7 @@ object FileOps {
 
     /** Writes a copy of [from] to [to], a new file the person made in the system's "Save" dialog. */
     fun copyTo(context: Context, from: Uri, to: Uri, name: String): FileOutcome = try {
-        copyBytes(context, from, to)
+        copyBytes(context, from, to, name)
         FileOutcome.Done(to, displayName(context, to) ?: name)
     } catch (e: Exception) {
         FileOutcome.Failed(context.getString(R.string.file_action_failed_because, e.message ?: e.javaClass.simpleName))

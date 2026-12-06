@@ -8,6 +8,14 @@
     <string name="save_as">Farklı kaydet…</string>
     <string name="saved">Kaydedildi</string>
     <string name="save_failed">Kaydedilemedi: %1$s</string>
+    <string name="save_failed_backup_kept">Dosyanın kaydetmeden önceki hâli uygulamada saklanıyor; geri koyabilirsiniz.</string>
+    <string name="backup_title">Kayıt tamamlanamadı</string>
+    <string name="backup_body">“%1$s” yazılırken işlem yarıda kaldı; o dosya artık eksik olabilir. Uygulama dosyanın kaydetmeden önceki hâlinin bir kopyasını sakladı; değişiklikleriniz burada hâlâ açık.</string>
+    <string name="backup_restore">Orijinali geri koy</string>
+    <string name="backup_save_elsewhere">Orijinali başka yere kaydet…</string>
+    <string name="backup_restored">Orijinal yerine kondu.</string>
+    <string name="backup_restore_failed">Orijinal geri konamadı: %1$s. Kopya uygulamada saklanmaya devam ediyor.</string>
+    <string name="pdf_save_over_opened">bu, açık olan PDF; başka bir dosya adı seçin</string>
     <string name="open_failed">Dosya açılamadı: %1$s</string>
     <string name="formula_hint">Değer veya formül</string>
     <string name="cell_update_failed">Hücre değiştirilemedi: %1$s</string>

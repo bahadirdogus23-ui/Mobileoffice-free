@@ -11,6 +11,7 @@ import androidx.core.graphics.createBitmap
 import androidx.lifecycle.viewModelScope
 import java.nio.ByteBuffer
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -341,13 +342,15 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
         val d = doc ?: return
         val app = getApplication<Application>()
         android.util.Log.i(SAVE_LOG_TAG, "Word save requested: $name, over the opened file=${dest == source}, read whole=${!incomplete}")
-        if (incomplete && dest == source) {
-            // Never over a file the engine did not read whole: what it left out would be lost.
-            android.util.Log.i(SAVE_LOG_TAG, "Word save refused: $name was not read whole")
-            tell(app.getString(R.string.save_over_incomplete))
-            return
-        }
+        val opened = source
         viewModelScope.launch {
+            // Never over a file the engine did not read whole: what it left out would be lost. The
+            // same file may come back from "Save as" under another address than it was opened by.
+            if (incomplete && opened != null && (dest == opened || withContext(Dispatchers.IO) { FileOps.sameFile(app, dest, opened) })) {
+                android.util.Log.i(SAVE_LOG_TAG, "Word save refused: $name was not read whole")
+                tell(app.getString(R.string.save_over_incomplete))
+                return@launch
+            }
             if (!confirmed) {
                 val lossCheck = withContext(engine) { runCatching { d.saveLosses(name) } }
                 // A check that failed is not "nothing lost": the person is warned all the same.
@@ -370,7 +373,7 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
                 runCatching {
                     val bytes = Measurements.time("Word: kaydetme") { d.export(name) }
                     Diagnostics.event("Word kaydedildi: ${bytes.size / 1024} KB")
-                    app.contentResolver.openOutputStream(dest, "wt")?.use { it.write(bytes) } ?: error("cannot write")
+                    SafeSave.write(app, dest, name, bytes)
                     android.util.Log.i(SAVE_LOG_TAG, "Word save written: $name, ${bytes.size} bytes")
                     d.markSaved()
                     newOpenedFile(dest, name, bytes.size.toLong())
@@ -383,7 +386,7 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
                 result.getOrNull()?.let { (shown, size) -> continueIn(dest, shown, size) }
                 then()
             }
-            tell(result.fold(onSuccess = { app.getString(R.string.saved) }, onFailure = { app.getString(R.string.save_failed, it.message ?: "") }))
+            tell(result.fold(onSuccess = { app.getString(R.string.saved) }, onFailure = { SafeSave.failedText(app, it) }))
         }
     }
 
