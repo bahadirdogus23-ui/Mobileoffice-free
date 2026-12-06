@@ -16,6 +16,7 @@ import org.mobileofficefree.engine.DocTable
 import org.mobileofficefree.engine.SlideCellFormat
 import org.mobileofficefree.engine.SlideCellRange
 import org.mobileofficefree.engine.SlideCellState
+import org.mobileofficefree.engine.SlideFindHit
 import org.mobileofficefree.engine.SlideObject
 import org.mobileofficefree.engine.SlideObjectKind
 import org.mobileofficefree.engine.SlideTableEdit
@@ -707,6 +708,52 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
     suspend fun notes(slide: Int): String =
         withContext(engine) { runCatching { doc?.notes(slide.toUInt()) }.getOrNull().orEmpty() }
 
+    // Find ("Bul"): the engine's find over every slide's shapes, table cells, groups and speaker
+    // notes, with the Turkish folding of the search inside files (docs/ICERIK-ARAMA.md). The
+    // screen's search bar shows the count and steps through the matches; each match frames its
+    // shape (or cell) on its slide.
+
+    override val searchable = true
+
+    /** The matches of the last find, in the order [findText] numbered them. */
+    @Volatile private var slideHits: List<SlideFindHit> = emptyList()
+
+    /** Match [index] of the last find (its slide, shape, place in the text and a snippet), or null. */
+    fun slideHit(index: Int): SlideFindHit? = slideHits.getOrNull(index)
+
+    override fun findText(query: String): List<FoundRect> {
+        val d = doc ?: return emptyList()
+        val hits = d.findText(query, MAX_FIND.toUInt())
+        slideHits = hits
+        val size = d.slideSize()
+        return hits.mapIndexed { index, h ->
+            val slide = h.slide.toInt()
+            if (h.notes) {
+                // In the speaker notes: nothing to frame; the slide is shown (its bottom edge).
+                FoundRect(index, slide, 0f, size.height, 0f, size.height)
+            } else {
+                FoundRect(index, slide, h.x, h.y, h.x + h.width, h.y + h.height)
+            }
+        }
+    }
+
+    /**
+     * Every place find finds [find] made to read [with] ("Tümünü değiştir"), as one undo step;
+     * the text around keeps its formatting. Says how many places changed and finds again.
+     */
+    fun replaceAll(find: String, with: String) {
+        if (find.isBlank()) return
+        val app = getApplication<Application>()
+        change {
+            val n = it.replaceAll(find, with).toInt()
+            viewModelScope.launch {
+                tell(app.resources.getQuantityString(R.plurals.replaced, n, n))
+                search(query)
+            }
+            null
+        }
+    }
+
     override val exportFormats = listOf(PDF_FORMAT)
 
     override fun export(ext: String, name: String): ByteArray = doc?.exportPdf() ?: error("no document")
@@ -733,6 +780,9 @@ private const val MAX_PICTURE_PX = 2560
 
 /** New shapes' colour (Office blue), changed with Fill afterwards. */
 private const val SHAPE_BLUE = 0x4472C4u
+
+/** Find in slides stops after this many matches. */
+private const val MAX_FIND = 2_000
 
 /** How wide (pixels) a slide is drawn to cut a picked object out of it. */
 private const val LOOK_WIDTH_PX = 1080f

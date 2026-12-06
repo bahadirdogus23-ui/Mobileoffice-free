@@ -355,16 +355,13 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
         }
     }
     var showSearch by remember(state.uri) { mutableStateOf(false) }
-    // Opened from a search inside files: the engine's find opens with the words and shows the
-    // first match; a document without find (slides) names them in a small banner instead.
-    var foundElsewhere by remember(state.uri) { mutableStateOf<String?>(null) }
+    // Opened from a search inside files: the engine's find (PDF, Word, slides) opens with the
+    // words and shows the first match.
     LaunchedEffect(state.uri, vm.pendingFind) {
         val wanted = vm.takePendingFind() ?: return@LaunchedEffect
         if (vm.searchable) {
             showSearch = true
             vm.search(wanted)
-        } else {
-            foundElsewhere = wanted
         }
     }
     val hitsByPage = remember(vm.found) { vm.found.groupBy { it.page } }
@@ -498,7 +495,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     TextButton(onClick = {
                         showSearch = !showSearch
                         if (!showSearch) vm.search("")
-                    }) { Text(stringResource(R.string.search)) }
+                    }) { Text(stringResource(if (slides != null) R.string.slides_find else R.string.search)) }
                 }
                 TextButton(onClick = { showGoTo = true }) {
                     Text(
@@ -522,25 +519,12 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             },
         )
         if (pdf?.busy == true) LinearProgressIndicator(Modifier.fillMaxWidth())
-        foundElsewhere?.let { words ->
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.search_opened_no_find, words),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    BadoIconButton(BadoIcons.Close, stringResource(R.string.close), onClick = { foundElsewhere = null })
-                }
-            }
-        }
         if (showSearch) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = vm.query,
                     onValueChange = vm::search,
-                    placeholder = { Text(stringResource(R.string.search_in_text)) },
+                    placeholder = { Text(stringResource(if (slides != null) R.string.slides_find_hint else R.string.search_in_text)) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -558,6 +542,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                 BadoIconButton(BadoIcons.ChevronUp, stringResource(R.string.a11y_previous_match), onClick = { vm.nextMatch(-1) }, enabled = vm.matchCount > 0)
                 BadoIconButton(BadoIcons.ChevronDown, stringResource(R.string.a11y_next_match), onClick = { vm.nextMatch(1) }, enabled = vm.matchCount > 0)
             }
+            if (slides != null) SlideFindExtras(slides)
         }
         pdf?.textSelection?.takeIf { it.second.text.isNotBlank() }?.let { (_, sel) ->
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {

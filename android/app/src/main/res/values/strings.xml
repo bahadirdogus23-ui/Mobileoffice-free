@@ -1145,5 +1145,8 @@
     </plurals>
     <string name="search_more_passages">%1$d more places</string>
     <string name="search_fewer_passages">Show less</string>
-    <string name="search_opened_no_find">This document has no find; searched for: “%1$s”</string>
+    <string name="slides_find">Find</string>
+    <string name="slides_find_hint">Find in slides and notes</string>
+    <string name="slides_find_on_slide">Slide %1$d</string>
+    <string name="slides_find_in_notes">Slide %1$d notes</string>
 </resources>

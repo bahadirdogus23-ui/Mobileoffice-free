@@ -1144,5 +1144,8 @@
     </plurals>
     <string name="search_more_passages">%1$d yer daha</string>
     <string name="search_fewer_passages">Daha az göster</string>
-    <string name="search_opened_no_find">Bu belgede içinde bulma yok; aranan: “%1$s”</string>
+    <string name="slides_find">Bul</string>
+    <string name="slides_find_hint">Slaytlarda ve notlarda bul</string>
+    <string name="slides_find_on_slide">Slayt %1$d</string>
+    <string name="slides_find_in_notes">Slayt %1$d notları</string>
 </resources>

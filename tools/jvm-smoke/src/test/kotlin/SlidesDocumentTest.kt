@@ -83,6 +83,28 @@ class SlidesDocumentTest {
         }
     }
 
+    /** "Bul" in slides: Turkish folding, shapes, groups, table cells and notes; "Tümünü değiştir" as one undo step. */
+    @Test
+    fun findInSlidesFoldsTurkishAndReplacesAll() {
+        val pptx = File("../../rust/mo-deck/testdata/grouped-text.pptx").readBytes()
+        SlidesDocument.open(pptx).use { doc ->
+            val title = doc.findText("BASLIK", 100u).single()
+            assertEquals("Başlık", title.matched)
+            assertEquals(0u to 6u, title.start to title.end)
+            assertEquals(-1, title.row)
+            val cell = doc.findText("hucresi", 100u).single()
+            assertEquals(0 to 0, cell.row to cell.col)
+            doc.setNotes(0u, "Şirketin notu")
+            val note = doc.findText("sirketin", 100u).single()
+            assertTrue(note.notes)
+            assertEquals(2u, doc.replaceAll("madde", "öğe"))
+            assertEquals(2, doc.findText("öge", 100u).size)
+            assertEquals(0u, doc.replaceAll("yokyok", "x"))
+            assertTrue(doc.undo())
+            assertEquals(2, doc.findText("madde", 100u).size)
+        }
+    }
+
     private fun entry(zip: ByteArray, name: String): String {
         ZipInputStream(zip.inputStream()).use { z ->
             while (true) {

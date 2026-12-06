@@ -973,6 +973,33 @@ pub struct SlideText {
     pub col: i32,
 }
 
+/// One place find in slides matched (see [`SlidesDocument::find_text`]).
+#[derive(uniffi::Record)]
+pub struct SlideFindHit {
+    pub slide: u32,
+    /// The shape whose text matched (for a table cell, the table); 0 in the speaker notes.
+    pub id: u32,
+    /// For a table cell: its row and column (both -1 otherwise).
+    pub row: i32,
+    pub col: i32,
+    /// The match is in the slide's speaker notes (the box is then all 0).
+    pub notes: bool,
+    /// The shape's or cell's box in slide points.
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    /// Where the match is in the shape's text (as `text_shapes` or `notes` give it), in
+    /// characters (Unicode code points), end excluded.
+    pub start: u32,
+    pub end: u32,
+    /// A short line around the match: `before` + `matched` + `after`.
+    pub before: String,
+    /// The words as the slide writes them ("Şirket" for "sirket").
+    pub matched: String,
+    pub after: String,
+}
+
 /// A change to the look of a slide object's text or box.
 #[derive(uniffi::Enum)]
 pub enum SlideStyle {
@@ -1294,6 +1321,38 @@ impl SlidesDocument {
     /// Makes cell (`row`, `col`) of table `id` on `slide` read `text`.
     pub fn set_cell_text(&self, slide: u32, id: u32, row: u32, col: u32, text: String) -> Result<(), MoError> {
         Ok(self.doc().set_cell_text(slide, id, row, col, &text)?)
+    }
+
+    /// Where `query` is found on the slides: shapes in reading order, table cells and grouped
+    /// shapes, then speaker notes; Turkish folding as the search inside files ("sirket" finds
+    /// "Şirket"). At most `max` places.
+    pub fn find_text(&self, query: String, max: u32) -> Vec<SlideFindHit> {
+        self.doc()
+            .find(&query, max)
+            .into_iter()
+            .map(|h| SlideFindHit {
+                slide: h.slide,
+                id: h.id,
+                row: h.cell.map_or(-1, |c| c.0 as i32),
+                col: h.cell.map_or(-1, |c| c.1 as i32),
+                notes: h.notes,
+                x: h.x,
+                y: h.y,
+                width: h.w,
+                height: h.h,
+                start: h.start,
+                end: h.end,
+                before: h.before,
+                matched: h.matched,
+                after: h.after,
+            })
+            .collect()
+    }
+
+    /// Every place [`SlidesDocument::find_text`] finds `query` made to read `with`, as one undo
+    /// step, the text around keeping its formatting. Returns how many places changed.
+    pub fn replace_all(&self, query: String, with: String) -> Result<u32, MoError> {
+        Ok(self.doc().replace_all(&query, &with)?)
     }
 
     /// The objects on `slide` that can be moved, front-most last.
