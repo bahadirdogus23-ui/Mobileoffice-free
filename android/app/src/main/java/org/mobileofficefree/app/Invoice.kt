@@ -4,10 +4,14 @@ import java.io.ByteArrayInputStream
 import java.io.StringWriter
 import java.util.Base64
 import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilder
 import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.Source
+import javax.xml.transform.TransformerException
 import javax.xml.transform.TransformerFactory
+import javax.xml.transform.URIResolver
+import javax.xml.transform.dom.DOMSource
 import javax.xml.transform.stream.StreamResult
-import javax.xml.transform.stream.StreamSource
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 
@@ -166,14 +170,33 @@ object Invoices {
         }
     }
 
-    private fun transform(xml: ByteArray, xslt: ByteArray): String {
+    /**
+     * Refuses every URI an XSLT asks for (xsl:import, xsl:include, document()): the stylesheet
+     * comes from the file and is not trusted, and nothing may be fetched from the network or read
+     * from the device. Returning null would let the processor load the URI itself, so it throws.
+     */
+    internal val refuseAllUris = URIResolver { href, _ -> throw TransformerException("external resource refused: $href") }
+
+    /**
+     * Runs the seller's [xslt] over [xml]. Both are parsed first with DOCTYPEs and external
+     * entities refused, and the transformer may load nothing else; when the design needs
+     * something it may not have, this throws and [html] shows the app's own layout.
+     */
+    internal fun transform(xml: ByteArray, xslt: ByteArray): String {
         val factory = TransformerFactory.newInstance()
         runCatching { factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
-        val transformer = factory.newTransformer(StreamSource(ByteArrayInputStream(xslt)))
+        // Not every platform's processor knows these attributes; the resolver below covers it.
+        runCatching { factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
+        runCatching { factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "") }
+        factory.uriResolver = refuseAllUris
+        val transformer = factory.newTransformer(safeSource(xslt))
+        transformer.uriResolver = refuseAllUris
         val out = StringWriter()
-        transformer.transform(StreamSource(ByteArrayInputStream(xml)), StreamResult(out))
+        transformer.transform(safeSource(xml), StreamResult(out))
         return out.toString()
     }
+
+    private fun safeSource(bytes: ByteArray): Source = DOMSource(parse(bytes))
 
     /** The app's own layout: parties, lines and totals in plain tables. */
     fun plainHtml(s: InvoiceSummary): String = buildString {
@@ -263,19 +286,28 @@ object Invoices {
         )
     }
 
-    private fun parse(bytes: ByteArray): org.w3c.dom.Document {
+    private fun parse(bytes: ByteArray): org.w3c.dom.Document = secureBuilder().parse(ByteArrayInputStream(bytes))
+
+    private fun secureBuilder(): DocumentBuilder {
         val f = DocumentBuilderFactory.newInstance()
         f.isNamespaceAware = true
         f.isExpandEntityReferences = false
+        runCatching { f.isXIncludeAware = false }
         // Refuse DTDs and external entities (XXE); not every platform parser knows every switch.
         for (feature in listOf(
             "http://apache.org/xml/features/disallow-doctype-decl",
             "http://xml.org/sax/features/external-general-entities",
             "http://xml.org/sax/features/external-parameter-entities",
+            "http://apache.org/xml/features/nonvalidating/load-external-dtd",
         )) {
             runCatching { f.setFeature(feature, feature.endsWith("disallow-doctype-decl")) }
         }
-        return f.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+        runCatching { f.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
+        runCatching { f.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
+        val builder = f.newDocumentBuilder()
+        // Should a parser ignore the switches above, it still may not load any entity.
+        builder.setEntityResolver { publicId, systemId -> throw org.xml.sax.SAXException("external entity refused: ${systemId ?: publicId}") }
+        return builder
     }
 
     // Small DOM helpers: direct children by namespace and local name.

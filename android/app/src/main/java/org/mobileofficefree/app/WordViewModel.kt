@@ -349,10 +349,20 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
         }
         viewModelScope.launch {
             if (!confirmed) {
-                val lost = withContext(engine) { runCatching { d.saveLosses(name) }.getOrDefault(emptyList()) }
-                if (lost.isNotEmpty()) {
-                    android.util.Log.i(SAVE_LOG_TAG, "Word save of $name asks first: it would not keep $lost")
-                    saveWarning = SaveWarning(dest, name, lost.map { app.getString(saveLossText(it)) }.distinct(), then)
+                val lossCheck = withContext(engine) { runCatching { d.saveLosses(name) } }
+                // A check that failed is not "nothing lost": the person is warned all the same.
+                val texts = lossCheck.fold(
+                    onSuccess = { lost -> lost.map { app.getString(saveLossText(it)) }.distinct() },
+                    onFailure = { listOf(app.getString(R.string.save_loss_unknown)) },
+                )
+                if (texts.isNotEmpty()) {
+                    val failure = lossCheck.exceptionOrNull()
+                    if (failure != null) {
+                        android.util.Log.w(SAVE_LOG_TAG, "Word save of $name asks first: the loss check failed", failure)
+                    } else {
+                        android.util.Log.i(SAVE_LOG_TAG, "Word save of $name asks first: it would not keep ${lossCheck.getOrNull()}")
+                    }
+                    saveWarning = SaveWarning(dest, name, texts, then)
                     return@launch
                 }
             }

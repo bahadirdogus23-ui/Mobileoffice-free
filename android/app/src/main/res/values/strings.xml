@@ -54,6 +54,7 @@
     <string name="save_loss_formatting">Formatting the format has no place for: lists, tab stops, links, borders, paper other than A4…</string>
     <string name="save_loss_signature">The e-signature: it signs the old text, so the saved file will not have it. Sign the document again in UYAP if needed.</string>
     <string name="save_loss_other">Some content (headers and footers, tracked changes…)</string>
+    <string name="save_loss_unknown">Could not check what this format keeps: some content may not be saved</string>
     <string name="slides_incomplete">Part of this presentation (a slide, its design, notes or a picture) could not be read.</string>
     <string name="save_in_place_off">Saving over the original file is turned off, because it would delete what was not read. Use “Save as” to keep what is shown in a new file.</string>
     <string name="save_over_incomplete">Not saved: this file was not read whole, and saving over the original would delete what was not read. Choose a new file name.</string>

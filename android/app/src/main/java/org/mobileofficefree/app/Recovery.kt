@@ -30,11 +30,14 @@ class RecoveryStore(context: Context) {
     /** Keeps [bytes] (a document named [name]) as the recovery copy of the file at [uri]. */
     fun write(uri: Uri, name: String, bytes: ByteArray) {
         val k = key(uri)
-        // Written beside, then moved over: a copy is never left half written.
+        // The name first, so a copy in place is always findable even if the app is killed
+        // between the two moves; each is written beside, then moved over, never left half written.
+        val nameTmp = File(dir, "$k.name.tmp")
+        nameTmp.writeText(name)
+        replaceRecoveryCopy(nameTmp, File(dir, "$k.name"))
         val tmp = File(dir, "$k.tmp")
         tmp.writeBytes(bytes)
         replaceRecoveryCopy(tmp, File(dir, "$k.bin"))
-        File(dir, "$k.name").writeText(name)
         Log.i(RECOVERY_LOG_TAG, "copy written: ${logName(uri)}, ${bytes.size} bytes")
     }
 
@@ -52,7 +55,7 @@ class RecoveryStore(context: Context) {
     fun clear(uri: Uri) {
         val k = key(uri)
         val had = File(dir, "$k.bin").isFile
-        listOf("bin", "name", "tmp").forEach { File(dir, "$k.$it").delete() }
+        listOf("bin", "name", "tmp", "name.tmp").forEach { File(dir, "$k.$it").delete() }
         if (had) Log.i(RECOVERY_LOG_TAG, "copy cleared: ${logName(uri)}")
     }
 

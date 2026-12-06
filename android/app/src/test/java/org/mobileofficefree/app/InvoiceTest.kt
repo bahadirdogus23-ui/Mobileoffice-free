@@ -116,6 +116,37 @@ class InvoiceTest {
         assertTrue(result.isFailure)
     }
 
+    /** An XSLT that tries to reach a resource at [url] in each way a stylesheet can. */
+    private fun hostileXslt(kind: String, url: String): String {
+        val head = """<?xml version="1.0" encoding="UTF-8"?>"""
+        val open = """<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">"""
+        val page = """<xsl:template match="/"><html><body><p>[<xsl:value-of select="document('$url')"/>]</p></body></html></xsl:template>"""
+        return when (kind) {
+            "document" -> "$head$open$page</xsl:stylesheet>"
+            "import" -> "$head$open<xsl:import href=\"$url\"/>$page</xsl:stylesheet>"
+            "include" -> "$head$open<xsl:include href=\"$url\"/>$page</xsl:stylesheet>"
+            else -> "$head<!DOCTYPE xsl:stylesheet [<!ENTITY e SYSTEM \"$url\">]>$open<xsl:template match=\"/\"><p>&e;</p></xsl:template></xsl:stylesheet>"
+        }
+    }
+
+    @Test
+    fun aHostileDesignReadsNoFileAndFetchesNothing() {
+        val secret = java.io.File.createTempFile("secret", ".xml").apply {
+            writeText("<s>GIZLI-ICERIK</s>")
+            deleteOnExit()
+        }
+        val url = secret.toURI().toString()
+        val xml = invoice(withXslt = false)
+        for (kind in listOf("document", "import", "include", "entity")) {
+            val result = runCatching { Invoices.transform(xml, hostileXslt(kind, url).toByteArray()) }
+            assertFalse("$kind leaked the file", result.getOrDefault("").contains("GIZLI-ICERIK"))
+        }
+        // An imported or entity-carrying design does not compile: the app's own layout is shown.
+        assertTrue(runCatching { Invoices.transform(xml, hostileXslt("import", url).toByteArray()) }.isFailure)
+        assertTrue(runCatching { Invoices.transform(xml, hostileXslt("entity", url).toByteArray()) }.isFailure)
+        assertFalse(runCatching { Invoices.refuseAllUris.resolve(url, null) }.isSuccess)
+    }
+
     @Test
     fun theSampleFilesInTheRepositoryOpen() {
         // docs/ornekler: sample invoices people download to try the viewer (tests run in android/app).
