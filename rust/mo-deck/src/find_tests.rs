@@ -21,8 +21,8 @@ fn finds_text_in_shapes_with_turkish_folding() {
     let body: Vec<char> = d.text_shapes(0).unwrap().into_iter().find(|t| t.id == hits[0].id).unwrap().text.chars().collect();
     let found: String = body[hits[0].start as usize..hits[0].end as usize].iter().collect();
     assert_eq!(found, "İkinci");
-    assert_eq!(hits[0].before, "Birinci madde");
-    assert_eq!(hits[0].after, "madde");
+    assert_eq!(hits[0].before, "Birinci madde ");
+    assert_eq!(hits[0].after, " madde");
     assert!(d.find("şirket", 10).is_empty());
     assert!(d.find("   ", 10).is_empty());
 }
@@ -51,7 +51,7 @@ fn finds_text_in_speaker_notes() {
     assert_eq!(hits.len(), 1);
     assert!(hits[0].notes);
     assert_eq!((hits[0].id, hits[0].start, hits[0].end), (0, 0, 15));
-    assert_eq!(hits[0].after, "şubesi");
+    assert_eq!(hits[0].after, " şubesi");
 }
 
 #[test]
@@ -76,5 +76,6 @@ fn replace_all_changes_shapes_cells_groups_and_notes_in_one_step() {
         d.save("x.pptx").unwrap()
     })
     .unwrap();
-    assert_eq!(saved.find("kalem", 10).len(), 2);
+    // Two in the body, one in the notes.
+    assert_eq!(saved.find("kalem", 10).len(), 3);
 }

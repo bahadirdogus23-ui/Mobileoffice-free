@@ -112,10 +112,13 @@ pub fn find(pres: &Presentation, query: &str, max: usize) -> Vec<FindHit> {
         let mut shapes = edit::text_shapes(pres, index).unwrap_or_default();
         shapes.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
         let notes = slide.notes.text();
-        let places = shapes
-            .iter()
-            .map(|t| (t.text.as_str(), t.id, t.cell, false, (t.x, t.y, t.w, t.h)))
-            .chain(std::iter::once((notes.as_str(), 0, None, true, (0.0, 0.0, 0.0, 0.0))));
+        let places = shapes.iter().map(|t| (t.text.as_str(), t.id, t.cell, false, (t.x, t.y, t.w, t.h))).chain(std::iter::once((
+            notes.as_str(),
+            0,
+            None,
+            true,
+            (0.0, 0.0, 0.0, 0.0),
+        )));
         for (text, id, cell, notes, (x, y, w, h)) in places {
             for (s, e) in matches(text, &needle) {
                 if out.len() >= max {
