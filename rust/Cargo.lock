@@ -2418,6 +2418,7 @@ dependencies = [
  "gridcraft-engine",
  "gridcraft-functions",
  "gridcraft-pdf",
+ "mo-convert",
  "mo-fuzz",
  "quick-xml 0.41.0",
  "serde_json",

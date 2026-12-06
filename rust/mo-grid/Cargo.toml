@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+mo-convert = { workspace = true }
 gridcraft-pdf = { workspace = true }
 wordcraft-fonts = { workspace = true }
 gridcraft-engine = { workspace = true }

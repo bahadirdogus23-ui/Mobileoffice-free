@@ -294,11 +294,13 @@ impl WordDoc {
 
     /// The document written in the format `file_name`'s extension names: pdf, docx, odt, rtf,
     /// txt, md, html… (anything WordCraft writes), or udf (UYAP; see [`WordDoc::save_losses`]).
+    /// The file names this app as the one that wrote it ([`mo_convert::brand`]).
     pub fn export(&self, file_name: &str) -> Result<Vec<u8>, WordError> {
         if is_udf_name(file_name) {
             return udf::write(self.doc(), self.udf_source.as_deref().map(Vec::as_slice)).map_err(WordError::Save);
         }
-        wordcraft_engine::io::save_bytes(file_name, self.doc()).map_err(WordError::Save)
+        let bytes = wordcraft_engine::io::save_bytes(file_name, self.doc()).map_err(WordError::Save)?;
+        Ok(mo_convert::brand::rebrand(file_name, bytes))
     }
 
     /// What saving as `file_name` would leave out of the file, to tell the person before saving:
