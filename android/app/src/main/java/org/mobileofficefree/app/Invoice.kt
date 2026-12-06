@@ -188,8 +188,8 @@ object Invoices {
         // at all and [html] shows the app's own layout.
         factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
         // Not every platform's processor knows these attributes; the resolver below covers it.
-        runCatching { factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-        runCatching { factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "") }
+        runCatching { factory.setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+        runCatching { factory.setAttribute("http://javax.xml.XMLConstants/property/accessExternalStylesheet", "") }
         factory.uriResolver = refuseAllUris
         val transformer = factory.newTransformer(safeSource(xslt))
         transformer.uriResolver = refuseAllUris
@@ -304,8 +304,8 @@ object Invoices {
         )) {
             runCatching { f.setFeature(feature, feature.endsWith("disallow-doctype-decl")) }
         }
-        runCatching { f.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-        runCatching { f.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
+        runCatching { f.setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+        runCatching { f.setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
         val builder = f.newDocumentBuilder()
         // Should a parser ignore the switches above, it still may not load any entity.
         builder.setEntityResolver { publicId, systemId -> throw org.xml.sax.SAXException("external entity refused: ${systemId ?: publicId}") }
