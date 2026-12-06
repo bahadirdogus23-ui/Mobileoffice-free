@@ -19,7 +19,7 @@ Belge motorları şimdilik **uygulamayla aynı süreçte** çalışır. Ayrı s�
   kapsamaz. Kilit zehirlenirse (`PoisonError`), belge kullanılmaya devam eder.
 - Kotlin tarafında yakalanmayan hatalar `Diagnostics` ile kaydedilir ve kullanıcıya e-postayla
   bildirme imkânı sunulur. Kaydedilmemiş değişiklikler 30 saniyede bir kurtarma kopyasına alınır;
-  Word, PDF ve sunularda ayrıca düzenleme duraklayınca da (`RecoveryStore`); çökmeden sonra dosya yeniden açılınca geri yükleme önerilir.
+  ayrıca düzenleme duraklayınca da (`RecoveryStore`); çökmeden sonra dosya yeniden açılınca geri yükleme önerilir.
 - Ayrı süreç her belge için ek bellek, Binder üzerinden büyük bayt dizisi kopyası (sayfa
   resimleri) ve karmaşık yaşam döngüsü getirir. Bu maliyet şu an kazancından büyüktür.
 

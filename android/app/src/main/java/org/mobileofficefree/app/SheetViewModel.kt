@@ -202,10 +202,18 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     /** When the last recovery copy was made (0: none since the last save or open). */
     private var lastCopyAt = 0L
 
+    /** The [editRevision] the last recovery copy holds (-1: none since the last save or open). */
+    private var copiedRevision = -1L
+
+    /** The [editRevision] the recovery loop saw on its last look: the same one again means typing paused. */
+    private var seenRevision = -1L
+
     private suspend fun copyForRecovery() {
         val uri = source ?: return
         val d = doc ?: return
         if (!unsaved) return
+        // Edits up to this revision are already queued on the engine thread, ahead of the copy.
+        val revision = editRevision
         val copied = withContext(engine) {
             if (!unsaved || source != uri || doc !== d) return@withContext false
             runCatching {
@@ -217,7 +225,10 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }.getOrDefault(false)
         }
-        if (copied && source == uri && doc === d) lastCopyAt = System.currentTimeMillis()
+        if (copied && source == uri && doc === d) {
+            lastCopyAt = System.currentTimeMillis()
+            copiedRevision = revision
+        }
     }
 
     private val copyNow: () -> kotlinx.coroutines.Job = { viewModelScope.launch { copyForRecovery() } }
@@ -225,14 +236,22 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     init {
         RecoveryHub.register(copyNow)
         viewModelScope.launch {
-            // The first copy soon after the first edit, then one every RECOVERY_EVERY_MS.
+            // The first copy soon after the first edit, then one every RECOVERY_EVERY_MS while the
+            // person keeps editing, and one as soon as the edits pause. The first copy is often
+            // made in the middle of typing; without the copy after the pause the rest of what was
+            // typed stayed out of it for RECOVERY_EVERY_MS, and a crash in that time lost it.
             while (true) {
                 kotlinx.coroutines.delay(RECOVERY_FIRST_MS)
+                val now = editRevision
+                val paused = now == seenRevision
+                seenRevision = now
                 if (!unsaved) {
                     lastCopyAt = 0L
+                    copiedRevision = -1L
                     continue
                 }
-                if (lastCopyAt == 0L || System.currentTimeMillis() - lastCopyAt >= RECOVERY_EVERY_MS) copyForRecovery()
+                val pausedAfterCopy = paused && now != copiedRevision
+                if (lastCopyAt == 0L || pausedAfterCopy || System.currentTimeMillis() - lastCopyAt >= RECOVERY_EVERY_MS) copyForRecovery()
             }
         }
     }
@@ -885,6 +904,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     /** Like [edit], for changes that add, remove or rename sheets: shows the engine's active sheet afterwards. */
     private fun sheetEdit(op: (SheetDocument) -> Unit) {
         val current = (screen as? Screen.Sheet)?.state ?: return
+        editRevision++
         viewModelScope.launch {
             val result = withContext(engine) {
                 runCatching {
