@@ -107,6 +107,8 @@ paylaşır, aynı dosyayı iki kez okumaz.
 ## Kalanlar
 
 - Taranmış PDF'lerde metin yok: arama yalnız "Aranabilir yap" (OCR) sonrası kaydedilen PDF'de sözcük bulur.
+- TIFF taramaları aranmaz (resimdir, metin katmanı yoktur); "Metni tanı (OCR)" ile kaydedilen aranabilir PDF aranır
+  ([TIFF.md](TIFF.md)).
 - Kelime başı/tam kelime araması ve "veya"/hariç tutma yok; sözcükler her zaman VE ile aranır.
 - Açılan belge yalnız tek yazıyı (en iyi parçanın ilk vurgulu yeri) arar; çok sözcüklü sorguda öbür sözcükler belgede
   vurgulanmaz. Görünümlerin bulma özelliği öbeği satır sonunda bulamayabilir.

@@ -4,3 +4,4 @@
 • Türk resmî şablonları: dilekçeler, tutanaklar, hakediş ve fiyat teklifi
 • Uygulama içi çöp kutusu: silinen dosya geri yüklenebilir
 • UDF düzenleyip yine UDF olarak kaydetme
+• TIFF taramaları açma; PDF'ye ve aranabilir PDF'ye çevirme
