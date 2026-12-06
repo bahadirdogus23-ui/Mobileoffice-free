@@ -118,10 +118,14 @@
 #     come up, which shows the edit was taken), then "Restore": the formula bar (A1 is selected
 #     again) must show the typed number.
 #   - recover-docx: the save pass's Word edit, then Back out of editing until the top bar shows
-#     "Save" (the document is changed); after "Restore" the top bar must show "Save" again (only a
+#     "Save" (the document is changed); then a copy written after the edit is waited for (at most
+#     RECOVERY_SETTLE s): the first copy is often made while the word is being typed, and the app
+#     copies again once the edits pause. After "Restore" the top bar must show "Save" again (only a
 #     changed document has it; the opened file is not changed) and the viewer's own search
 #     ("Search", the typed word) must find the word: the page itself is a picture uiautomator
-#     cannot read. Without the search field only the prompt, "Restore" and "Save" are checked.
+#     cannot read. When it does not, the word's first letters are searched for too, which tells a
+#     copy made in the middle of the typing from one without any of it. Without the search field
+#     only the prompt, "Restore" and "Save" are checked.
 #   - discard-xlsx: the same cell edit, then "Discard": the formula bar shows A1's old text and
 #     there is no "Save"; a third cold start must not offer anything (the copy was deleted).
 # In every case the opened file must keep its bytes (nothing was saved; recovery never writes
@@ -250,6 +254,9 @@ SAVE_TIME_LIMIT=${SMOKE_SAVE_TIME_LIMIT:-$((TIME_LIMIT + 4))}
 RECOVERY_PASS=${SMOKE_RECOVERY_PASS:-1}
 RECOVERY_TIME_LIMIT=${SMOKE_RECOVERY_TIME_LIMIT:-$((SAVE_TIME_LIMIT + 2))}
 RECOVERY_WAIT=${SMOKE_RECOVERY_WAIT:-7}
+# How long a copy written after a Word edit is waited for (the app copies once the edits have
+# paused for one of its 5 s looks, so within about 10 s).
+RECOVERY_SETTLE=${SMOKE_RECOVERY_SETTLE:-15}
 SHOTS_PASS=${SMOKE_SHOTS_PASS:-1}
 FILES_PASS=${SMOKE_FILES_PASS:-1}
 FEATURES_PASS=${SMOKE_FEATURES_PASS:-1}
@@ -2310,6 +2317,27 @@ recovery_wait_copy() {
     done
 }
 
+# recovery_wait_settled MARK NAME: after a Word edit (MARK taken once it was done): waits until the
+# app logged a copy of NAME written after MARK, at most RECOVERY_SETTLE s; notes which. A copy made
+# before MARK may hold only the start of the typing.
+recovery_wait_settled() {
+    local mark=$1 name=$2 started waited line
+    started=$(date +%s)
+    while :; do
+        waited=$(($(date +%s) - started))
+        line=$(recovery_lines "$mark" "copy written: $name" | tail -n 1)
+        if [ -n "$line" ]; then
+            save_note "a copy written after the edit ($(printf '%s' "$line" | grep -oE '[0-9]+ bytes' || true), $waited s after it)"
+            return 0
+        fi
+        if [ "$waited" -ge "$RECOVERY_SETTLE" ]; then
+            save_note "no copy written within $waited s after the edit, only before (the search after \"Restore\" tells whether it holds the whole word)"
+            return 0
+        fi
+        sleep 1
+    done
+}
+
 # recovery_restored_sheet STEP: after "Restore", the formula bar (A1 is selected again) must show
 # the typed number; status 1 when it does not within 15 s. R_DETAIL says what was seen.
 recovery_restored_sheet() {
@@ -2371,11 +2399,40 @@ recovery_restored_word() {
             if ui_query "$xml" exact "${NO_MATCH_TEXTS[@]}"; then
                 W_FOUND=no
                 R_DETAIL="$R_DETAIL; the search finds no \"$TYPED_WORD\": the restored document lacks the typed word"
+                recovery_word_prefix "$step"
                 return 0
             fi
         fi
         if [ "$(date +%s)" -ge "$deadline" ]; then
             R_DETAIL="$R_DETAIL; the search showed no result within 15 s (beside the field: \"$counter\"), so the restored text was not checked"
+            return 0
+        fi
+    done
+}
+
+# recovery_word_prefix STEP: after the search found no TYPED_WORD, the field is cut back to the
+# word's first three letters: found, the copy holds part of the typing (it was made while the word
+# was typed and not again after it); not found, none of it (or the search itself does not work).
+# Adds to R_DETAIL.
+recovery_word_prefix() {
+    local step=$1 xml="$OUT/$1-prefix.window.xml" prefix=${TYPED_WORD:0:3} counter="" i deadline
+    for ((i = 3; i < ${#TYPED_WORD}; i++)); do sh_adb input keyevent KEYCODE_DEL || true; done
+    deadline=$(($(date +%s) + 10))
+    while :; do
+        sleep 1
+        if ui_dump "$xml"; then
+            counter=$(ui_query "$xml" after-field 2> /dev/null || true)
+            if [[ "$counter" =~ ^[0-9]+/[0-9]+$ ]]; then
+                R_DETAIL="$R_DETAIL; \"$prefix\" is found ($counter): the copy holds only part of the typed word, made while it was typed and not again after"
+                return 0
+            fi
+            if ui_query "$xml" exact "${NO_MATCH_TEXTS[@]}"; then
+                R_DETAIL="$R_DETAIL; \"$prefix\" is not found either: none of the typing is in the copy (or the search does not work)"
+                return 0
+            fi
+        fi
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            R_DETAIL="$R_DETAIL; the search for \"$prefix\" showed no result within 10 s (beside the field: \"$counter\")"
             return 0
         fi
     done
@@ -2438,7 +2495,9 @@ recovery_case() {
                     save_outcome SKIP "no \"Save\" in the top bar after the edit (field shows \"$(field_text "$step")\"): the edit was not taken"
                 fi
                 ;;
-            recover-docx) recovery_word_edit "$step" || true ;;
+            recover-docx)
+                if recovery_word_edit "$step"; then recovery_wait_settled "$(log_mark)" "$name"; fi
+                ;;
             *) save_outcome SKIP "unknown case \"$case\" in samples-recovery.tsv" ;;
         esac
     fi
