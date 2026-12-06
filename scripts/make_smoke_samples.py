@@ -541,6 +541,81 @@ def make_png(path):
     path.write_bytes(png_bytes(320, 240, pixel))
 
 
+class BitWriter:
+    def __init__(self):
+        self.bits = []
+
+    def put(self, code):
+        self.bits.extend(int(b) for b in code)
+
+    def bytes(self):
+        bits = self.bits + [0] * (-len(self.bits) % 8)
+        return bytes(int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8))
+
+
+def g4_page(width, rows):
+    """CCITT Group 4 data of a page whose rows are lists of black bars (start, end), each bar
+    starting 72 pixels after the previous one's end and 66 pixels wide. Only the codes such a
+    page needs: horizontal mode with white 72 (makeup 64 + 8) and black 66 (makeup 64 + 2),
+    vertical 0 for a row like the one above, pass mode for a row after bars, then EOFB."""
+    out = BitWriter()
+    above = []
+    for bars in rows:
+        if bars == above:
+            out.put("1" * (2 * len(bars) + 1))
+        elif not bars:
+            out.put("0001" * len(above) + "1")
+        else:
+            assert not above, "a row of bars follows a white row"
+            for _ in bars:
+                out.put("001" + "11011" + "10011" + "0000001111" + "11")
+            out.put("1")
+        above = bars
+    out.put("000000000001" * 2)
+    return out.bytes()
+
+
+def make_g4_tiff(path):
+    # A three-page fax-style scan in CCITT Group 4 at 100 dpi: bars like lines of print, one more
+    # bar a line on each page, so every page looks different. Nothing in it is personal data.
+    width, height, dpi = 640, 480, 100
+    pages = []
+    for count in (1, 2, 3):
+        bars = [(72 + i * 138, 138 + i * 138) for i in range(count)]
+        rows = [bars if 40 <= y < 440 and (y - 40) % 40 < 14 else [] for y in range(height)]
+        pages.append(g4_page(width, rows))
+    out = bytearray(b"II*\0\0\0\0\0")
+    link = 4
+    for data in pages:
+        strip = len(out)
+        out += data + b"\0" * (len(data) % 2)
+        res = len(out)
+        out += struct.pack("<II", dpi, 1)
+        ifd = len(out)
+        out[link:link + 4] = struct.pack("<I", ifd)
+        entries = [
+            (254, 4, 2),  # NewSubfileType: one page of many
+            (256, 3, width),
+            (257, 3, height),
+            (258, 3, 1),
+            (259, 3, 4),  # CCITT Group 4
+            (262, 3, 0),  # WhiteIsZero
+            (273, 4, strip),
+            (277, 3, 1),
+            (278, 3, height),
+            (279, 4, len(data)),
+            (282, 5, res),
+            (283, 5, res),
+            (296, 3, 2),  # inches
+        ]
+        out += struct.pack("<H", len(entries))
+        for tag, kind, value in entries:
+            out += struct.pack("<HHI", tag, kind, 1) + (struct.pack("<HH", value, 0) if kind == 3 else struct.pack("<I", value))
+        link = len(out)
+        out += b"\0\0\0\0"
+    path.write_bytes(bytes(out))
+
+
 def make_txt(path):
     path.write_text(f"Duman testi\n\n{TURKISH}\nSatır 4\n", encoding="utf-8")
 
@@ -1054,6 +1129,7 @@ def main(out, big=True):
     make_pdf_base14_turkish(p(sample("mo-smoke-pdf-base14.pdf", "application/pdf")))
     shutil.copyfile(REPO / "rust/mo-cad/tests/data/apartment.dxf", p(sample("mo-smoke-dxf.dxf", "image/vnd.dxf")))
     make_png(p(sample("mo-smoke-png.png", "image/png")))
+    make_g4_tiff(p(sample("mo-smoke-tif.tif", "image/tiff")))
     make_txt(p(sample("mo-smoke-txt.txt", "text/plain")))
     make_zip(p(sample("mo-smoke-zip.zip", "application/zip")), out / "mo-smoke-docx.docx", out / "mo-smoke-txt.txt")
 
