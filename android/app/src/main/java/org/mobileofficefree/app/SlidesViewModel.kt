@@ -583,6 +583,8 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
                     dirty = true
                     pagesEdited(pages, only)
                     if (show != null) goTo = show
+                    // The find bar's matches follow the edited text.
+                    if (query.isNotBlank()) search(query)
                 },
                 onFailure = { tell(app.getString(R.string.pdf_edit_failed, it.message ?: "")) },
             )
@@ -746,10 +748,7 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
         val app = getApplication<Application>()
         change {
             val n = it.replaceAll(find, with).toInt()
-            viewModelScope.launch {
-                tell(app.resources.getQuantityString(R.plurals.replaced, n, n))
-                search(query)
-            }
+            viewModelScope.launch { tell(app.resources.getQuantityString(R.plurals.replaced, n, n)) }
             null
         }
     }

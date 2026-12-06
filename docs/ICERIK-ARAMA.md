@@ -18,10 +18,9 @@ hesap yok; belgelerin metni yalnız telefonda, uygulamanın kendi klasöründe t
   (aşağı yukarı bir cümle içinde) geçtiği dosyalar, sonra öbürleri; her grupta harfleri birebir tutanlar (yalnız
   büyük/küçük harf farkı) önce, yalnız şapkasız/noktasız eşleşenler sonra.
 - **Dokununca belge açılır ve eşleşmeye gidilir:** belgenin kendi "bul" özelliği aranan sözcükle dolu açılır ve ilk
-  eşleşmeyi gösterir: PDF ve Word'de motorun `find` komutu (arama çubuğu), Excel'de hücre bulma (`findCells`), düz
-  metinde metin araması. Aranan, en iyi parçanın ilk vurgulu yeridir, belgede yazıldığı gibi: öbek varsa öbek,
-  yoksa ilk sözcük. Kendi içinde bulma özelliği olmayan sunularda belge açılır ve aranan sözcük küçük bir şeritte
-  yazar.
+  eşleşmeyi gösterir: PDF ve Word'de motorun `find` komutu (arama çubuğu), Excel'de hücre bulma (`findCells`),
+  sunularda slaytlarda bulma (`findText`, "Bul" çubuğu), düz metinde metin araması. Aranan, en iyi parçanın ilk
+  vurgulu yeridir, belgede yazıldığı gibi: öbek varsa öbek, yoksa ilk sözcük.
 - Okuma sürerken ilerleme çubuğu ve "Vazgeç" görünür. Okunamayan dosyaların sayısı ve **40 MB'tan büyük olduğu için
   okunmayan** dosyaların adları sonuçların üstünde yazar.
 - **Ayarlar → İçerikte arama:** "Arama dizinini hazırla" (varsayılan açık) ve "Arama dizinini temizle" (kapladığı
@@ -29,7 +28,8 @@ hesap yok; belgelerin metni yalnız telefonda, uygulamanın kendi klasöründe t
 
 ## Türkçe eşleştirme
 
-Eşleştirme Rust'ta yapılır (`rust/mo-ffi/src/search.rs`):
+Eşleştirme Rust'ta yapılır (`rust/mo-ffi/src/search.rs`; katlama `rust/mo-convert/src/fold.rs`'te, sunularda
+bulma da aynısını kullanır):
 
 - `turkish_lowercase`: Türkçe kurallarla küçük harf (`İ` → `i`, `I` → `ı`).
 - `search_fold`: önce Türkçe küçük harf, sonra şapka ve noktalar düşer: `ı`/`i`, `ş`/`s`, `ğ`/`g`, `ü`/`u`, `ö`/`o`,
@@ -84,7 +84,26 @@ gösterilince `takePendingFind` ile bir kez alır:
 - PDF, Word (`PagedScreen`): arama çubuğu açılır, `search()` motorun `findText`'ini çalıştırır, ilk eşleşmeye kaydırır.
 - Excel (`SheetScreen`): bulma çubuğu yazıyla dolu açılır, `find()` → `findCells`, ilk hücre seçilir.
 - Düz metin (`TextScreen`): arama çubuğu açılır, ilk eşleşen satıra kaydırılır.
-- Sunu: bulma yok; "Bu belgede içinde bulma yok; aranan: …" şeridi (kapatılabilir).
+- Sunu (`PagedScreen`, `SlidesViewModel`): "Bul" çubuğu açılır, `search()` motorun `findText`'ini çalıştırır, ilk
+  eşleşmenin slaytına gidilir ve şekli çerçevelenir.
+
+## Sunularda bulma ("Bul")
+
+- Sunu ekranının üst çubuğunda **"Bul"**: PDF/Word arama çubuğunun aynısı (yazı kutusu, "3/12", önceki/sonraki;
+  düğmelerin erişilebilir adları "Önceki eşleşme"/"Sonraki eşleşme"). Her eşleşme slaytında şeklin (tablo
+  hücresinin) kutusu kadar vurgulanır; şu anki daha koyu. Çubuğun altında eşleşmenin yeri ("Slayt 3" ya da "Slayt 3
+  notları") ve çevresindeki kısa parça, bulunan sözcük kalın.
+- Motor tarafı `rust/mo-deck/src/find.rs`: `DeckDoc::find(query, max)` her slaytın metin şekillerini (`text_shapes`
+  ile aynı liste: yer tutucular, metin kutuları, gruptaki şekiller, tablo hücreleri; gizliler hariç) okuma sırasıyla
+  (yukarıdan aşağı, soldan sağa), sonra konuşmacı notlarını arar. Her eşleşme: slayt, şekil kimliği (notlarda 0),
+  tablo hücresinin satır/sütunu, şeklin kutusu (nokta), şekil metninde karakter aralığı (Unicode kod noktası) ve
+  kısa parça (`before` + `matched` + `after`). En çok 2000 eşleşme. Katlama içerikte aramayla aynı: "sirket"
+  "Şirket"i, "ikinci" "İkinci"yi bulur. `mo-ffi`'de `SlidesDocument.findText` / `SlideFindHit`.
+- **"Değiştir" → "Tümünü değiştir":** `DeckDoc::replace_all` bulunan her yeri (şekiller, hücreler, gruplar,
+  notlar) tek değişiklikte, tek geri alma adımıyla değiştirir; modelin `edit::delete` / `edit::insert`
+  komutlarıyla, çevredeki yazının biçimi korunur, yeni yazı eşleşmenin ilk harfinin biçimini alır. Bulunamazsa
+  hiçbir şey değişmez. Kaç yer değiştiği yazar; her düzenlemeden sonra olduğu gibi arama yenilenir.
+- Motor çağrıları belgenin motor iş parçacığında (`PagedViewModel.engine`) yapılır (değişmez 3).
 
 Kotlin'de yeni arama yazılmadı (değişmez 2): her görünüm kendi var olan bulma yolunu kullanır.
 
@@ -96,10 +115,12 @@ paylaşır, aynı dosyayı iki kez okumaz.
 
 ## Testler
 
-- Rust: `mo-ffi/src/search.rs` (Türkçe katlama, parça kesme, çok sözcüklü eşleşme ve sıralama — "ankara şirket" /
+- Rust: `mo-deck/src/find_tests.rs` (sunularda bulma: Türkçe harfler, gruplar, tablo hücreleri, notlar, tümünü
+  değiştirme, geri alma ve kaydetme), `mo-convert/src/fold.rs`, `mo-ffi/src/search.rs` (Türkçe katlama, parça kesme, çok sözcüklü eşleşme ve sıralama — "ankara şirket" /
   "Şirketin Ankara şubesi", İ/ı —, tırnaklı öbek, sayım ve birden çok parça seçimi, DOCX/ODT/RTF/UDF/PDF/XLSX/CSV/TSV/PPTX okuma, tanımlayıcı
   ile okuma, sınır ve bozuk dosyada panik olmaması).
-- JVM: `tools/jvm-smoke/src/test/kotlin/SearchTest.kt` (üretilen Kotlin bağlamalarıyla; `searchTerms`, `searchMatches`).
+- JVM: `tools/jvm-smoke/src/test/kotlin/SearchTest.kt` (üretilen Kotlin bağlamalarıyla; `searchTerms`, `searchMatches`)
+  ve `SlidesDocumentTest.kt` (`findText`, `replaceAll`).
 - Emülatör, "Yeni özellikler" geçişi: "sirketluk" ile örnek DOCX bulunur, sonra "sirketluk denemesi" (başka
   paragrafta, önce geçen ikinci sözcük) ile yine bulunmalı ve eşleşme sayısı görünmeli (bulunmazsa WARN).
 - Android birim testi: `ContentSearchTest` (önbellek yeniden deneme).
@@ -110,6 +131,7 @@ paylaşır, aynı dosyayı iki kez okumaz.
 - Kelime başı/tam kelime araması ve "veya"/hariç tutma yok; sözcükler her zaman VE ile aranır.
 - Açılan belge yalnız tek yazıyı (en iyi parçanın ilk vurgulu yeri) arar; çok sözcüklü sorguda öbür sözcükler belgede
   vurgulanmaz. Görünümlerin bulma özelliği öbeği satır sonunda bulamayabilir.
-- Sunularda belge içinde bulma yok (yalnız şerit); slayt metnini bulan bir motor komutu gelince bağlanmalı.
+- Sunularda bulunan yer şeklin kutusuyla vurgulanır, sözcüğün kendisi değil; notlardaki eşleşme slaytta
+  vurgulanmaz (yalnız çubuğun altında yazar). Bir düzenlemeden sonra arama yenilenir ve ilk eşleşmeye döner.
 - ODS yazılamadığı için Rust testleri ODS okumayı örnek dosyayla denemiyor.
 - Parola korumalı dosyalar okunamaz (okunamayan sayısına girer).
