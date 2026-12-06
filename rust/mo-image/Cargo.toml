@@ -1,0 +1,26 @@
+[package]
+name = "mo-image"
+description = "MobileOffice pictures Android cannot decode: multi-page TIFF scans (CCITT G3/G4, LZW, Deflate, PackBits, JPEG, uncompressed)"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Pure Rust, all already in the dependency tree through PdfCraft (versions pinned to what
+# Cargo.lock has, so adding this crate builds nothing new).
+[dependencies]
+# Strips and tiles of every compression but CCITT: LZW, Deflate, PackBits, JPEG, uncompressed.
+tiff = "=0.11.3"
+# CCITT Group 3 (1D and 2D), Group 4 and the TIFF "CCITT RLE" variant; tiff reads only Group 4.
+hayro-ccitt = "=0.3.0"
+# A page as a file of its own ("Sayfaları ayır") and pages handed to the PDF writer.
+png = "=0.18.1"
+jpeg-encoder = "=0.7.1"
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mo-fuzz = { workspace = true }
+# A Group 4 encoder for the tests' scans (tiff writes no bilevel images).
+fax = "=0.2.7"
