@@ -112,6 +112,7 @@ internal fun DocumentKind.badge(): String = when (this) {
     DocumentKind.SLIDES -> "P"
     DocumentKind.PDF -> "PDF"
     DocumentKind.CAD -> "DWG"
+    DocumentKind.TIFF -> "TIFF"
     DocumentKind.IMAGE -> "IMG"
     DocumentKind.TEXT -> "TXT"
     DocumentKind.ARCHIVE -> "ZIP"
@@ -126,6 +127,7 @@ private enum class ExtraFilter(val label: Int) {
     UDF(R.string.filter_udf),
     INVOICE(R.string.filter_invoice),
     CAD(R.string.filter_cad),
+    TIFF(R.string.filter_tiff),
     ARCHIVE(R.string.filter_archive),
     TEXT(R.string.filter_text);
 
@@ -133,6 +135,7 @@ private enum class ExtraFilter(val label: Int) {
         UDF -> item.name.endsWith(".udf", ignoreCase = true)
         INVOICE -> item.kind == DocumentKind.INVOICE
         CAD -> item.kind == DocumentKind.CAD
+        TIFF -> item.kind == DocumentKind.TIFF
         ARCHIVE -> item.kind == DocumentKind.ARCHIVE
         TEXT -> item.kind == DocumentKind.TEXT
     }

@@ -2394,6 +2394,7 @@ dependencies = [
  "mo-convert",
  "mo-deck",
  "mo-grid",
+ "mo-image",
  "mo-measure",
  "mo-pdf",
  "mo-word",
@@ -2423,6 +2424,19 @@ dependencies = [
  "thiserror 2.0.21",
  "wordcraft-fonts",
  "zip 3.0.0",
+]
+
+[[package]]
+name = "mo-image"
+version = "0.1.0"
+dependencies = [
+ "fax",
+ "hayro-ccitt",
+ "jpeg-encoder",
+ "mo-fuzz",
+ "png",
+ "thiserror 2.0.21",
+ "tiff",
 ]
 
 [[package]]

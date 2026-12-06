@@ -193,6 +193,17 @@
     <string name="filter_cad">Drawing (DWG)</string>
     <string name="filter_archive">Archive (ZIP)</string>
     <string name="filter_text">Text (TXT)</string>
+    <string name="filter_tiff">TIFF scan</string>
+    <string name="tiff_rotate_page">Rotate page</string>
+    <string name="tiff_save_pdf">Save as PDF</string>
+    <string name="tiff_ocr">Recognise text (OCR)</string>
+    <string name="tiff_save_page">Save page as PNG</string>
+    <string name="tiff_ocr_pdf">Save searchable PDF</string>
+    <string name="tiff_ocr_pdf_hint">Reads the text of every page on the phone and lays it under the picture, so the PDF can be searched and copied from.</string>
+    <string name="tiff_ocr_this_page">This page only</string>
+    <string name="tiff_ocr_this_page_hint">Shows the text of the page on screen, to copy or share.</string>
+    <string name="tiff_ocr_saved">Saved. Text was found on %1$d pages (%2$d words).</string>
+    <string name="tiff_ocr_saved_no_text">Saved, but no text was found in the pages. The PDF holds the pictures only.</string>
     <string name="select">Select</string>
     <string name="rotate_left">Left</string>
     <string name="rotate_right">Right</string>

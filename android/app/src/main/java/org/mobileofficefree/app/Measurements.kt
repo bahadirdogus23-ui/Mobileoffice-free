@@ -307,6 +307,7 @@ fun DocumentKind.label(): String = when (this) {
     DocumentKind.SLIDES -> "Sunu"
     DocumentKind.PDF -> "PDF"
     DocumentKind.CAD -> "CAD"
+    DocumentKind.TIFF -> "TIFF"
     DocumentKind.IMAGE -> "Resim"
     DocumentKind.TEXT -> "Metin"
     DocumentKind.ARCHIVE -> "Arşiv"

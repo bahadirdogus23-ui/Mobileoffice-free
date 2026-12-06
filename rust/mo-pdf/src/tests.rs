@@ -372,6 +372,25 @@ fn makes_a_pdf_from_pictures() {
     assert!(images_to_pdf(&[("x.png".into(), b"not a picture".to_vec())], true).is_err());
 }
 
+/// Pages of a scan, one picture asked for at a time: each page its picture's size, turned as
+/// asked, and recognised words laid over it so the PDF can be searched.
+#[test]
+fn scanned_pages_become_a_searchable_pdf() {
+    let pics = [png(300, 400), png(800, 200)];
+    let ocr = [OcrPage { page: 1, words: vec![("Dilekçe".into(), [0.1, 0.1, 0.4, 0.3])] }];
+    let bytes = pictures_to_pdf("tarama", 2, |i| Ok((format!("s{i}.png"), pics[i].clone(), if i == 1 { 90 } else { 0 })), &ocr).unwrap();
+    let mut doc = reopened(bytes);
+    assert_eq!(doc.page_count().unwrap(), 2);
+    let boxes = organize::page_boxes(&doc.doc).unwrap();
+    let size = |b: [f64; 4]| ((b[2] - b[0]).round(), (b[3] - b[1]).round());
+    assert_eq!(size(boxes[0][0]), (300.0, 400.0), "72 dpi without a resolution: one point a pixel");
+    assert_eq!(doc.rotation(1).unwrap(), 90);
+    assert_eq!(doc.rotation(0).unwrap(), 0);
+    assert!(doc.page_text(1).unwrap().contains("Dilekçe"), "{:?}", doc.page_text(1));
+    assert!(pictures_to_pdf("x", 0, |_| unreachable!(), &[]).is_err());
+    assert!(pictures_to_pdf("x", 1, |_| Ok(("x.png".into(), b"no".to_vec(), 0)), &[]).is_err());
+}
+
 #[test]
 fn shows_signatures_and_typed_text_to_a_renderer_that_draws_no_annotations() {
     let mut doc = reopened(pdf(1, "Form"));

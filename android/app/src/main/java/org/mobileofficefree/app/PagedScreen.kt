@@ -169,6 +169,27 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
     val pdf = vm as? PdfViewModel
     val word = vm as? WordViewModel
     val slides = vm as? SlidesViewModel
+    // TIFF scans: pages turned on screen, saved as PDF (searchable after OCR) or one page as a picture.
+    val tiff = vm as? TiffViewModel
+    var tiffPages by remember(state.uri) { mutableStateOf<List<Int>>(emptyList()) }
+    var tiffPngPage by remember(state.uri) { mutableStateOf(0) }
+    var showTiffOcr by remember(state.uri) { mutableStateOf(false) }
+    val saveTiffPdf = rememberLauncherForActivityResult(CreateFile()) { uri -> if (uri != null) tiff?.savePdf(uri, tiffPages) }
+    val saveTiffSearchable = rememberLauncherForActivityResult(CreateFile()) { uri -> if (uri != null) tiff?.saveSearchablePdf(uri, tiffPages) }
+    val saveTiffPng = rememberLauncherForActivityResult(CreateFile()) { uri -> if (uri != null) tiff?.savePagePng(uri, tiffPngPage) }
+    val tiffStem = state.fileName.substringBeforeLast('.')
+    val startTiffPdf: (List<Int>) -> Unit = { pages ->
+        tiffPages = pages
+        saveTiffPdf.launch(CreateFile.Request("$tiffStem.pdf", "application/pdf", near = state.uri))
+    }
+    val startTiffSearchable: (List<Int>) -> Unit = { pages ->
+        tiffPages = pages
+        saveTiffSearchable.launch(CreateFile.Request("$tiffStem-aranabilir.pdf", "application/pdf", near = state.uri))
+    }
+    val startTiffPng: (Int) -> Unit = { page ->
+        tiffPngPage = page
+        saveTiffPng.launch(CreateFile.Request("$tiffStem-s${page + 1}.png", "image/png", near = state.uri))
+    }
     // Measuring with a set scale on the PDF's pages (docs/PDF-OLCUM.md).
     val pdfMeasure = pdf?.measure
     val measuring = pdfMeasure?.measuring == true
@@ -518,7 +539,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                 }
             },
         )
-        if (pdf?.busy == true) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (pdf?.busy == true || tiff?.busy == true) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (showSearch) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -1082,6 +1103,12 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     ToolItem(BadoIcons.Scan, stringResource(R.string.ocr), enabled = !pdf.busy, onClick = { ocrPage = current - 1 })
                     ToolItem(BadoIcons.SearchText, stringResource(R.string.ocr_searchable), enabled = !pdf.busy && pdf.ocrProgress == null && !pdf.restricted, onClick = pdf::makeSearchable)
                 }
+                if (tiff != null) {
+                    ToolItem(BadoIcons.Rotate, stringResource(R.string.tiff_rotate_page), enabled = !tiff.busy, onClick = { tiff.rotate(listOf(current - 1), 1) })
+                    ToolItem(BadoIcons.Save, stringResource(R.string.tiff_save_pdf), enabled = !tiff.busy, onClick = { startTiffPdf(emptyList()) })
+                    ToolItem(BadoIcons.Scan, stringResource(R.string.tiff_ocr), enabled = !tiff.busy, onClick = { showTiffOcr = true })
+                    ToolItem(BadoIcons.Image, stringResource(R.string.tiff_save_page), enabled = !tiff.busy, onClick = { startTiffPng(current - 1) })
+                }
                 if (vm.exportFormats.isNotEmpty()) {
                     ToolItem("⇄", stringResource(R.string.convert), enabled = pdf?.busy != true && pending.isEmpty(), onClick = { if (canOutputPdf()) showConvert = true })
                 }
@@ -1183,6 +1210,44 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             onApply = { pdf.applyRedactions { showRedact = false } },
             onClear = pdf::clearRedactionMarks,
         )
+    }
+
+    if (showTiffOcr && tiff != null) {
+        ModalBottomSheet(onDismissRequest = { showTiffOcr = false }) {
+            Text(
+                stringResource(R.string.tiff_ocr),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.tiff_ocr_this_page)) },
+                supportingContent = { Text(stringResource(R.string.tiff_ocr_this_page_hint)) },
+                modifier = Modifier.clickable {
+                    showTiffOcr = false
+                    ocrPage = current - 1
+                },
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.tiff_ocr_pdf)) },
+                supportingContent = { Text(stringResource(R.string.tiff_ocr_pdf_hint)) },
+                modifier = Modifier.clickable {
+                    showTiffOcr = false
+                    startTiffSearchable(emptyList())
+                },
+            )
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    tiff?.ocrProgress?.let { (at, of) ->
+        AlertDialog(onDismissRequest = {}, confirmButton = {
+            TextButton(onClick = tiff::cancelOcr) { Text(stringResource(R.string.cancel)) }
+        }, text = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                androidx.compose.material3.CircularProgressIndicator()
+                Text(stringResource(R.string.ocr_progress, at, of))
+            }
+        })
     }
 
     pdf?.ocrProgress?.let { (at, of) ->
@@ -1393,7 +1458,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
         ModalBottomSheet(onDismissRequest = { showPages = false }) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.pages), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                if (vm.canEditPages) {
+                if (vm.canEditPages || tiff != null) {
                     TextButton(onClick = {
                         selecting = !selecting
                         selected.clear()
@@ -1423,6 +1488,21 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                         }
                     }, enabled = picked.isNotEmpty() && !pdf.busy && pending.isEmpty()) { Text(stringResource(R.string.extract)) }
                     TextButton(onClick = { addPdf.launch(arrayOf("application/pdf")) }) { Text(stringResource(R.string.add_pdf)) }
+                }
+                Text(
+                    pluralStringResource(R.plurals.pages_selected, picked.size, picked.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+            }
+            if (selecting && tiff != null) {
+                val picked = selected.sorted()
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                    BadoToolButton(stringResource(R.string.rotate_left), onClick = { tiff.rotate(picked, -1) }, icon = BadoIcons.RotateLeft, enabled = picked.isNotEmpty() && !tiff.busy)
+                    BadoToolButton(stringResource(R.string.rotate_right), onClick = { tiff.rotate(picked, 1) }, icon = BadoIcons.Rotate, enabled = picked.isNotEmpty() && !tiff.busy)
+                    BadoToolButton(stringResource(R.string.tiff_save_pdf), onClick = { startTiffPdf(picked) }, icon = BadoIcons.Save, enabled = picked.isNotEmpty() && !tiff.busy)
+                    BadoToolButton(stringResource(R.string.tiff_ocr_pdf), onClick = { startTiffSearchable(picked) }, icon = BadoIcons.SearchText, enabled = picked.isNotEmpty() && !tiff.busy)
+                    BadoToolButton(stringResource(R.string.tiff_save_page), onClick = { picked.firstOrNull()?.let { startTiffPng(it) } }, icon = BadoIcons.Image, enabled = picked.size == 1 && !tiff.busy)
                 }
                 Text(
                     pluralStringResource(R.plurals.pages_selected, picked.size, picked.size),

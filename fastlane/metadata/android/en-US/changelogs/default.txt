@@ -4,3 +4,4 @@
 • Turkish official templates: petitions, minutes, progress payments and quotes
 • In-app trash: deleted files can be restored
 • Edit UDF files and save them as UDF again
+• Open TIFF scans and save them as PDF, searchable too

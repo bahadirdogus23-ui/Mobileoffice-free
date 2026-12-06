@@ -17,7 +17,7 @@ mod redact_images;
 mod stamp;
 mod standin;
 mod text;
-pub use create::images_to_pdf;
+pub use create::{images_to_pdf, pictures_to_pdf};
 pub use form::{FieldKind, FormField};
 pub use stamp::TextFont;
 pub use standin::register_fonts;

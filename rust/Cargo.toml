@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["mo-archive", "mo-convert", "mo-grid", "mo-word", "mo-deck", "mo-measure", "mo-cad", "mo-pdf", "mo-ffi", "mo-fuzz", "uniffi-bindgen", "vendor/gridcraft-pdf"]
+members = ["mo-archive", "mo-image", "mo-convert", "mo-grid", "mo-word", "mo-deck", "mo-measure", "mo-cad", "mo-pdf", "mo-ffi", "mo-fuzz", "uniffi-bindgen", "vendor/gridcraft-pdf"]
 
 [workspace.package]
 edition = "2024"
@@ -63,6 +63,7 @@ mo-deck = { path = "mo-deck" }
 mo-measure = { path = "mo-measure" }
 mo-cad = { path = "mo-cad" }
 mo-pdf = { path = "mo-pdf" }
+mo-image = { path = "mo-image" }
 mo-fuzz = { path = "mo-fuzz" }
 
 # Dependencies without debug info in dev builds: the engines' debug info filled tens of GB.
