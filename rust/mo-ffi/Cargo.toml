@@ -23,6 +23,7 @@ mo-word = { workspace = true }
 mo-deck = { workspace = true }
 mo-cad = { workspace = true }
 mo-measure = { workspace = true }
+mo-image = { workspace = true }
 mo-pdf = { workspace = true }
 uniffi = { workspace = true }
 thiserror = { workspace = true }

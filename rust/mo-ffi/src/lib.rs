@@ -17,7 +17,10 @@ uniffi::setup_scaffolding!();
 
 mod search;
 mod templates;
+mod tiff;
 mod xlsx_export;
+
+pub use tiff::{TiffDocument, TiffPageInfo};
 
 pub use xlsx_export::{DocTable, TableMerge, XlsxMeasureRow, XlsxMeasureWords, XlsxPoint, measurements_xlsx, table_xlsx};
 

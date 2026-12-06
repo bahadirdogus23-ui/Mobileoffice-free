@@ -19,7 +19,7 @@ pub fn images_to_pdf(images: &[(String, Vec<u8>)], fit_a4: bool) -> Result<Vec<u
     if images.is_empty() {
         return Err(PdfError::Edit("no pictures".into()));
     }
-    let mut doc = if fit_a4 {
+    let doc = if fit_a4 {
         let mut doc = pdfcraft_create::blank(A4.0, A4.1, images.len()).map_err(err)?;
         let pages = pdfcraft_annot::page_refs(&doc).map_err(err)?;
         for ((name, bytes), page) in images.iter().zip(pages) {
@@ -45,10 +45,64 @@ pub fn images_to_pdf(images: &[(String, Vec<u8>)], fit_a4: bool) -> Result<Vec<u
     } else {
         pdfcraft_create::from_images(images).map_err(err)?
     };
-    // The document information names this app, not the engine (AGENTS.md: no ArtCraft names).
     let title = images[0].0.rsplit_once('.').map_or(images[0].0.as_str(), |(stem, _)| stem).to_string();
+    finish(doc, &title)
+}
+
+/// Largest page side a PDF allows (200 inches).
+const MAX_SIDE: f64 = 14_400.0;
+
+/// A PDF of `count` pages, each one picture at its own size and resolution, the pictures asked for
+/// one at a time from `next` (a file name whose extension says the format, the bytes, and the
+/// page's turn in degrees, a multiple of 90), so only one is decoded at a time: the pages of a
+/// long scan. Recognised words in `ocr` (page indexes of the new PDF) are laid over their pages
+/// as invisible text, making the PDF searchable.
+pub fn pictures_to_pdf(
+    title: &str,
+    count: usize,
+    mut next: impl FnMut(usize) -> Result<(String, Vec<u8>, i32), PdfError>,
+    ocr: &[crate::OcrPage],
+) -> Result<Vec<u8>, PdfError> {
+    if count == 0 {
+        return Err(PdfError::Edit("no pages".into()));
+    }
+    let mut doc = pdfcraft_create::blank(A4.0, A4.1, count).map_err(err)?;
+    let pages = pdfcraft_annot::page_refs(&doc).map_err(err)?;
+    for (i, page) in pages.into_iter().enumerate().take(count) {
+        let (name, bytes, turn) = next(i)?;
+        let (image, (w, h)) = pdfcraft_create::image_xobject(&mut doc, &name, &bytes).map_err(err)?;
+        drop(bytes);
+        let k = (MAX_SIDE / w.max(h).max(1e-3)).min(1.0);
+        let (w, h) = ((w * k).max(1.0), (h * k).max(1.0));
+        let content = doc.add(Object::Stream(Stream::flate(Dict::new(), format!("q {w:.3} 0 0 {h:.3} 0 0 cm /Im0 Do Q\n").as_bytes())));
+        let mut xobjects = Dict::new();
+        xobjects.set(b"Im0".to_vec(), Object::Ref(image));
+        let mut resources = Dict::new();
+        resources.set(b"XObject".to_vec(), Object::Dict(xobjects));
+        let turn = turn.rem_euclid(360) / 90 * 90;
+        doc.update_dict(page, |d| {
+            d.set(b"MediaBox".to_vec(), Object::Array([0.0, 0.0, w, h].into_iter().map(Object::Real).collect()));
+            d.set(b"Resources".to_vec(), Object::Dict(resources));
+            d.set(b"Contents".to_vec(), Object::Ref(content));
+            if turn != 0 {
+                d.set(b"Rotate".to_vec(), Object::Int(i64::from(turn)));
+            }
+        })
+        .map_err(err)?;
+    }
+    let bytes = finish(doc, title)?;
+    if ocr.iter().all(|p| p.words.is_empty()) {
+        return Ok(bytes);
+    }
+    let mut pdf = crate::PdfDoc::open(bytes, None)?;
+    pdf.add_ocr_pages(ocr)?;
+    pdf.save()
+}
+
+/// Names this app as the producer (AGENTS.md: no ArtCraft names) and writes the whole file.
+fn finish(mut doc: pdfcraft_cos::Document, title: &str) -> Result<Vec<u8>, PdfError> {
     let mut info = Dict::new();
-    info.set(b"Title".to_vec(), PdfString::text(&title));
+    info.set(b"Title".to_vec(), PdfString::text(title));
     info.set(b"Producer".to_vec(), PdfString::text("Mobile Office Free"));
     let info = doc.add(Object::Dict(info));
     doc.trailer_mut().set(b"Info".to_vec(), Object::Ref(info));

@@ -378,7 +378,9 @@ fn decode_page(bytes: &[u8], p: &Page) -> Result<PageImage, String> {
             px[2] = (map[2 * size + i] >> 8) as u8;
         };
         match decoded {
-            DecodingResult::U16(v) if v.len() >= n => rgb.as_chunks_mut::<3>().0.iter_mut().zip(v.iter()).for_each(|(px, &i)| put(px, usize::from(i))),
+            DecodingResult::U16(v) if v.len() >= n => {
+                rgb.as_chunks_mut::<3>().0.iter_mut().zip(v.iter()).for_each(|(px, &i)| put(px, usize::from(i)))
+            }
             DecodingResult::U8(v) => {
                 let indices = unpack(&v, width as usize, height as usize, bits)?;
                 rgb.as_chunks_mut::<3>().0.iter_mut().zip(indices.iter()).for_each(|(px, &i)| put(px, usize::from(i)));

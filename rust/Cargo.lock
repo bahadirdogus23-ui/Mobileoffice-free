@@ -2394,6 +2394,7 @@ dependencies = [
  "mo-convert",
  "mo-deck",
  "mo-grid",
+ "mo-image",
  "mo-measure",
  "mo-pdf",
  "mo-word",
