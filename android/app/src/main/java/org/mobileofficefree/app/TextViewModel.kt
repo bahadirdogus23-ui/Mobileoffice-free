@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.mobileofficefree.engine.MoException
@@ -111,14 +112,134 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
                     val sameEnds = '\r' !in lf && (!crlf || '\n' !in lf)
                     val encoding = FileEncoding(decoded.encoding, decoded.bom, decoded.exact && sameEnds)
                     recents.remember(uri, info.name, DocumentKind.TEXT, info.size)
-                    stateFor(uri, info.name, raw.replace("\r\n", "\n"), encoding, truncated, crlf = crlf)
+                    val opened = stateFor(uri, info.name, raw.replace("\r\n", "\n"), encoding, truncated, crlf = crlf)
+                    // A copy left behind is offered only where the editor can take it back; it is
+                    // kept (not offered) while the file is too large to edit.
+                    opened to (if (opened.editable) recovery.find(uri) else null)
                 }
             }
             loading = false
             query = ""
             matches = emptyList()
-            result.fold(onSuccess = { state = it }, onFailure = { error = it.message ?: it.javaClass.simpleName })
+            lastCopyAt = 0L
+            copiedText = null
+            result.fold(
+                onSuccess = { (opened, copy) ->
+                    state = opened
+                    recoveryOffer = copy
+                },
+                onFailure = { error = it.message ?: it.javaClass.simpleName },
+            )
         }
+    }
+
+    // --- Auto-recovery (see RecoveryStore) ----------------------------------------------------
+
+    private val recovery = RecoveryStore(app)
+
+    /** Recovery copies are written, read and cleared one at a time, in the order asked. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val recoveryIo = Dispatchers.IO.limitedParallelism(1)
+
+    /** A recovery copy left behind for the opened file: offered back once it opens. */
+    var recoveryOffer by mutableStateOf<RecoveryStore.Copy?>(null)
+        private set
+
+    /** When the last recovery copy was made (0: none since the last save or open). */
+    private var lastCopyAt = 0L
+
+    /** The draft text the last recovery copy holds (null: none since the last save or open). */
+    private var copiedText: String? = null
+
+    /** The draft text the recovery loop saw on its last look: the same one again means typing paused. */
+    private var seenText: String? = null
+
+    /** Copies the unsaved draft, as UTF-8, into the app's private recovery folder (never over the file). */
+    private suspend fun copyForRecovery() {
+        val s = state ?: return
+        if (!dirty) return
+        val text = draft.text
+        val copied = withContext(recoveryIo) {
+            runCatching {
+                Measurements.time("Metin: kurtarma kopyası") {
+                    recovery.write(s.uri, "recovery.txt", text.toByteArray(Charsets.UTF_8))
+                }
+                true
+            }.getOrDefault(false)
+        }
+        // Saved, closed or another file opened meanwhile: the copy is not this session's.
+        if (!copied || state?.uri != s.uri) return
+        if (!dirty) {
+            // Saved (or thrown away) while the copy was being written: it is not needed any more.
+            clearCopyAfterSave(s.uri)
+            return
+        }
+        lastCopyAt = System.currentTimeMillis()
+        copiedText = text
+    }
+
+    private val copyNow: () -> Job = { viewModelScope.launch { copyForRecovery() } }
+
+    init {
+        RecoveryHub.register(copyNow)
+        viewModelScope.launch {
+            // The first copy soon after the first edit, then one every RECOVERY_EVERY_MS while the
+            // person keeps typing, and one as soon as the typing pauses (as the other editors do).
+            while (true) {
+                delay(RECOVERY_FIRST_MS)
+                val now = if (editing) draft.text else null
+                val paused = now != null && now == seenText
+                seenText = now
+                if (!dirty) {
+                    lastCopyAt = 0L
+                    copiedText = null
+                    continue
+                }
+                val pausedAfterCopy = paused && now != copiedText
+                if (lastCopyAt == 0L || pausedAfterCopy || System.currentTimeMillis() - lastCopyAt >= RECOVERY_EVERY_MS) copyForRecovery()
+            }
+        }
+    }
+
+    /** Takes the recovery copy back into the editor: the text as it was when last copied. Nothing is written. */
+    fun restoreRecovery() {
+        val copy = recoveryOffer ?: return
+        val s = state ?: return
+        recoveryOffer = null
+        viewModelScope.launch {
+            val text = withContext(recoveryIo) { runCatching { copy.file.readBytes().toString(Charsets.UTF_8) }.getOrNull() }
+            if (state !== s) return@launch
+            if (text == null || !s.editable) {
+                recovery.note(s.uri, "copy could not be restored")
+                notice = getApplication<Application>().getString(R.string.recovery_failed)
+                return@launch
+            }
+            recovery.note(s.uri, "copy restored")
+            draft = TextFieldValue(text)
+            editing = true
+            // Nothing in it that the file lacks: no copy to offer again.
+            if (text == s.text) clearCopyAfterSave(s.uri)
+        }
+    }
+
+    /** Throws the recovery copy away (the person chose the file as it is). */
+    fun discardRecovery() {
+        recoveryOffer = null
+        state?.uri?.let {
+            recovery.note(it, "copy discarded")
+            clearCopyAfterSave(it)
+        }
+    }
+
+    /** The edits are in a file now (or thrown away on purpose): no copy to offer next time. Main thread. */
+    private fun clearCopyAfterSave(uri: Uri) {
+        lastCopyAt = 0L
+        copiedText = null
+        viewModelScope.launch(recoveryIo) { runCatching { recovery.clear(uri) } }
+    }
+
+    override fun onCleared() {
+        RecoveryHub.unregister(copyNow)
     }
 
     private fun stateFor(uri: Uri, name: String, text: String, encoding: FileEncoding, truncated: Boolean, crlf: Boolean): TextUiState {
@@ -221,6 +342,8 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
             null -> Unit
             true -> save(then = leave)
             false -> {
+                // Thrown away on purpose: no copy to offer next time.
+                state?.uri?.let(::clearCopyAfterSave)
                 editing = false
                 if (leave == PendingLeave.Close) close()
             }
@@ -267,6 +390,8 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
                 onSuccess = {
                     android.util.Log.i(LOG_TAG, "save written")
                     state = it
+                    // Typing goes on while saving: the copy goes only when the file holds the draft.
+                    if (draft.text == text) clearCopyAfterSave(it.uri)
                     notice = app.getString(R.string.saved)
                     when (then) {
                         PendingLeave.Close -> close()
@@ -299,6 +424,8 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
             }
             busy = false
             notice = result.fold(onSuccess = { app.getString(R.string.saved) }, onFailure = ::saveProblem)
+            // The edits are safe in the new file: the opened one's copy goes, unless typing went on.
+            if (result.isSuccess && state === s && (!editing || draft.text == text)) clearCopyAfterSave(s.uri)
             // Leaving only once the text is safely in the new file (a failure stays, with the reason).
             if (result.isSuccess && state === s) {
                 when (then) {
@@ -356,6 +483,9 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
 
     fun close() {
         editing = false
+        recoveryOffer = null
+        lastCopyAt = 0L
+        copiedText = null
         pendingLeave = null
         afterSaveAs = null
         state = null

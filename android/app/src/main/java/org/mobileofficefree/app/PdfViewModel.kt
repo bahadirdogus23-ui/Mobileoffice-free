@@ -58,6 +58,19 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     /** Whether what the engine repaired on opening has been told. Engine thread only. */
     private var repairsTold = false
 
+    /**
+     * The password the document asks for as it would be saved now (the one it opened with, or the
+     * one [protect] set), so a recovery copy, which the engine saves encrypted the same way, can be
+     * opened again. Memory only, never written anywhere. Engine thread only.
+     */
+    private var filePassword: String? = null
+
+    /** The opened file's size in bytes (-1: unknown), for [recoveryBytes]. */
+    @Volatile private var openedSize = -1L
+
+    /** The size of the latest preview of the edits (about what saving makes), for [recoveryBytes]. Engine thread only. */
+    private var editedSize = 0L
+
     var edited by mutableStateOf(false)
         private set
     var busy by mutableStateOf(false)
@@ -84,6 +97,7 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     val measure = PdfMeasureModel(viewModelScope, app.filesDir) { kind -> app.getString(measureKindLabel(kind)) }
 
     override fun loaded(info: FileInfo) {
+        openedSize = info.size
         measure.attach(info.name, info.size)
     }
 
@@ -119,12 +133,14 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     fun protect(pass: String) = edit {
         it.protect(pass, ByteArray(32).also(SecureRandom()::nextBytes))
         isProtected = it.isProtected()
+        filePassword = pass
     }
 
     /** The saved file opens without a password. */
     fun unprotect() = edit {
         it.unprotect()
         isProtected = it.isProtected()
+        if (!isProtected) filePassword = null
     }
 
     fun rotatePages(pages: List<Int>, degrees: Int) = edit { it.rotate(pages.map(Int::toUInt), degrees) }
@@ -763,6 +779,7 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
                     val dir = File(app.cacheDir, "pdf-edit").apply { mkdirs() }
                     val file = File(dir, "edit-${++editCount}.pdf")
                     Measurements.time("PDF: düzenleme sonrası yeniden yükleme") { writeShown(file, doc) }
+                    editedSize = file.length()
                     closeRenderer()
                     dir.listFiles()?.filter { it != file }?.forEach { it.delete() }
                     openRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).also { previewCurrent = true }
@@ -818,6 +835,68 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         }
     }
 
+    /**
+     * The edited document as the engine would save it, kept in the app's private recovery folder
+     * (see [RecoveryStore]; the opened file is never written). Pending black-out marks stay marks
+     * in the copy, as they do in the document. A copy passes through the Java heap, so documents
+     * larger than [MAX_RECOVERY_BYTES] (opened or as edited) get none: that memory would risk the
+     * edits themselves. Engine thread.
+     */
+    override fun recoveryBytes(): Pair<String, ByteArray>? {
+        val doc = editor ?: return null
+        if (openedSize > MAX_RECOVERY_BYTES || editedSize > MAX_RECOVERY_BYTES) return null
+        return "recovery.pdf" to doc.save()
+    }
+
+    /**
+     * Opens the recovery copy [bytes] as the document being edited. The opened file stays the
+     * source ([source], the state's URI): it is still never written, the person saves to a new
+     * file as after any edit, and the recovery copy keeps its key. Engine thread.
+     */
+    override fun restoreFrom(name: String, bytes: ByteArray): List<Pair<Float, Float>> {
+        check(source != null) { "no document" }
+        val app = getApplication<Application>()
+        // The copy is saved encrypted when the document was: with the password it opened with.
+        val next = try {
+            PdfDocument.open(bytes, filePassword)
+        } catch (e: MoException.WrongPassword) {
+            if (filePassword == null) throw e
+            PdfDocument.open(bytes, null)
+        }
+        try {
+            if (next.pageCount() == 0u) error(app.getString(R.string.pdf_no_pages))
+            // A new cache file: the renderer still has the previous one open.
+            val dir = File(app.cacheDir, "pdf-edit").apply { mkdirs() }
+            val file = File(dir, "edit-${++editCount}.pdf")
+            writeShown(file, next)
+            // From here on the document is no longer the opened file (sharing and printing know).
+            sourceRevision++
+            previewCurrent = false
+            editedSize = file.length()
+            closeRenderer()
+            editor?.close()
+            editor = next
+            viewModelScope.launch {
+                // The recovered edits are not in any file yet: saving stays to be done (also when
+                // the preview below fails). What [undoAnnotation] could take back belongs to the
+                // session that ended.
+                edited = true
+                added = 0
+                dropPick()
+                clearSelection()
+                formFields = null
+            }
+            dir.listFiles()?.filter { it != file }?.forEach { it.delete() }
+            isProtected = next.isProtected()
+            restricted = next.isRestricted()
+            redactionMarks = next.redactionMarks().toInt()
+            return openRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).also { previewCurrent = true }
+        } catch (e: Throwable) {
+            if (editor !== next) next.close()
+            throw e
+        }
+    }
+
     override fun load(uri: Uri, name: String): List<Pair<Float, Float>> {
         source = uri
         isProtected = false
@@ -833,6 +912,7 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
             password = null
             val doc = openEngine(uri, pass)
             editor = doc
+            filePassword = pass
             isProtected = doc.isProtected()
             restricted = doc.isRestricted()
             redactionMarks = doc.redactionMarks().toInt()
@@ -1043,6 +1123,8 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         editor?.close()
         editor = null
         source = null
+        filePassword = null
+        editedSize = 0L
         sourceRevision = 0
         previewCurrent = true
         redactionMarks = 0
@@ -1071,6 +1153,9 @@ private const val MAX_MATCHES = 2_000
 /** Pictures of pages: sharp enough to read and print, small enough to send. */
 private const val EXPORT_DPI = 150f
 private const val MAX_EXPORT_SIDE = 3_000
+
+/** PDFs up to this size (opened or as edited) get recovery copies; see [PdfViewModel.recoveryBytes]. */
+private const val MAX_RECOVERY_BYTES = 40L * 1024 * 1024
 
 /** Files up to this size are checked for annotations to show, and for repairs, when opened. */
 private const val MAX_ANNOTATED_BYTES = 40L * 1024 * 1024
