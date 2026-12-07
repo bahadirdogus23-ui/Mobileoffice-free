@@ -229,7 +229,7 @@ object Diagnostics {
         val body = buildString {
             appendLine(summary)
             appendLine()
-            appendLine("— Ne yapıyordunuz? (isteğe bağlı) —")
+            appendLine(context.getString(R.string.report_what_were_you_doing))
             appendLine()
             appendLine()
             append(report(context))

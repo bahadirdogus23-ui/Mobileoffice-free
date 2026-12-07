@@ -495,9 +495,9 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?) {
             when (tab) {
                 0 -> {
                     // Each tool is a sign over its name, as in Word's bar, so what it does is plain.
-                    Tool("K", R.string.tool_bold, on = look?.bold == true, weight = FontWeight.Bold) { vm.format("home.bold", JSONObject().put("on", look?.bold != true)) }
-                    Tool("İ", R.string.tool_italic, on = look?.italic == true, style = FontStyle.Italic) { vm.format("home.italic", JSONObject().put("on", look?.italic != true)) }
-                    Tool("A", R.string.tool_underline, on = look?.underline == true, decoration = TextDecoration.Underline) { vm.format("home.underline", JSONObject().put("on", look?.underline != true)) }
+                    Tool(stringResource(R.string.glyph_bold), R.string.tool_bold, on = look?.bold == true, weight = FontWeight.Bold) { vm.format("home.bold", JSONObject().put("on", look?.bold != true)) }
+                    Tool(stringResource(R.string.glyph_italic), R.string.tool_italic, on = look?.italic == true, style = FontStyle.Italic) { vm.format("home.italic", JSONObject().put("on", look?.italic != true)) }
+                    Tool(stringResource(R.string.glyph_underline), R.string.tool_underline, on = look?.underline == true, decoration = TextDecoration.Underline) { vm.format("home.underline", JSONObject().put("on", look?.underline != true)) }
                     Box {
                         Tool("🎨", R.string.tool_fill, glyphSize = 18) { fillMenu = true }
                         DropdownMenu(expanded = fillMenu, onDismissRequest = { fillMenu = false }) {

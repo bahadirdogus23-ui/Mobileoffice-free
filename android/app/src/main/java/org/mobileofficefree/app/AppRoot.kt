@@ -292,6 +292,7 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
         )
     }
     crashReport?.let { report ->
+        val crashSummary = stringResource(R.string.report_summary_crash)
         AlertDialog(
             onDismissRequest = { crashReport = null },
             title = { Text(stringResource(R.string.crash_title)) },
@@ -299,7 +300,7 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
             confirmButton = {
                 TextButton(onClick = {
                     crashReport = null
-                    Diagnostics.emailReport(context, "Uygulama kapandı.\n\n$report")
+                    Diagnostics.emailReport(context, "$crashSummary\n\n$report")
                 }) { Text(stringResource(R.string.report_email)) }
             },
             dismissButton = {

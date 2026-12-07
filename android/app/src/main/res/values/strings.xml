@@ -399,6 +399,9 @@
     <string name="tool_bold">Bold</string>
     <string name="tool_italic">Italic</string>
     <string name="tool_underline">Underline</string>
+    <string name="glyph_bold">B</string>
+    <string name="glyph_italic">I</string>
+    <string name="glyph_underline">U</string>
     <string name="tool_left">Left</string>
     <string name="tool_center">Center</string>
     <string name="tool_right">Right</string>
@@ -551,6 +554,10 @@
     <string name="report_send">Send the report with</string>
     <string name="report_action">Report</string>
     <string name="report_email">Report by e-mail</string>
+    <string name="report_summary_feedback">Problem / suggestion</string>
+    <string name="report_summary_measurements">Measurements</string>
+    <string name="report_summary_crash">The app closed.</string>
+    <string name="report_what_were_you_doing">— What were you doing? (optional) —</string>
     <string name="report_problem">Report a problem by e-mail</string>
     <string name="report_problem_hint">Your mail app opens with the report and a picture of the screen; you send it.</string>
     <string name="report_screenshots">Picture the screen when something goes wrong</string>
@@ -739,7 +746,7 @@
     <string name="sheet_tab_insert">Insert</string>
     <string name="insert_table_sheet">Table</string>
     <string name="dropdown_list">Drop-down list</string>
-    <string name="dropdown_hint">The choices, separated by commas (for example: Evet, Hayır, Belki). The selected cells offer them when tapped.</string>
+    <string name="dropdown_hint">The choices, separated by commas (for example: Yes, No, Maybe). The selected cells offer them when tapped.</string>
     <string name="dropdown_remove">Remove drop-down list</string>
     <string name="remove_duplicates">Remove duplicates</string>
     <string name="ocr">Recognise text</string>
@@ -989,6 +996,7 @@
     <string name="units_scale_hint">1 for a drawing at real size. For a 1:100 sheet drawn in paper millimetres enter 100 and choose mm as the drawing unit.</string>
     <string name="unit_donum">dönüm (1000 m²)</string>
     <string name="unit_hectare">hectare (10 000 m²)</string>
+    <string name="unit_inch">in</string>
     <string name="a11y_measure_overlay">%1$d measurements on the drawing</string>
     <string name="a11y_measure_aim">Aiming: %1$s</string>
     <string name="measure_csv_file">measurements</string>

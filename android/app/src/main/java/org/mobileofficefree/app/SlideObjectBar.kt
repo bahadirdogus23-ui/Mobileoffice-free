@@ -57,8 +57,8 @@ fun SlideObjectBar(vm: SlidesViewModel) {
             }
             TextButton(onClick = { vm.stylePicked(SlideStyle.TextSize(-2.0)) }, modifier = Modifier.described(stringResource(R.string.a11y_text_smaller))) { Text("A−") }
             TextButton(onClick = { vm.stylePicked(SlideStyle.TextSize(2.0)) }, modifier = Modifier.described(stringResource(R.string.a11y_text_larger))) { Text("A+") }
-            TextButton(onClick = { vm.stylePicked(SlideStyle.Bold(!vm.pickedBold)) }) {
-                Text("K", fontWeight = if (vm.pickedBold) FontWeight.Black else FontWeight.Normal)
+            TextButton(onClick = { vm.stylePicked(SlideStyle.Bold(!vm.pickedBold)) }, modifier = Modifier.described(stringResource(R.string.tool_bold))) {
+                Text(stringResource(R.string.glyph_bold), fontWeight = if (vm.pickedBold) FontWeight.Black else FontWeight.Normal)
             }
             Box {
                 TextButton(onClick = { colorMenu = true }) { Text(stringResource(R.string.slide_text_color)) }

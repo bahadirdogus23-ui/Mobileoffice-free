@@ -398,6 +398,9 @@
     <string name="tool_bold">Kalın</string>
     <string name="tool_italic">İtalik</string>
     <string name="tool_underline">Altı çizili</string>
+    <string name="glyph_bold">K</string>
+    <string name="glyph_italic">İ</string>
+    <string name="glyph_underline">A</string>
     <string name="tool_left">Sola</string>
     <string name="tool_center">Ortala</string>
     <string name="tool_right">Sağa</string>
@@ -550,6 +553,10 @@
     <string name="report_send">Raporu şununla gönder</string>
     <string name="report_action">Bildir</string>
     <string name="report_email">E-postayla bildir</string>
+    <string name="report_summary_feedback">Hata / öneri</string>
+    <string name="report_summary_measurements">Ölçümler</string>
+    <string name="report_summary_crash">Uygulama kapandı.</string>
+    <string name="report_what_were_you_doing">— Ne yapıyordunuz? (isteğe bağlı) —</string>
     <string name="report_problem">Hata bildir (e-posta)</string>
     <string name="report_problem_hint">E-posta uygulamanız rapor ve ekran görüntüsüyle açılır; gönderen sizsiniz.</string>
     <string name="report_screenshots">Hata anında ekran görüntüsü al</string>
@@ -988,6 +995,7 @@
     <string name="units_scale_hint">Gerçek boyutta çizilmiş bir çizim için 1. Kâğıt milimetresiyle çizilmiş 1:100 bir pafta için 100 yazın ve çizim birimi olarak mm seçin.</string>
     <string name="unit_donum">dönüm (1000 m²)</string>
     <string name="unit_hectare">hektar (10 000 m²)</string>
+    <string name="unit_inch">inç</string>
     <string name="a11y_measure_overlay">Çizimde %1$d ölçüm</string>
     <string name="a11y_measure_aim">Nişan: %1$s</string>
     <string name="measure_csv_file">olcumler</string>

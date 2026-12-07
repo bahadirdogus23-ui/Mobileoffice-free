@@ -636,13 +636,14 @@ fun SnapSheet(vm: CadViewModel, dark: Boolean, onDismiss: () -> Unit) {
 fun UnitsSheet(vm: CadViewModel, onDismiss: () -> Unit) {
     val u = vm.units
     val fileMeters = vm.fileMeters
-    val fileLabel = fileMeters?.let { unitName(it) } ?: "—"
+    val inch = stringResource(R.string.unit_inch)
+    val fileLabel = fileMeters?.let { unitName(it, inch) } ?: "—"
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.measure_units), style = MaterialTheme.typography.titleLarge)
             BadoSectionLabel(stringResource(R.string.units_drawing))
             val choices: List<Pair<Double?, String>> = listOf(null to stringResource(R.string.units_from_file, fileLabel)) +
-                listOf(0.001, 0.01, 0.1, 1.0, 1000.0, 0.0254, 0.3048).map { it to unitName(it) }
+                listOf(0.001, 0.01, 0.1, 1.0, 1000.0, 0.0254, 0.3048).map { it to unitName(it, inch) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((meters, label) in choices) {
                     BadoChip(label, selected = u.drawingMeters == meters, onClick = { vm.setMeasureUnits(u.copy(drawingMeters = meters)) })
@@ -684,14 +685,14 @@ fun UnitsSheet(vm: CadViewModel, onDismiss: () -> Unit) {
     }
 }
 
-/** A drawing unit's short name from its size in metres. */
-private fun unitName(meters: Double): String = when (meters) {
+/** A drawing unit's short name from its size in metres; [inch]: the inch's, in the person's language. */
+private fun unitName(meters: Double, inch: String): String = when (meters) {
     0.001 -> "mm"
     0.01 -> "cm"
     0.1 -> "dm"
     1.0 -> "m"
     1000.0 -> "km"
-    0.0254 -> "inç"
+    0.0254 -> inch
     0.3048 -> "ft"
     else -> String.format(Locale.ROOT, "%g m", meters)
 }

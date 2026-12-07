@@ -70,10 +70,11 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
             Text(report, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
         }
         BottomAppBar {
+            val reportSummary = stringResource(R.string.report_summary_measurements)
             androidx.compose.foundation.layout.Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(onClick = { refresh++ }) { Text(stringResource(R.string.refresh)) }
             TextButton(onClick = { shareText(context, report) }) { Text(stringResource(R.string.share)) }
-            TextButton(onClick = { Diagnostics.emailReport(context, "Ölçümler") }) { Text(stringResource(R.string.report_email)) }
+            TextButton(onClick = { Diagnostics.emailReport(context, reportSummary) }) { Text(stringResource(R.string.report_email)) }
             TextButton(onClick = { askClear = true }) { Text(stringResource(R.string.diagnostics_clear)) }
             }
         }

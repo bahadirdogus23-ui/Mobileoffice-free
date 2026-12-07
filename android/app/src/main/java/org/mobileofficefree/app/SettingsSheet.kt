@@ -226,6 +226,7 @@ fun SettingsSheet(
         )
     }
     if (report) {
+        val reportSummary = stringResource(R.string.report_summary_feedback)
         AlertDialog(
             onDismissRequest = { report = false },
             title = { Text(stringResource(R.string.support_report)) },
@@ -236,7 +237,7 @@ fun SettingsSheet(
                         headlineContent = { Text(stringResource(R.string.report_by_email)) },
                         modifier = Modifier.clickable {
                             report = false
-                            Diagnostics.emailReport(context, "Hata / öneri")
+                            Diagnostics.emailReport(context, reportSummary)
                         },
                     )
                     ListItem(

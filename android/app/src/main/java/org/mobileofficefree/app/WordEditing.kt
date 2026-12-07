@@ -78,6 +78,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -295,9 +296,9 @@ fun WordEditBar(vm: WordViewModel, onSave: () -> Unit) {
                 }
                 Tool("A−", R.string.tool_smaller, glyphSize = 16) { vm.command("format.shrinkFont") }
                 Tool("A+", R.string.tool_bigger, glyphSize = 16) { vm.command("format.growFont") }
-                Tool("K", R.string.tool_bold, on = f.bold, weight = FontWeight.Bold) { vm.command("format.bold") }
-                Tool("İ", R.string.tool_italic, on = f.italic, style = FontStyle.Italic) { vm.command("format.italic") }
-                Tool("A", R.string.tool_underline, on = f.underline, decoration = TextDecoration.Underline) { vm.command("format.underline") }
+                Tool(stringResource(R.string.glyph_bold), R.string.tool_bold, on = f.bold, weight = FontWeight.Bold) { vm.command("format.bold") }
+                Tool(stringResource(R.string.glyph_italic), R.string.tool_italic, on = f.italic, style = FontStyle.Italic) { vm.command("format.italic") }
+                Tool(stringResource(R.string.glyph_underline), R.string.tool_underline, on = f.underline, decoration = TextDecoration.Underline) { vm.command("format.underline") }
                 Box {
                     Tool("A", R.string.tool_text_color, glyphColor = f.color?.let(::hexColor), bar = f.color?.let(::hexColor) ?: Color.Red) { colorMenu = true }
                     DropdownMenu(expanded = colorMenu, onDismissRequest = { colorMenu = false }) {
@@ -447,8 +448,10 @@ internal fun Tool(
                 selected = on
                 if (!labels) contentDescription = name
             }
-            .widthIn(min = if (Bado.spacing.compact) 46.dp else 52.dp)
+            .widthIn(min = if (Bado.spacing.compact) 48.dp else 52.dp)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
             androidx.compose.material3.Icon(icon, null, Modifier.size(22.dp).decorative(), tint = if (enabled) colors.primary else content)
