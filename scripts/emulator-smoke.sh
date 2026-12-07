@@ -3923,8 +3923,9 @@ feat_template() {
         return 0
     fi
     tap_label "$step-menu" center-exact "${TEMPLATES_LABELS[@]}" || true
-    # The engine's list is read off the main thread: the rows come a moment after the title.
-    # On a small screen the first row can sit below the sheet's visible part: dragged up into view.
+    # The engine's list is read off the main thread; the sheet opens once it is in (title and rows
+    # together, fully expanded). The pause lets its opening slide settle before the rows are read.
+    # On a small screen the first row can still sit below the sheet's visible part: dragged up.
     wait_label "$step-gallery" 20 exact "${TEMPLATE_TITLES[@]}" || true
     sleep 2
     if ! sheet_reveal "$step-gallery" exact 6 "${PETITION_LABELS[@]}"; then

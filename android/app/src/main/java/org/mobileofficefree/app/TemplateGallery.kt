@@ -56,8 +56,10 @@ private fun categoryLabel(id: String): Int = when (id) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TemplateGallery(onDismiss: () -> Unit, onPick: (DocTemplate) -> Unit) {
-    // Read off the main thread: the first engine call loads the native library.
-    val shelf by produceState(TemplateShelf(emptyList(), emptyList())) {
+    // Read off the main thread: the first engine call loads the native library. The sheet opens
+    // only once the list is in: opened with the empty list and filled during its opening slide, it
+    // could stay placed for the short empty content, the rows below the screen's edge.
+    val loaded by produceState<TemplateShelf?>(null) {
         value = withContext(Dispatchers.IO) {
             val templates = runCatching { org.mobileofficefree.engine.documentTemplates() }.getOrDefault(emptyList())
             val categories = runCatching { org.mobileofficefree.engine.templateCategories() }.getOrDefault(FALLBACK_CATEGORIES)
@@ -65,6 +67,7 @@ internal fun TemplateGallery(onDismiss: () -> Unit, onPick: (DocTemplate) -> Uni
         }
     }
     val turkish = LocalConfiguration.current.locales[0].language == "tr"
+    val shelf = loaded ?: return
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 20.dp)) {
             Text(
