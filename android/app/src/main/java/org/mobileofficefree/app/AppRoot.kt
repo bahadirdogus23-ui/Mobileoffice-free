@@ -247,6 +247,7 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
                     onOpenAt = { uri, find -> openDocument(uri, false, find) },
                     onEdit = { openDocument(it, true, null) },
                     onNewSheet = sheet::newBlank,
+                    onOpenUnsaved = sheet::openUnsaved,
                     onDiagnostics = { showDiagnostics = true },
                     engineVersion = sheet.engineVersion,
                     onNeedEngineVersion = sheet::loadEngineVersion,

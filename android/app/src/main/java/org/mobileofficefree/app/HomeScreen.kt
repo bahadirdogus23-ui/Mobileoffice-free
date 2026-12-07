@@ -238,7 +238,7 @@ private fun <T> rememberComputed(vararg keys: Any?, cheap: Boolean, compute: () 
 private val searchableKinds = setOf(DocumentKind.WORD, DocumentKind.SHEET, DocumentKind.SLIDES, DocumentKind.PDF, DocumentKind.TEXT)
 
 @Composable
-fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, String) -> Unit, onEdit: (Uri) -> Unit, onNewSheet: () -> Unit, onDiagnostics: () -> Unit, engineVersion: String, onNeedEngineVersion: () -> Unit, reading: ReadingSettings) {
+fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, String) -> Unit, onEdit: (Uri) -> Unit, onNewSheet: () -> Unit, onOpenUnsaved: (RecoveryStore.Copy) -> Unit, onDiagnostics: () -> Unit, engineVersion: String, onNeedEngineVersion: () -> Unit, reading: ReadingSettings) {
     val context = LocalContext.current
     val appearance = remember(context) { ThemeSettings.get(context) }
     val recents = remember { RecentFiles(context) }
@@ -252,6 +252,15 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
         homeScope.launch {
             val read = withContext(Dispatchers.IO) { recents.all() }
             if (read != home.files) home.files = read
+        }
+    }
+    // New workbooks that were never saved but left a recovery copy (the app was ended while one
+    // was open): offered back on a card, as there is no file whose opening could offer them.
+    var unsavedNew by remember { mutableStateOf<List<RecoveryStore.Copy>>(emptyList()) }
+    var discardNew by remember { mutableStateOf<RecoveryStore.Copy?>(null) }
+    val reloadUnsavedNew: () -> Unit = {
+        homeScope.launch {
+            unsavedNew = withContext(Dispatchers.IO) { runCatching { RecoveryStore(context).unsavedNew() }.getOrDefault(emptyList()) }
         }
     }
     var access by remember { mutableStateOf(DeviceFiles.hasAccess(context)) }
@@ -394,6 +403,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
     LifecycleResumeEffect(Unit) {
         access = DeviceFiles.hasAccess(context)
         reloadRecents()
+        reloadUnsavedNew()
         if (firstResume[0]) firstResume[0] = false else home.refresh++
         onPauseOrDispose { }
     }
@@ -508,6 +518,31 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
             newFile.launch(CreateFile.Request("${t.fileName}.${t.ext}", mime))
         }
     }
+    discardNew?.let { copy ->
+        // Asked first: the copy is the only place these edits are kept.
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { discardNew = null },
+            title = { Text(stringResource(R.string.recovery_new_discard_title)) },
+            text = { Text(stringResource(R.string.recovery_new_discard_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    discardNew = null
+                    unsavedNew = unsavedNew.filter { it !== copy }
+                    val key = copy.key
+                    if (key != null) {
+                        homeScope.launch(Dispatchers.IO) {
+                            runCatching {
+                                val store = RecoveryStore(context)
+                                store.note(key, "copy discarded")
+                                store.clear(key)
+                            }
+                        }
+                    }
+                }) { Text(stringResource(R.string.recovery_discard), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { discardNew = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     // Read through derivedStateOf: the screen recomposes when the keyboard opens or closes, not
     // on every frame of its animation.
     val ime = WindowInsets.ime
@@ -601,6 +636,17 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
                     )
                 }
                 SearchPill(query, onChange = { home.query = it }, modifier = Modifier.padding(top = 6.dp))
+            }
+            if (!keyboardOpen && chosen.isEmpty()) {
+                // Normally one; a few at most, so the list keeps its room (the next shows once one goes).
+                for (copy in unsavedNew.take(3)) {
+                    UnsavedNewCard(
+                        copy,
+                        onRestore = { onOpenUnsaved(copy) },
+                        onDiscard = { discardNew = copy },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
             }
             // A rename, copy or delete at work (each runs off the main thread).
             if (actions.busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
@@ -1258,6 +1304,32 @@ private fun DocumentTile(file: HomeItem, dateFormat: DateFormat, onOpen: () -> U
             Box(Modifier.padding(top = 8.dp, end = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)).background(track)) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(file.progress.coerceIn(0, 100) / 100f).background(fill))
             }
+        }
+    }
+}
+
+/**
+ * A new workbook that was never saved and left a recovery copy (the app was ended while it was
+ * open): "Restore" opens it as a new workbook again (no file; "Save" asks where), "Discard" asks
+ * before deleting the copy. The copy's time says how recent it is.
+ */
+@Composable
+private fun UnsavedNewCard(copy: RecoveryStore.Copy, onRestore: () -> Unit, onDiscard: () -> Unit, modifier: Modifier = Modifier) {
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val time = remember(copy, configuration) {
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(java.util.Date(copy.savedAt))
+    }
+    BadoCard(modifier) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(ImageVector.vectorResource(R.drawable.ic_desk_sheet), contentDescription = null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(stringResource(R.string.recovery_new_title), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.recovery_new_time, time), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.End) {
+            BadoButton(stringResource(R.string.recovery_discard), onClick = onDiscard, kind = BadoButtonKind.DANGER)
+            BadoButton(stringResource(R.string.recovery_restore), onClick = onRestore, kind = BadoButtonKind.QUIET)
         }
     }
 }

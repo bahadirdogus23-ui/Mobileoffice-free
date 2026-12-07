@@ -21,8 +21,11 @@ internal const val RECOVERY_LOG_TAG = "BadoRecovery"
 class RecoveryStore(context: Context) {
     private val dir = File(context.filesDir, "recovery").apply { mkdirs() }
 
-    /** A kept copy: its document name (the format to open it as), bytes on disk and when it was made. */
-    class Copy(val name: String, val file: File, val savedAt: Long)
+    /**
+     * A kept copy: its document name (the format to open it as), bytes on disk and when it was made.
+     * [key] is the [newKey] of a new document that has no file yet (null for a copy of a file).
+     */
+    class Copy(val name: String, val file: File, val savedAt: Long, val key: Uri? = null)
 
     private fun key(uri: Uri): String =
         MessageDigest.getInstance("SHA-1").digest(uri.toString().toByteArray()).joinToString("") { "%02x".format(it) }
@@ -35,6 +38,12 @@ class RecoveryStore(context: Context) {
         val nameTmp = File(dir, "$k.name.tmp")
         nameTmp.writeText(name)
         replaceRecoveryCopy(nameTmp, File(dir, "$k.name"))
+        // A new document without a file: its key is kept beside it, so the home screen can list it.
+        if (isNew(uri)) {
+            val keyTmp = File(dir, "$k.new.tmp")
+            keyTmp.writeText(uri.toString())
+            replaceRecoveryCopy(keyTmp, File(dir, "$k.new"))
+        }
         val tmp = File(dir, "$k.tmp")
         tmp.writeBytes(bytes)
         replaceRecoveryCopy(tmp, File(dir, "$k.bin"))
@@ -51,11 +60,29 @@ class RecoveryStore(context: Context) {
         return Copy(name, bin, bin.lastModified())
     }
 
+    /**
+     * The copies of new documents that never got a file ([newKey]), newest first: offered on the
+     * home screen, since there is no file whose opening could offer them. Reads files: not on the
+     * main thread.
+     */
+    fun unsavedNew(): List<Copy> {
+        val markers = dir.listFiles { f -> f.name.endsWith(".new") }.orEmpty()
+        return markers.mapNotNull { marker ->
+            val k = marker.name.removeSuffix(".new")
+            val bin = File(dir, "$k.bin")
+            if (!bin.isFile || bin.length() == 0L) return@mapNotNull null
+            val name = runCatching { File(dir, "$k.name").readText() }.getOrNull() ?: return@mapNotNull null
+            val uri = runCatching { Uri.parse(marker.readText()) }.getOrNull()
+                ?.takeIf { isNew(it) && key(it) == k } ?: return@mapNotNull null
+            Copy(name, bin, bin.lastModified(), uri)
+        }.sortedByDescending { it.savedAt }
+    }
+
     /** Forgets the copy (the file was saved, or the changes were thrown away on purpose). */
     fun clear(uri: Uri) {
         val k = key(uri)
         val had = File(dir, "$k.bin").isFile
-        listOf("bin", "name", "tmp", "name.tmp").forEach { File(dir, "$k.$it").delete() }
+        listOf("bin", "name", "tmp", "name.tmp", "new", "new.tmp").forEach { File(dir, "$k.$it").delete() }
         if (had) Log.i(RECOVERY_LOG_TAG, "copy cleared: ${logName(uri)}")
     }
 
@@ -72,6 +99,8 @@ class RecoveryStore(context: Context) {
             if (!bin.renameTo(File(dir, "$to.bin"))) return
             File(dir, "$from.name").delete()
             File(dir, "$from.tmp").delete()
+            // The copy now belongs to a file: no longer an unsaved new document's.
+            File(dir, "$from.new").delete()
         }
         File(dir, "$to.name").writeText(name)
         Log.i(RECOVERY_LOG_TAG, "copy moved: ${logName(old)} -> ${logName(new)}")
@@ -82,8 +111,26 @@ class RecoveryStore(context: Context) {
         Log.i(RECOVERY_LOG_TAG, "$what: ${logName(uri)}")
     }
 
-    /** The file's name for the log: the last segment of [uri] (the file name for the app's own and most file URIs). */
-    private fun logName(uri: Uri): String = uri.lastPathSegment?.substringAfterLast('/') ?: "?"
+    /**
+     * The file's name for the log: the last segment of [uri] (the file name for the app's own and
+     * most file URIs); for a new document its whole key ("bado-new:…").
+     */
+    private fun logName(uri: Uri): String =
+        if (isNew(uri)) uri.toString() else uri.lastPathSegment?.substringAfterLast('/') ?: "?"
+
+    companion object {
+        /** The scheme of [newKey]s: never a real address, so it cannot meet a file's key. */
+        private const val NEW_SCHEME = "bado-new"
+
+        /**
+         * A key for the copies of a new document that has no file yet (a new blank workbook): its
+         * copies are kept under it until the first "Save as" or until the person discards them.
+         */
+        fun newKey(): Uri = Uri.parse("$NEW_SCHEME:${System.currentTimeMillis()}")
+
+        /** Whether [uri] is a [newKey] rather than a file's address. */
+        fun isNew(uri: Uri): Boolean = uri.scheme == NEW_SCHEME
+    }
 }
 
 /** Report failed replacement instead of treating an old or missing copy as newly saved. */

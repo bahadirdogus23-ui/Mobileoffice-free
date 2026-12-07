@@ -811,6 +811,8 @@ RECOVERY_CASES = [
     ("mo-recover-txt.txt", "text/plain", "recover-txt", "recover-txt"),
     ("mo-recover-pdf.pdf", "application/pdf", "recover-pdf", "recover-pdf"),
 ]
+# recover-new-xlsx (a new workbook's recovery from the home screen) has no file, so no row here:
+# emulator-smoke.sh runs it after these rows (recovery_new_case).
 
 
 def make_recovery_samples(out):

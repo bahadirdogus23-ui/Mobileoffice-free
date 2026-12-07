@@ -138,6 +138,11 @@
 #     must show the typed word in the first field (closed with "Cancel"; without the sheet only
 #     "Save" is checked).
 #   The text and PDF cases come last in samples-recovery.tsv, so a late run skips them first.
+#   - recover-new-xlsx (no file, so no row in samples-recovery.tsv; after the rows): "New" → "New
+#     spreadsheet" on the home screen, the same cell edit, the copy logged as written (under the
+#     new workbook's own key, "bado-new:…"), `am force-stop`, a cold start of the home screen: the
+#     card "Unsaved new workbook" must show; its "Restore" must bring A1 = TYPED_NUMBER back. Then
+#     Back and "Exit without saving" must delete the copy: no card at one more cold start.
 # In every case the opened file must keep its bytes (nothing was saved; recovery never writes
 # over the file by itself) and nothing may appear next to it. On a failure the app's
 # "BadoRecovery" log lines for the file are added to the detail. A UI path that cannot be found
@@ -338,6 +343,10 @@ NO_MATCH_TEXTS=("None" "Yok")
 # The PDF form sheet's "Cancel" (cancel), to close it after the restored field was read.
 CANCEL_LABELS=("Cancel" "İptal")
 RECOVERY_LOG_TAG=BadoRecovery
+# The new-workbook case: the "New" menu's entry (new_spreadsheet) and the home screen's card for a
+# new workbook's recovery copy (recovery_new_title; its buttons are RESTORE_LABELS / DISCARD_LABELS).
+NEW_SHEET_LABELS=("New spreadsheet" "Yeni tablo")
+UNSAVED_NEW_TITLES=("Unsaved new workbook" "Kaydedilmemiş yeni çalışma kitabı")
 # The PDF screen's drawing tool (annotate), for the last store screenshot.
 ANNOTATE_LABELS=("Write & draw" "Yaz ve çiz")
 # What is typed: ASCII, as `input text` sends it; the cell gets a number.
@@ -2680,6 +2689,125 @@ recovery_case() {
     if [ "$S_RESULT" = FAIL ]; then clear_crash_report; fi
 }
 
+# recovery_home STEP: a cold start of the home screen (the update check off, as in launch_home),
+# the keyboard closed.
+recovery_home() {
+    sh_adb am force-stop "$PKG" || true
+    sh_adb am start -W -n "$ACTIVITY" --ez "$NO_UPDATE_CHECK" true > "$OUT/$1.am.txt" 2>&1 || true
+    sleep 2
+    hide_keyboard
+}
+
+# recovery_new_drop STEP: on a new workbook's screen with unsaved edits, Back (after the keyboard
+# is closed) until the unsaved-changes question shows, then "Exit without saving", which deletes
+# its recovery copy. Status 1 when the question did not come up (or the home screen was already
+# back) within three tries.
+recovery_new_drop() {
+    local step=$1 xml="$OUT/$1.window.xml" i
+    for i in 1 2 3; do
+        hide_keyboard
+        if ui_dump "$xml" && ui_query "$xml" exact "${UNSAVED_NEW_TITLES[@]}"; then return 1; fi
+        sh_adb input keyevent KEYCODE_BACK || true
+        if wait_label "$step" 5 exact "${LEAVE_DISCARD_LABELS[@]}"; then
+            tap_label "$step" center-exact "${LEAVE_DISCARD_LABELS[@]}" || return 1
+            sleep 2
+            return 0
+        fi
+    done
+    return 1
+}
+
+# recovery_new_case STEP (recover-new-xlsx): "New" → "New spreadsheet" on the home screen (a
+# workbook with no file), the save pass's cell edit (A1 becomes TYPED_NUMBER; "Save" must come
+# up), the copy logged as written ("copy written: bado-new:…"), `am force-stop`, a cold start of
+# the home screen: the card "Unsaved new workbook" must be there. Its "Restore" must open the
+# workbook with A1 = TYPED_NUMBER in the formula bar. Then Back and "Exit without saving" (the
+# person throws it away), and one more cold start must show no card: nothing is left behind for
+# the later passes. No file may appear in the samples folder. A card left by an earlier run is
+# opened and closed without saving first.
+recovery_new_case() {
+    local step=$1 xml="$OUT/$1.window.xml" mark copy_mark before after added why
+    S_RESULT=""
+    S_DETAIL=""
+    before=$(folder_list)
+    mark=$(log_mark)
+    recovery_home "$step-home"
+    if wait_label "$step" 5 exact "${UNSAVED_NEW_TITLES[@]}"; then
+        tap_label "$step" center-exact "${RESTORE_LABELS[@]}" || true
+        sleep 3
+        if recovery_new_drop "$step-old"; then save_note "a card from an earlier run was opened and closed without saving"; fi
+        recovery_home "$step-home"
+    fi
+    # The home screen remembers its segment: in the trash "New" is hidden.
+    files_segment "$step-all" "${ALL_DOCUMENTS_LABELS[@]}" || true
+    hide_keyboard
+    # Copies written while an earlier run's card was cleared up are not this case's.
+    copy_mark=$(log_mark)
+    if ! wait_label "$step" 30 exact "${NEW_LABELS[@]}"; then
+        save_outcome SKIP "no \"${NEW_LABELS[0]}\" button on the home screen within 30 s (on screen: $(ui_labels "$xml"))"
+    else
+        tap_label "$step" center-exact "${NEW_LABELS[@]}" || true
+        if ! wait_label "$step" 10 exact "${NEW_SHEET_LABELS[@]}"; then
+            save_outcome SKIP "the \"${NEW_LABELS[0]}\" menu has no \"${NEW_SHEET_LABELS[0]}\""
+        else
+            tap_label "$step" center-exact "${NEW_SHEET_LABELS[@]}" || true
+            if ! wait_label "$step" 20 exact "${BACK_LABELS[@]}"; then
+                save_outcome SKIP "the new workbook did not open within 20 s (on screen: $(ui_labels "$xml"))"
+            elif sheet_edit "$step" && ! wait_label "$step" 10 exact "${SAVE_LABELS[@]}"; then
+                save_outcome SKIP "no \"Save\" in the top bar after the edit (field shows \"$(field_text "$step")\"): the edit was not taken"
+            fi
+        fi
+    fi
+    if [ -z "$S_RESULT" ]; then
+        recovery_wait_copy "$copy_mark" "bado-new:"
+        # No onStop, no copy on leaving: what a crash or the system ending the app leaves behind.
+        sh_adb am force-stop "$PKG" || true
+        sleep 1
+        recovery_home "$step-reopen"
+        if ! wait_label "$step" 15 exact "${UNSAVED_NEW_TITLES[@]}"; then
+            save_outcome FAIL "no \"${UNSAVED_NEW_TITLES[0]}\" card on the home screen after the cold start: the unsaved new workbook is lost (on screen: $(ui_labels "$xml"))"
+        elif ! tap_label "$step" center-exact "${RESTORE_LABELS[@]}"; then
+            save_outcome SKIP "the card's \"Restore\" could not be tapped"
+        elif ! recovery_restored_sheet "$step"; then
+            save_outcome FAIL "$R_DETAIL"
+            # Not left for the later passes.
+            recovery_new_drop "$step-drop" || true
+        else
+            save_note "the home card was shown, \"Restore\": $R_DETAIL"
+            if ! recovery_new_drop "$step-drop"; then
+                save_outcome PASS "the workbook could not be closed with \"Exit without saving\", so its copy may stay"
+                echo "::warning title=Emulator smoke test: $step::the restored workbook could not be closed without saving; its home card may show in later passes"
+            else
+                recovery_home "$step-again"
+                if wait_label "$step" 8 exact "${UNSAVED_NEW_TITLES[@]}"; then
+                    save_outcome FAIL "after \"Exit without saving\" the home card is still there: the copy was not deleted"
+                else
+                    save_outcome PASS "\"Exit without saving\" deleted the copy: no card at the next cold start"
+                fi
+            fi
+        fi
+    fi
+    after=$(folder_list)
+    added=$(added_files "$before" "$after")
+    if [ -n "$added" ]; then
+        S_RESULT=FAIL
+        save_note "files appeared in the samples folder although nothing was saved: $added"
+    fi
+    screenshot "$step"
+    if ! check_logs "$step" "$mark"; then
+        S_RESULT=FAIL
+        save_note "crash signals in logcat (see the log above and $step.logcat.txt)"
+    fi
+    if [ "$S_RESULT" = FAIL ]; then
+        why=$(app_log "$RECOVERY_LOG_TAG" "bado-new:")
+        save_note "app log: ${why:-no $RECOVERY_LOG_TAG line for a new workbook}"
+    fi
+    if [ "$S_RESULT" = SKIP ]; then echo "::warning title=Emulator smoke test: $step skipped::$S_DETAIL"; fi
+    record "$step" "${S_RESULT:-SKIP}" "${S_DETAIL:-the driver decided nothing}"
+    sh_adb am force-stop "$PKG" || true
+    if [ "$S_RESULT" = FAIL ]; then clear_crash_report; fi
+}
+
 recovery_pass() {
     local list="$SAMPLES/samples-recovery.tsv" elapsed name mime route step case
     PASS=4
@@ -2706,6 +2834,12 @@ recovery_pass() {
         fi
         recovery_case "$name" "$mime" "$route" "$step" "$case"
     done 3< "$list"
+    # A new workbook has no file, so no row in samples-recovery.tsv: driven from the home screen.
+    if [ $((($(date +%s) - RUN_STARTED) / 60)) -ge "$RECOVERY_TIME_LIMIT" ]; then
+        record recover-new-xlsx SKIP "skipped: the run reached its $RECOVERY_TIME_LIMIT min limit"
+    else
+        recovery_new_case recover-new-xlsx
+    fi
     sh_adb am force-stop "$PKG" || true
     RECOVERY_ENDED=$(date +%s)
 }

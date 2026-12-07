@@ -126,6 +126,15 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     /** The opened file, saved over by "Save" when it is an .xlsx or .xlsm. */
     @Volatile private var source: Uri? = null
 
+    /**
+     * A new workbook's recovery key ([RecoveryStore.newKey]) while it has no file: its copies are
+     * kept under it, and the home screen offers them back after a crash. Null once it has a file.
+     */
+    @Volatile private var newKey: Uri? = null
+
+    /** Where this workbook's recovery copies are kept: the opened file, or a new workbook's key. */
+    private fun recoveryKey(): Uri? = source ?: newKey
+
     /** The opened file (null for a new workbook): "Save as" opens in its folder where it can. */
     val openedUri: Uri? get() = source
     /**
@@ -209,23 +218,24 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     private var seenRevision = -1L
 
     private suspend fun copyForRecovery() {
-        val uri = source ?: return
+        // A new workbook has no file: its copies go under its own key (see [newKey]).
+        val uri = recoveryKey() ?: return
         val d = doc ?: return
         if (!unsaved) return
         // Edits up to this revision are already queued on the engine thread, ahead of the copy.
         val revision = editRevision
         val copied = withContext(engine) {
-            if (!unsaved || source != uri || doc !== d) return@withContext false
+            if (!unsaved || recoveryKey() != uri || doc !== d) return@withContext false
             runCatching {
                 Measurements.time("Excel: kurtarma kopyası") {
                     val bytes = d.save("recovery.xlsx")
-                    if (!unsaved || source != uri || doc !== d) return@time false
+                    if (!unsaved || recoveryKey() != uri || doc !== d) return@time false
                     recovery.write(uri, "recovery.xlsx", bytes)
                     true
                 }
             }.getOrDefault(false)
         }
-        if (copied && source == uri && doc === d) {
+        if (copied && recoveryKey() == uri && doc === d) {
             lastCopyAt = System.currentTimeMillis()
             copiedRevision = revision
         }
@@ -284,6 +294,42 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Opens the recovery [copy] of a new workbook that was never saved (the home screen's card):
+     * as a new workbook again, with no file and its edits unsaved, so "Save" asks where to save it.
+     * Its copies stay under the same key until the first "Save as" or until it is thrown away.
+     */
+    fun openUnsaved(copy: RecoveryStore.Copy) {
+        val key = copy.key ?: return
+        pendingFind = null
+        closeAfterSave = false
+        lastCopyAt = 0L
+        unsaved = false
+        recoveryOffer = null
+        screen = Screen.Loading
+        viewModelScope.launch {
+            val state = withContext(engine) {
+                runCatching { replaceDocument(SheetDocument.open(copy.name, copy.file.readBytes(), null)) }.getOrNull()
+            }
+            recovery.note(key, if (state != null) "copy restored" else "copy could not be restored")
+            if (state == null) {
+                screen = Screen.Home
+                message = text(R.string.recovery_failed)
+                return@launch
+            }
+            source = null
+            newKey = key
+            truncated = false
+            rowsCut = false
+            canSaveInPlace = false
+            inPlaceBlock = null
+            convertsOnSave = null
+            screen = Screen.Sheet(state.copy(fileName = text(R.string.new_workbook_name)))
+            // Recovered edits are in no file yet.
+            unsaved = true
+        }
+    }
+
     /** Back or the arrow: closes, asking first when there are unsaved edits. */
     fun requestClose() {
         if (unsaved) askClose = true else close()
@@ -295,8 +341,8 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         when (saveFirst) {
             true -> closeAfterSave = true
             false -> {
-                // Thrown away on purpose: no copy to offer next time.
-                source?.let(recovery::clear)
+                // Thrown away on purpose: no copy to offer next time (a new workbook's included).
+                recoveryKey()?.let(recovery::clear)
                 close()
             }
             null -> Unit
@@ -343,6 +389,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         closeAfterSave = false
         lastCopyAt = 0L
         unsaved = false
+        newKey = null
         val resolver = getApplication<Application>().contentResolver
         screen = Screen.Loading
         val started = SystemClock.elapsedRealtime()
@@ -409,6 +456,8 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val name = text(R.string.new_workbook_name)
             source = null
+            // No file to key its recovery copies by: a key of its own (copies are made only once edited).
+            newKey = RecoveryStore.newKey()
             truncated = false
             rowsCut = false
             canSaveInPlace = false
@@ -421,6 +470,8 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     fun close() {
         lastCopyAt = 0L
         unsaved = false
+        // A copy still kept under it (if any) stays on the home screen's card.
+        newKey = null
         closeAfterSave = false
         val old = doc
         doc = null
@@ -1023,8 +1074,17 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                 onSuccess = { text(if (wasTruncated) R.string.saved_truncated else R.string.saved) },
                 onFailure = { SafeSave.failedText(app, it) },
             )
-            if (completed.isSuccess && revision == editRevision) source?.let(recovery::clear)
-            completed.getOrNull()?.let { name -> continueIn(uri, name) }
+            // The opened file's copy, or a new workbook's (its key ends with the first "Save as").
+            val key = recoveryKey()
+            if (completed.isSuccess && revision == editRevision) key?.let(recovery::clear)
+            completed.getOrNull()?.let { name ->
+                // A new workbook edited while it was being saved: the copy of those edits follows
+                // it into its file (offered when the file opens), no longer a new workbook's.
+                if (key != null && RecoveryStore.isNew(key) && revision != editRevision) {
+                    runCatching { recovery.move(key, uri, "recovery.xlsx") }
+                }
+                continueIn(uri, name)
+            }
             if (completed.isSuccess && revision == editRevision) {
                 unsaved = false
                 if (shouldClose && screen is Screen.Sheet) close()
@@ -1039,6 +1099,8 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun continueIn(uri: Uri, name: String) {
         source = uri
+        // A new workbook has its file now: its copies are kept by the file's address from here on.
+        newKey = null
         truncated = false
         rowsCut = false
         canSaveInPlace = true

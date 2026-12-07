@@ -693,6 +693,10 @@
     <string name="recovery_restore">Restore</string>
     <string name="recovery_discard">Discard</string>
     <string name="recovery_failed">The recovered copy could not be opened.</string>
+    <string name="recovery_new_title">Unsaved new workbook</string>
+    <string name="recovery_new_time">Copy kept at %1$s</string>
+    <string name="recovery_new_discard_title">Discard the unsaved workbook?</string>
+    <string name="recovery_new_discard_text">It was never saved, so its contents cannot be brought back.</string>
     <string name="new_from_template">Templates…</string>
     <string name="template_gallery_title">Templates</string>
     <string name="template_gallery_hint">Turkish official forms with [placeholders] to fill in. You choose where to save; then it opens.</string>

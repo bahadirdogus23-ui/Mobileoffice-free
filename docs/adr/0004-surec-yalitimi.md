@@ -30,11 +30,17 @@ Belge motorları şimdilik **uygulamayla aynı süreçte** çalışır. Ayrı s�
     düzenlenmiş hâli) kopya almaz.
   - **Düz metin:** düzenleyicideki taslak UTF-8 olarak kopyalanır; geri yükleme taslağı
     düzenleyiciye koyar, dosyaya bir şey yazmaz. Kopya, dosyanın kodlaması değil, taslağın kendisidir.
-  - **Eksik:** dosyası olmayan yeni boş çalışma kitabı (`SheetViewModel.newBlank`) kopya almaz,
-    çünkü kopyalar dosyanın adresine göre saklanır ve yeniden açılacak bir dosya yoktur. Tasarım:
-    yeni belgeye yapay bir anahtar (`bado-new:<zaman>`) verilir, `RecoveryStore` sahipsiz kopyaları
-    listeleyebilir hâle gelir ve ana ekran "Kaydedilmemiş yeni çalışma kitabı" kartıyla geri
-    yüklemeyi önerir; geri yüklenen kitap dosyasız açılır, ilk "Farklı kaydet" anahtarı temizler.
+  - **Yeni çalışma kitabı:** dosyası olmayan yeni boş kitap (`SheetViewModel.newBlank`) yapay bir
+    anahtar (`RecoveryStore.newKey()`, `bado-new:<zaman>`) alır; kopyaları bu anahtarla, aynı
+    5 sn / duraklama / 30 sn döngüsüyle yazılır ve anahtar kopyanın yanında (`<anahtar>.new`)
+    saklanır. Yeniden açılacak bir dosya olmadığı için `RecoveryStore.unsavedNew()` bu sahipsiz
+    kopyaları listeler; ana ekran her biri için "Kaydedilmemiş yeni çalışma kitabı" kartı (kopyanın
+    zamanıyla) gösterir. "Geri yükle" kitabı yine dosyasız ve kaydedilmemiş açar ("Kaydet" yeni bir
+    belgedeki gibi yer sorar); "Sil" önce sorar, sonra kopyayı siler. Anahtar ilk başarılı "Farklı
+    kaydet" ile biter (kaydetme sırasında yapılan düzenlemelerin kopyası yeni dosyaya taşınır) ya
+    da kişi kitabı kaydetmeden kapatınca kopya silinir. Yeni Word belgesi, sunu ve şablondan
+    belge bu boşluğa düşmez: önce kaydedilecek yer sorulur, dosya yazılır ve o dosya açılır;
+    kopyaları da o dosyanın adresiyle tutulur.
 - Ayrı süreç her belge için ek bellek, Binder üzerinden büyük bayt dizisi kopyası (sayfa
   resimleri) ve karmaşık yaşam döngüsü getirir. Bu maliyet şu an kazancından büyüktür.
 
