@@ -79,7 +79,7 @@ fun pdfScaleLabel(s: PdfScale, locale: Locale, ratioOf: (Double) -> Double): Str
     s.ratio?.let { return "1:" + plain(it, locale) }
     val r = ratioOf(s.metersPerPoint)
     val ref = s.refLength?.let { len -> " · " + plain(len, locale) + (s.refUnit?.let { " " + MeasureFormat.lengthSymbol(it) } ?: "") }.orEmpty()
-    return "≈1:" + plain(kotlin.math.round(r), locale) + ref
+    return "≈1:" + (if (r.isFinite()) plain(kotlin.math.round(r), locale) else "?") + ref
 }
 
 /**

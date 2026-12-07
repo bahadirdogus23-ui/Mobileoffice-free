@@ -386,7 +386,7 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
     private var grab = 0f to 0f
 
     /** Metres per drawing unit the file states (INSUNITS), null when it does not say. */
-    val fileMeters: Double? get() = state?.insunits?.let { cadInsunitsMeters(it) }
+    val fileMeters: Double? get() = state?.insunits?.let { code -> measuringMath(null) { cadInsunitsMeters(code) } }
 
     fun measureFormat(locale: Locale) = MeasureFormat(units, fileMeters, locale)
 
@@ -489,7 +489,7 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
                 val (sx, sy) = screenOf(p.x to p.y) ?: return@forEachIndexed
                 // The measurement taking points wins a tie with one beneath it.
                 val d = kotlin.math.hypot(sx - x, sy - y) - if (m.id == activeId) 4f * density() else 0f
-                if (d <= reach && (best == null || d < best!!.third)) best = Triple(m.id, i, d)
+                if (d <= reach && d < (best?.third ?: Float.POSITIVE_INFINITY)) best = Triple(m.id, i, d)
             }
         }
         return best?.let { it.first to it.second }

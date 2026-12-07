@@ -89,12 +89,12 @@ class PdfMeasureModel(
     /** The point's offset from the finger (page points), so a moved point does not jump under it. */
     private var grab = 0.0 to 0.0
 
-    /** One PDF point on paper, in metres (the bridge's constant). */
-    val paperMeters: Double by lazy { pdfPointMeters() }
+    /** One PDF point on paper, in metres (the bridge's constant; 1/72 inch if the call fails). */
+    val paperMeters: Double by lazy { measuringMath(0.0254 / 72) { pdfPointMeters() } }
 
     fun formatOf(page: Int, locale: Locale): MeasureFormat = pdfMeasureFormat(scales.of(page), units, paperMeters, locale)
 
-    fun scaleLabel(s: PdfScale, locale: Locale): String = pdfScaleLabel(s, locale) { pdfScaleRatio(it) }
+    fun scaleLabel(s: PdfScale, locale: Locale): String = pdfScaleLabel(s, locale) { m -> measuringMath(Double.NaN) { pdfScaleRatio(m) } }
 
     fun activeMeasurement(): Measurement? = measurements.firstOrNull { it.id == activeId && !it.complete }
 
@@ -128,7 +128,7 @@ class PdfMeasureModel(
 
     /** Sets the scale of [page] (or every page) to 1:[ratio]; false for a ratio that is not a positive number. */
     fun setRatio(page: Int?, ratio: Double): Boolean {
-        val meters = pdfScaleFromRatio(ratio) ?: return false
+        val meters = measuringMath(null) { pdfScaleFromRatio(ratio) } ?: return false
         setScale(page, PdfScale(meters, ratio = ratio))
         return true
     }
@@ -158,7 +158,7 @@ class PdfMeasureModel(
     fun applyCalibration(length: Double, unit: CadLengthUnit, allPages: Boolean): Boolean {
         val c = calibration ?: return false
         val (a, b) = c.points.takeIf { it.size >= 2 } ?: return false
-        val meters = pdfScaleFromReference(a.x, a.y, b.x, b.y, length, unit) ?: return false
+        val meters = measuringMath(null) { pdfScaleFromReference(a.x, a.y, b.x, b.y, length, unit) } ?: return false
         setScale(if (allPages) null else c.space, PdfScale(meters, refLength = length, refUnit = unit))
         calibration = null
         return true
@@ -175,7 +175,7 @@ class PdfMeasureModel(
             m.points.forEachIndexed { i, p ->
                 // The measurement taking points wins a tie with one beneath it.
                 val d = kotlin.math.hypot(p.x - x, p.y - y) - if (m.id == activeId) reach / 7 else 0.0
-                if (d <= reach && (best == null || d < best!!.third)) best = Triple(m.id, i, d)
+                if (d <= reach && d < (best?.third ?: Double.POSITIVE_INFINITY)) best = Triple(m.id, i, d)
             }
         }
         return best?.let { it.first to it.second }

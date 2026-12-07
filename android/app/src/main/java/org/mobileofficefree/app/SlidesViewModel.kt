@@ -317,8 +317,9 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
         val (slide, o) = picked ?: return
         if (o.kind != SlideObjectKind.TABLE) return
         val cell = pickedCell
-        tableRange = if (cell != null && cell.row >= 0) range(cell.row, cell.col, cell.row, cell.col) else range(0, 0, 0, 0)
-        rangeAnchor = (tableRange!!.firstRow.toInt()) to (tableRange!!.firstCol.toInt())
+        val r = if (cell != null && cell.row >= 0) range(cell.row, cell.col, cell.row, cell.col) else range(0, 0, 0, 0)
+        tableRange = r
+        rangeAnchor = r.firstRow.toInt() to r.firstCol.toInt()
         tableSheet = true
         refreshTable(slide, o.id, styles = true)
     }
@@ -384,14 +385,13 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
         val cur = tableRange ?: return
         val lastRow = info.rows.toInt() - 1
         val lastCol = info.cols.toInt() - 1
-        setRange(
-            when (rows) {
-                null -> range(0, 0, lastRow, lastCol)
-                true -> range(cur.firstRow.toInt(), 0, cur.lastRow.toInt(), lastCol)
-                false -> range(0, cur.firstCol.toInt(), lastRow, cur.lastCol.toInt())
-            },
-        )
-        rangeAnchor = tableRange!!.firstRow.toInt() to tableRange!!.firstCol.toInt()
+        val r = when (rows) {
+            null -> range(0, 0, lastRow, lastCol)
+            true -> range(cur.firstRow.toInt(), 0, cur.lastRow.toInt(), lastCol)
+            false -> range(0, cur.firstCol.toInt(), lastRow, cur.lastCol.toInt())
+        }
+        setRange(r)
+        rangeAnchor = r.firstRow.toInt() to r.firstCol.toInt()
     }
 
     private fun setRange(r: SlideCellRange) {

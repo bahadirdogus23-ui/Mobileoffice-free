@@ -880,11 +880,12 @@ private fun PdfSetupSheet(vm: SheetViewModel, setup: PdfSetup, sheetName: String
                     )
                 }
             }
+            val shownPreview = preview
             Text(
                 when {
-                    drawing && preview == null -> stringResource(R.string.pdf_preview_drawing)
-                    preview == null -> ""
-                    else -> pluralStringResource(R.plurals.pdf_preview_pages, preview!!.pages, preview!!.pages)
+                    drawing && shownPreview == null -> stringResource(R.string.pdf_preview_drawing)
+                    shownPreview == null -> ""
+                    else -> pluralStringResource(R.plurals.pdf_preview_pages, shownPreview.pages, shownPreview.pages)
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

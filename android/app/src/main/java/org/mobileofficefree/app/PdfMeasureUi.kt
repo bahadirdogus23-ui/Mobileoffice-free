@@ -194,16 +194,16 @@ fun PdfMeasureOverlay(model: PdfMeasureModel, page: Int, widthPt: Float, image: 
         val k = size.width / widthPt
         val screen: (MeasurePoint) -> Offset? = { p -> Offset((p.x * k).toFloat(), (p.y * k).toFloat()) }
         // While a new point is aimed, the measurement taking points shows it already placed.
-        val adding = aim != null && aim.target == null
+        val added = aim?.takeIf { it.target == null }?.point
         var aimLabel = ""
         for (m in items) {
-            val shown = if (adding && calibration == null && m.id == active?.id) m.copy(points = m.points + aim!!.point) else m
+            val shown = if (added != null && calibration == null && m.id == active?.id) m.copy(points = m.points + added) else m
             val lines = pdfResultLines(shown, shown.measured(), format, words)
             if (aim != null && (m.id == aim.target?.first || shown !== m)) aimLabel = lines.firstOrNull()?.second.orEmpty()
             drawMeasurement(shown, screen, accent, m.id == model.activeId, lines, measurer, labelStyle)
         }
         if (calibration != null) {
-            val shown = if (adding) calibration.copy(points = calibration.points + aim!!.point) else calibration
+            val shown = if (added != null) calibration.copy(points = calibration.points + added) else calibration
             drawMeasurement(shown, screen, CalibrationColor, true, emptyList(), measurer, labelStyle)
         }
         if (aim != null) {
@@ -619,7 +619,7 @@ private fun PdfScaleSheet(model: PdfMeasureModel, page: Int, pageSize: Pair<Floa
     var allPages by remember { mutableStateOf(scales.pages.isEmpty()) }
     var ratioText by remember { mutableStateOf("") }
     var badRatio by remember { mutableStateOf(false) }
-    val paper = remember(pageSize) { pageSize?.let { (w, h) -> pdfPaperSize(w.toDouble(), h.toDouble()) } }
+    val paper = remember(pageSize) { pageSize?.let { (w, h) -> measuringMath(null) { pdfPaperSize(w.toDouble(), h.toDouble()) } } }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.padding(horizontal = 24.dp).verticalScroll(rememberScrollState()),

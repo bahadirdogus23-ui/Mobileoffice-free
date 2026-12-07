@@ -42,7 +42,7 @@ data class Measurement(
 ) {
     /** The results, from the engine bridge's measuring geometry (no document; any thread). */
     fun measured(): CadMeasured {
-        val m = cadMeasure(kind, points.map { it.cad() })
+        val m = measuringMath(null) { cadMeasure(kind, points.map { it.cad() }) } ?: unmeasured(kind)
         return if (fixedArea != null) m.copy(area = fixedArea, perimeter = fixedPerimeter ?: m.perimeter, ready = true) else m
     }
 
@@ -52,6 +52,30 @@ data class Measurement(
 
     val editable: Boolean get() = !outlineOnly
 }
+
+/**
+ * Runs a call into the bridge's stateless measuring arithmetic (no document and no
+ * engine thread, cheap enough to run while drawing, so AGENTS.md lets it run on the UI thread).
+ * A panic there must not take the screen down: it gives [fallback] instead.
+ */
+internal inline fun <T> measuringMath(fallback: T, block: () -> T): T = runCatching(block).getOrDefault(fallback)
+
+/** No result for [kind] (what a measurement shows when the measuring geometry failed). */
+private fun unmeasured(kind: CadMeasureKind) = CadMeasured(
+    ready = false,
+    length = 0.0,
+    area = 0.0,
+    perimeter = 0.0,
+    angleDegrees = 0.0,
+    radius = 0.0,
+    dx = 0.0,
+    dy = 0.0,
+    dz = null,
+    slopePercent = 0.0,
+    slopeDegrees = 0.0,
+    minPoints = minPoints(kind).toUInt(),
+    maxPoints = (maxPoints(kind) ?: 0).toUInt(),
+)
 
 /** Points after which a measurement of [kind] is complete; null when the person decides. */
 fun maxPoints(kind: CadMeasureKind): Int? = when (kind) {
@@ -95,10 +119,10 @@ class MeasureFormat(val units: MeasureUnits, val fileMeters: Double?, val locale
     val meters: Double = units.drawingMeters ?: fileMeters ?: 1.0
 
     fun number(v: Double, decimals: Int = units.decimals): String =
-        if (v.isInfinite()) "∞" else String.format(locale, "%,.${decimals.coerceIn(0, 8)}f", v)
+        if (v.isNaN()) "—" else if (v.isInfinite()) "∞" else String.format(locale, "%,.${decimals.coerceIn(0, 8)}f", v)
 
-    fun length(v: Double) = Shown(number(cadLengthIn(v, meters, units.scale, units.length)), lengthSymbol(units.length))
-    fun area(v: Double) = Shown(number(cadAreaIn(v, meters, units.scale, units.area)), areaSymbol(units.area))
+    fun length(v: Double) = Shown(number(measuringMath(Double.NaN) { cadLengthIn(v, meters, units.scale, units.length) }), lengthSymbol(units.length))
+    fun area(v: Double) = Shown(number(measuringMath(Double.NaN) { cadAreaIn(v, meters, units.scale, units.area) }), areaSymbol(units.area))
     fun degrees(v: Double) = Shown(number(v), "°")
     /** A coordinate as the drawing gives it (not converted: it is a position, not a length). */
     fun coordinate(v: Double) = number(v, maxOf(units.decimals, 3))
@@ -307,11 +331,13 @@ fun resultLines(m: Measurement, r: CadMeasured, f: MeasureFormat, w: MeasureWord
         CadMeasureKind.AREA -> listOf(w.area to f.area(r.area).toString(), w.perimeter to f.length(r.perimeter).toString())
         CadMeasureKind.ANGLE -> listOf(w.angle to f.degrees(r.angleDegrees).toString(), w.reflex to f.degrees(360 - r.angleDegrees).toString())
         CadMeasureKind.RADIUS -> listOf(w.radius to f.length(r.radius).toString(), w.diameter to f.length(2 * r.radius).toString())
-        CadMeasureKind.COORDINATE -> listOfNotNull(
-            "X" to f.coordinate(last!!.x),
-            "Y" to f.coordinate(last.y),
-            last.z?.takeIf { it != 0.0 }?.let { "Z" to f.coordinate(it) },
-        )
+        CadMeasureKind.COORDINATE -> last?.let { p ->
+            listOfNotNull(
+                "X" to f.coordinate(p.x),
+                "Y" to f.coordinate(p.y),
+                p.z?.takeIf { it != 0.0 }?.let { "Z" to f.coordinate(it) },
+            )
+        }.orEmpty()
         CadMeasureKind.SLOPE -> listOf(
             w.slope to (if (r.slopePercent.isInfinite()) "∞" else "%" + f.number(r.slopePercent)),
             w.angle to f.degrees(r.slopeDegrees).toString(),

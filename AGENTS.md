@@ -25,6 +25,8 @@ User-facing text is Turkish first, English second; code, comments and commit mes
 2. **Engines are reached only through `mo-*` bridges, and edits only through engine commands** (`execute(id, json)`).
    Do not reimplement in Kotlin what an engine command already does.
 3. **Engine calls run on one thread per document** (see `SheetViewModel.engine`). Never call an engine from the UI thread.
+   The one exception is the bridge's stateless measuring arithmetic (`cadMeasure`, `cadLengthIn`, `pdfPaperSize`…: no document),
+   which may run on any thread; on the UI thread only through `measuringMath` (a fallback instead of a crash).
 4. **Never lose user data.** Opening never writes; saving writes the whole file with `"wt"`; anything the engine reports
    it could not keep is shown to the person.
 5. **Upstream engines are pinned by commit** in `rust/Cargo.toml`. Bump them deliberately, in their own PR, with tests.
