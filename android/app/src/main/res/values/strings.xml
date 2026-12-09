@@ -1181,4 +1181,14 @@
     <string name="slides_find_hint">Find in slides and notes</string>
     <string name="slides_find_on_slide">Slide %1$d</string>
     <string name="slides_find_in_notes">Slide %1$d notes</string>
+    <string name="settings_section_hakedis">Progress payment rates</string>
+    <string name="hakedis_rates_hint">The rates a new progress payment summary (hakediş) starts with. They apply only to new files; in a file you can still change them in the yellow cells.</string>
+    <string name="hakedis_rate_vat" formatted="false">VAT rate (%)</string>
+    <string name="hakedis_rate_withholding" formatted="false">VAT withholding (%)</string>
+    <string name="hakedis_rate_withholding_hint">The part of the VAT withheld: enter 40 for 4/10.</string>
+    <string name="hakedis_rate_income_tax" formatted="false">Income tax withholding (%)</string>
+    <string name="hakedis_rate_guarantee" formatted="false">Guarantee deduction (%)</string>
+    <string name="hakedis_rate_invalid">Enter a number from 0 to 100.</string>
+    <string name="hakedis_rates_reset">Reset to defaults</string>
+    <string name="hakedis_rates_reset_hint">VAT 20, withholding 40, income tax 5, guarantee 5</string>
 </resources>

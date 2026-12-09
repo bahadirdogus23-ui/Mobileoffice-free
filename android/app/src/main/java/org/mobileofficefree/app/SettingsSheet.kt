@@ -31,10 +31,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -48,6 +50,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -158,6 +162,9 @@ fun SettingsSheet(
                 }
                 Section(stringResource(R.string.settings_section_search)) {
                     SearchIndexRows()
+                }
+                Section(stringResource(R.string.settings_section_hakedis)) {
+                    HakedisRateRows()
                 }
                 Section(stringResource(R.string.settings_profile)) {
                     Item(BadoIcons.Person, TileTone.SECONDARY, profile.name.ifBlank { stringResource(R.string.profile_unset) }, stringResource(R.string.settings_profile_hint)) { editProfile = true }
@@ -387,6 +394,66 @@ private fun SearchIndexRows() {
             Toast.makeText(context, resources.getString(R.string.search_index_cleared), Toast.LENGTH_SHORT).show()
         }
     }
+}
+
+/**
+ * Settings → Hakediş rates: the four rates a new hakediş file starts with, in percent. A value is
+ * kept as soon as it is a number from 0 to 100; otherwise the field says so and the last good value
+ * stays. Files already made are not touched.
+ */
+@Composable
+private fun HakedisRateRows() {
+    val context = LocalContext.current
+    val settings = remember { HakedisSettings.get(context) }
+    // Grows on "Reset to defaults", so every field shows the default again.
+    var resets by rememberSaveable { mutableIntStateOf(0) }
+    Text(
+        stringResource(R.string.hakedis_rates_hint),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+    for (rate in HakedisRate.entries) {
+        val label = when (rate) {
+            HakedisRate.VAT -> R.string.hakedis_rate_vat
+            HakedisRate.WITHHOLDING -> R.string.hakedis_rate_withholding
+            HakedisRate.INCOME_TAX -> R.string.hakedis_rate_income_tax
+            HakedisRate.GUARANTEE -> R.string.hakedis_rate_guarantee
+        }
+        // Keyed, so each field keeps its own text across configuration changes.
+        key(rate) {
+            HakedisRateField(rate, label, settings, resets)
+        }
+    }
+    Item(BadoIcons.Undo, TileTone.NEUTRAL, stringResource(R.string.hakedis_rates_reset), stringResource(R.string.hakedis_rates_reset_hint)) {
+        settings.reset()
+        resets++
+    }
+}
+
+/** One rate's percent field; [resets] restarts it from the stored value. */
+@Composable
+private fun HakedisRateField(rate: HakedisRate, label: Int, settings: HakedisSettings, resets: Int) {
+    var text by rememberSaveable(resets) { mutableStateOf(RatePercent.format(settings.percents[rate] ?: rate.defaultPercent)) }
+    val invalid = RatePercent.parse(text) == null
+    val support: Int? = when {
+        invalid -> R.string.hakedis_rate_invalid
+        rate == HakedisRate.WITHHOLDING -> R.string.hakedis_rate_withholding_hint
+        else -> null
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { typed ->
+            text = typed
+            RatePercent.parse(typed)?.let { settings.update(rate, it) }
+        },
+        label = { Text(stringResource(label)) },
+        singleLine = true,
+        isError = invalid,
+        supportingText = support?.let { res -> { Text(stringResource(res)) } },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    )
 }
 
 private const val LICENSE_DIR = "fonts/LICENSES"

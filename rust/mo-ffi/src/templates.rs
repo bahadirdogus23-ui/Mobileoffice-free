@@ -207,9 +207,41 @@ pub fn document_templates() -> Vec<DocTemplate> {
         .collect()
 }
 
+/// The rates the hakediş template starts with, as fractions (0.2 is 20 %). The person can set
+/// their own in Settings; each is still one yellow cell to change in the file.
+#[derive(uniffi::Record, Clone, Copy, Debug, PartialEq)]
+pub struct HakedisRates {
+    /// KDV oranı.
+    pub vat: f64,
+    /// KDV tevkifatı: the part of the VAT withheld (0.4 is 4/10).
+    pub withholding: f64,
+    /// Gelir vergisi stopajı.
+    pub income_tax: f64,
+    /// Teminat kesintisi.
+    pub guarantee: f64,
+}
+
+impl HakedisRates {
+    /// 20 % VAT, 4/10 VAT withholding, 5 % income tax, 5 % guarantee.
+    pub const DEFAULT: HakedisRates = HakedisRates { vat: 0.2, withholding: 0.4, income_tax: 0.05, guarantee: 0.05 };
+}
+
+/// The rates the hakediş template starts with when the person has not set their own.
+#[uniffi::export]
+pub fn default_hakedis_rates() -> HakedisRates {
+    HakedisRates::DEFAULT
+}
+
 /// The file for template `id` (see [`document_templates`]).
 #[uniffi::export]
 pub fn template_document(id: String) -> Result<Vec<u8>, MoError> {
+    template_document_with_rates(id, HakedisRates::DEFAULT)
+}
+
+/// The file for template `id`, the hakediş one starting with `hakedis` as its rates (each a
+/// fraction from 0 to 1; anything else is refused). Other templates ignore the rates.
+#[uniffi::export]
+pub fn template_document_with_rates(id: String, hakedis: HakedisRates) -> Result<Vec<u8>, MoError> {
     match id.as_str() {
         "dilekce" => word(&dilekce()),
         "istifa_dilekcesi" => word(&istifa()),
@@ -224,7 +256,7 @@ pub fn template_document(id: String) -> Result<Vec<u8>, MoError> {
         "butce" => sheet(&butce()),
         "proforma" => sheet(&proforma()),
         "teklif" => sheet(&teklif()),
-        "hakedis" => sheet(&hakedis()),
+        "hakedis" => hakedis_file(&hakedis),
         _ => Err(MoError::NotFound(format!("no template {id}"))),
     }
 }
@@ -498,15 +530,15 @@ const DERS_PLANI: &str = r#"<html><body>
 </body></html>"#;
 
 /// A spreadsheet template: cell inputs, then formats over ranges, then column widths.
-struct Sheet {
-    cells: Vec<(u32, u32, &'static str)>,
+struct Sheet<'a> {
+    cells: Vec<(u32, u32, &'a str)>,
     /// (command, JSON parameters without the range, range "A1:C3").
-    formats: Vec<(&'static str, &'static str, &'static str)>,
+    formats: Vec<(&'a str, &'a str, &'a str)>,
     /// (columns "A:A", width in Excel pixels).
     widths: Vec<(&'static str, f64)>,
 }
 
-fn sheet(s: &Sheet) -> Result<Vec<u8>, MoError> {
+fn sheet(s: &Sheet<'_>) -> Result<Vec<u8>, MoError> {
     let mut g = GridDoc::blank();
     // Formulas are written with Turkish function names, as the app takes them.
     g.set_turkish(true);
@@ -541,7 +573,7 @@ fn common(title: &'static str, header: &'static str) -> Vec<(&'static str, &'sta
     ]
 }
 
-fn butce() -> Sheet {
+fn butce() -> Sheet<'static> {
     let mut cells = vec![
         (0, 0, "AYLIK BÜTÇE"),
         (1, 0, "Ay:"),
@@ -602,7 +634,7 @@ fn butce() -> Sheet {
     Sheet { cells, formats, widths: vec![("A:A", 260.0), ("B:D", 120.0)] }
 }
 
-fn proforma() -> Sheet {
+fn proforma() -> Sheet<'static> {
     let mut cells = vec![
         (0, 0, "PROFORMA FATURA"),
         (2, 0, "Satıcı:"),
@@ -652,7 +684,7 @@ fn proforma() -> Sheet {
     Sheet { cells, formats, widths: vec![("A:A", 90.0), ("B:B", 260.0), ("C:D", 70.0), ("E:F", 120.0)] }
 }
 
-fn teklif() -> Sheet {
+fn teklif() -> Sheet<'static> {
     let mut cells = vec![
         (0, 0, "FİYAT TEKLİFİ"),
         (2, 0, "Sayın:"),
@@ -711,8 +743,46 @@ fn teklif() -> Sheet {
 
 /// Hakediş özeti: work items with contract, previous and this period's quantities; this period's
 /// and cumulative amounts; then VAT, the usual deductions and the amount payable. Every rate is
-/// one yellow cell to change (they depend on the contract).
-fn hakedis() -> Sheet {
+/// one yellow cell to change (they depend on the contract); they start as `rates`.
+fn hakedis_file(rates: &HakedisRates) -> Result<Vec<u8>, MoError> {
+    let rates = [rates.vat, rates.withholding, rates.income_tax, rates.guarantee];
+    // NaN is outside every range, so it is refused here too.
+    if let Some(bad) = rates.iter().find(|r| !(0.0..=1.0).contains(*r)) {
+        return Err(MoError::Command(format!("hakediş rate {bad} is not between 0 and 1")));
+    }
+    let texts = rates.map(rate_input);
+    // "%0" shows whole percents; a rate such as 2,5 % gets as many decimals as it needs.
+    let codes = rates.map(|r| {
+        let decimals = percent_decimals(r);
+        (decimals > 0).then(|| serde_json::json!({ "code": format!("%0.{}", "0".repeat(decimals)) }).to_string())
+    });
+    let mut s = hakedis(&texts);
+    for (code, cell) in codes.iter().zip(RATE_CELLS) {
+        if let Some(code) = code {
+            s.formats.push(("home.numberFormat", code, cell));
+        }
+    }
+    sheet(&s)
+}
+
+/// Where the hakediş rates are: VAT, VAT withholding, income tax, guarantee.
+const RATE_CELLS: [&str; 4] = ["B23", "B24", "B25", "B26"];
+
+/// A rate as the person would type it in a Turkish sheet: 0.4 → "0,4", 0.025 → "0,025". Rounded
+/// to six decimals first, so 0.07000000000000001 is still "0,07".
+fn rate_input(rate: f64) -> String {
+    let r = (rate * 1e6).round() / 1e6;
+    format!("{r}").replace('.', ",")
+}
+
+/// How many decimals the rate has as a percent (2.5 % → 1), at most four.
+fn percent_decimals(rate: f64) -> usize {
+    let millionths = (rate * 1e6).round() as u64;
+    (0..4).find(|d| millionths.is_multiple_of(10u64.pow(4 - *d))).unwrap_or(4) as usize
+}
+
+/// The hakediş sheet with `rates` (VAT, VAT withholding, income tax, guarantee) as typed inputs.
+fn hakedis(rates: &[String; 4]) -> Sheet<'_> {
     let mut cells = vec![
         (0, 0, "HAKEDİŞ ÖZETİ"),
         (2, 0, "İşin adı:"),
@@ -748,13 +818,13 @@ fn hakedis() -> Sheet {
         (21, 0, "ORANLAR"),
         (21, 1, "Sözleşmenize göre değiştirin"),
         (22, 0, "KDV oranı"),
-        (22, 1, "0,2"),
+        (22, 1, rates[0].as_str()),
         (23, 0, "KDV tevkifatı"),
-        (23, 1, "0,4"),
+        (23, 1, rates[1].as_str()),
         (24, 0, "Gelir vergisi stopajı"),
-        (24, 1, "0,05"),
+        (24, 1, rates[2].as_str()),
         (25, 0, "Teminat kesintisi"),
-        (25, 1, "0,05"),
+        (25, 1, rates[3].as_str()),
         (27, 0, "HAKEDİŞ İCMALİ"),
         (27, 1, "Tutar"),
         (28, 0, "Bu dönem yapılan iş"),
@@ -986,6 +1056,86 @@ mod tests {
         again.set_turkish(true);
         assert_eq!(shown(&again, "B36"), "105.600,00 ₺");
         assert_eq!(again.edit_text(0, 35, 1).unwrap(), "=B31-B35");
+    }
+
+    /// A Turkish-mode grid opened from the hakediş template made with `rates`.
+    fn hakedis_grid(rates: HakedisRates) -> GridDoc {
+        let bytes = template_document_with_rates("hakedis".into(), rates).unwrap();
+        let mut g = GridDoc::open("a.xlsx", &bytes, None).unwrap();
+        g.set_turkish(true);
+        g
+    }
+
+    #[test]
+    fn hakedis_rates_are_typed_the_turkish_way() {
+        // The defaults give exactly the inputs the template always had.
+        let d = HakedisRates::DEFAULT;
+        assert_eq!([d.vat, d.withholding, d.income_tax, d.guarantee].map(rate_input), ["0,2", "0,4", "0,05", "0,05"]);
+        assert_eq!(rate_input(0.025), "0,025");
+        // 7 % typed in the app arrives as 7.0 / 100.0 or, after arithmetic, a hair off it.
+        assert_eq!(rate_input(0.1 * 0.7), "0,07");
+        assert_eq!(rate_input(1.0), "1");
+        assert_eq!(rate_input(0.0), "0");
+        assert_eq!([0.2, 0.025, 0.0125, 0.123456, 1.0, 0.0].map(percent_decimals), [0, 1, 2, 4, 0, 0]);
+    }
+
+    #[test]
+    fn hakedis_default_rates_are_the_old_template() {
+        assert_eq!(default_hakedis_rates(), HakedisRates::DEFAULT);
+        let plain = grid("hakedis");
+        let with = hakedis_grid(HakedisRates::DEFAULT);
+        for a1 in ["B23", "B24", "B25", "B26", "I20", "B30", "B32", "B33", "B34", "B35", "B36"] {
+            assert_eq!(shown(&with, a1), shown(&plain, a1), "{a1}");
+        }
+        assert_eq!(shown(&with, "B24"), "%40");
+        assert_eq!(shown(&with, "B25"), "%5");
+        assert_eq!(shown(&with, "B36"), "102.000,00 ₺");
+        // Other templates do not care about the rates.
+        let other = HakedisRates { vat: 0.1, ..HakedisRates::DEFAULT };
+        assert!(template_document_with_rates("teklif".into(), other).is_ok());
+        assert!(template_document_with_rates("yok".into(), other).is_err());
+    }
+
+    #[test]
+    fn hakedis_custom_rates_flow_into_the_totals() {
+        let mut g = hakedis_grid(HakedisRates { vat: 0.2, withholding: 0.7, income_tax: 0.03, guarantee: 0.1 });
+        assert_eq!(shown(&g, "B24"), "%70");
+        assert_eq!(shown(&g, "B25"), "%3");
+        assert_eq!(shown(&g, "B26"), "%10");
+        // 100.000 this period; VAT 20.000; deductions 14.000 (7/10 of the VAT) + 3.000 + 10.000;
+        // payable 120.000 − 27.000.
+        assert_eq!(shown(&g, "B30"), "20.000,00 ₺");
+        assert_eq!(shown(&g, "B32"), "14.000,00 ₺");
+        assert_eq!(shown(&g, "B33"), "3.000,00 ₺");
+        assert_eq!(shown(&g, "B34"), "10.000,00 ₺");
+        assert_eq!(shown(&g, "B35"), "27.000,00 ₺");
+        assert_eq!(shown(&g, "B36"), "93.000,00 ₺");
+        // Still one yellow cell each: changing it recalculates.
+        input(&mut g, "B26", "%5");
+        assert_eq!(shown(&g, "B36"), "98.000,00 ₺");
+        // A rate with decimals is kept and shown as it is: 2,5 % VAT is 2.500; deductions
+        // 1.000 + 5.000 + 5.000; payable 102.500 − 11.000.
+        let g = hakedis_grid(HakedisRates { vat: 0.025, ..HakedisRates::DEFAULT });
+        assert_eq!(shown(&g, "B23"), "%2,5");
+        assert_eq!(shown(&g, "B30"), "2.500,00 ₺");
+        assert_eq!(shown(&g, "B36"), "91.500,00 ₺");
+    }
+
+    #[test]
+    fn hakedis_refuses_rates_outside_zero_to_one() {
+        for bad in [1.5, -0.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            for rates in [
+                HakedisRates { vat: bad, ..HakedisRates::DEFAULT },
+                HakedisRates { withholding: bad, ..HakedisRates::DEFAULT },
+                HakedisRates { income_tax: bad, ..HakedisRates::DEFAULT },
+                HakedisRates { guarantee: bad, ..HakedisRates::DEFAULT },
+            ] {
+                assert!(template_document_with_rates("hakedis".into(), rates).is_err(), "{rates:?}");
+            }
+        }
+        // The edges are fine.
+        let edges = HakedisRates { vat: 0.0, withholding: 1.0, income_tax: 0.0, guarantee: 1.0 };
+        assert!(template_document_with_rates("hakedis".into(), edges).is_ok());
     }
 
     #[test]

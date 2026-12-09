@@ -368,10 +368,16 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
         if (dest == null) return@rememberLauncherForActivityResult
         val ext = newKind
         val template = newTemplate
+        // The hakediş template starts with the rates set in Settings (only new files get them).
+        val hakedisRates = HakedisSettings.get(context).engineRates()
         newScope.launch {
             val ok = withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
-                    val bytes = if (template != null) org.mobileofficefree.engine.templateDocument(template) else org.mobileofficefree.engine.blankDocument(ext)
+                    val bytes = when (template) {
+                        null -> org.mobileofficefree.engine.blankDocument(ext)
+                        "hakedis" -> org.mobileofficefree.engine.templateDocumentWithRates(template, hakedisRates)
+                        else -> org.mobileofficefree.engine.templateDocument(template)
+                    }
                     context.contentResolver.openOutputStream(dest, "wt")?.use { it.write(bytes) } ?: error("cannot write")
                 }
             }

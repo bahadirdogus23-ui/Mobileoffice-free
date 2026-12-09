@@ -1180,4 +1180,14 @@
     <string name="slides_find_hint">Slaytlarda ve notlarda bul</string>
     <string name="slides_find_on_slide">Slayt %1$d</string>
     <string name="slides_find_in_notes">Slayt %1$d notları</string>
+    <string name="settings_section_hakedis">Hakediş oranları</string>
+    <string name="hakedis_rates_hint">Yeni bir hakediş özetinin başlayacağı oranlar. Yalnızca yeni dosyalara uygulanır; dosyada sarı hücrelerden yine değiştirebilirsiniz.</string>
+    <string name="hakedis_rate_vat" formatted="false">KDV oranı (%)</string>
+    <string name="hakedis_rate_withholding" formatted="false">KDV tevkifatı (%)</string>
+    <string name="hakedis_rate_withholding_hint">KDV\'nin kesilen kısmı: 4/10 için 40 yazın.</string>
+    <string name="hakedis_rate_income_tax" formatted="false">Gelir vergisi stopajı (%)</string>
+    <string name="hakedis_rate_guarantee" formatted="false">Teminat kesintisi (%)</string>
+    <string name="hakedis_rate_invalid">0 ile 100 arasında bir sayı girin.</string>
+    <string name="hakedis_rates_reset">Varsayılana dön</string>
+    <string name="hakedis_rates_reset_hint">KDV 20, tevkifat 40, stopaj 5, teminat 5</string>
 </resources>
