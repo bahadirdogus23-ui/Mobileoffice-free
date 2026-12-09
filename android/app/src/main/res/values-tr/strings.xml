@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="new_spreadsheet">Yeni tablo</string>
-    <string name="privacy_note">Dosyaların cihazından hiç çıkmaz. Uygulama internete yalnızca GitHub\'da kendi güncellemesini denetlemek için bağlanır; bunu kapatabilirsin.</string>
+    <string name="privacy_note">Dosyalarınız cihazınızdan hiç çıkmaz. Uygulama internete yalnızca GitHub\'da kendi güncellemesini denetlemek için bağlanır; bunu kapatabilirsiniz.</string>
     <string name="engine_version">Motor %1$s</string>
     <string name="loading">Açılıyor…</string>
     <string name="back">Geri</string>
@@ -81,7 +81,7 @@
     <string name="all_documents">Tüm belgeler</string>
     <string name="recently_opened">Son açılanlar</string>
     <string name="all_files_title">Telefondaki tüm belgeleri göster</string>
-    <string name="all_files_body">Telefonundaki bütün Word, Excel, PowerPoint ve PDF dosyalarını listelemek için “Tüm dosyalara erişim” iznini ver ya da yalnızca seçtiğin klasörleri listele. Dosyaların cihazından hiç çıkmaz.</string>
+    <string name="all_files_body">Telefonunuzdaki bütün Word, Excel, PowerPoint ve PDF dosyalarını listelemek için “Tüm dosyalara erişim” iznini verin ya da yalnızca seçtiğiniz klasörleri listeleyin. Dosyalarınız cihazınızdan hiç çıkmaz.</string>
     <string name="all_files_button">İzin ver</string>
     <string name="cad_layers">Katmanlar</string>
     <string name="cad_dark_sheet">Koyu zemin</string>
@@ -129,7 +129,7 @@
     <string name="read_aloud_hint">Bu sayfadan başlayarak telefonun Türkçe sesiyle okur</string>
     <string name="read_aloud_page">Sesli okunuyor: sayfa %1$d</string>
     <string name="read_aloud_no_engine">Telefonda metin okuma motoru yok.</string>
-    <string name="read_aloud_no_voice">Telefonda Türkçe (veya telefon dilinde) ses yüklü değil. Ayarlar › Metin okuma çıkışı\'ndan ses indirebilirsin.</string>
+    <string name="read_aloud_no_voice">Telefonda Türkçe (veya telefon dilinde) ses yüklü değil. Ayarlar › Metin okuma çıkışı\'ndan ses indirebilirsiniz.</string>
     <string name="stop">Durdur</string>
     <string name="convert">Dönüştür</string>
     <string name="convert_to">Şuna dönüştür</string>
@@ -170,20 +170,20 @@
     <string name="format_delimited">düz metin tablo (%1$s)</string>
     <string name="text_blocked_inexact">Bu dosya (%1$s) bayt bayt aynı geri yazılamıyor: yeni bir dosya olarak kaydedilir.</string>
     <string name="unsaved_title">Kaydedilmemiş değişiklikler</string>
-    <string name="unsaved_body">Yaptığın değişiklikler kaydedilsin mi?</string>
+    <string name="unsaved_body">Yaptığınız değişiklikler kaydedilsin mi?</string>
     <string name="text_save_encoding">Farklı kodlamayla kaydet (TXT)</string>
     <string name="text_current_encoding">Şu anki kodlama</string>
     <string name="text_unencodable">“%1$s” karakteri %2$s kodlamasında yazılamıyor; dosya değiştirilmedi. Saklamak için Dönüştür › Farklı kodlamayla kaydet › UTF-8.</string>
     <string name="text_save_inexact">Bu dosyada (%1$s) aynı biçimde geri yazılamayacak baytlar var; yerinde kaydedilmiyor. Bir kopya için Dönüştür › Farklı kodlamayla kaydet.</string>
-    <string name="text_save_in_archive">Arşivden açılan dosya yerinde kaydedilemez; Dönüştür › Farklı kodlamayla kaydet ile bir kopya kaydet.</string>
+    <string name="text_save_in_archive">Arşivden açılan dosya yerinde kaydedilemez; Dönüştür › Farklı kodlamayla kaydet ile bir kopya kaydedin.</string>
     <string name="page_setup_for">%1$s · Sayfa yapısı</string>
     <string name="text_font">Yazı tipi</string>
     <string name="text_font_sans">Düz (Sans)</string>
     <string name="text_font_serif">Tırnaklı (Serif)</string>
     <string name="text_font_mono">Eş aralıklı (kod, log)</string>
     <string name="text_size">Punto</string>
-    <string name="continue_to_save">Devam: kaydedilecek yeri seç</string>
-    <string name="udf_signed">Bu UDF belgesi e-imzalı. İmza bu uygulamada doğrulanmaz; geçerliliğini UYAP üzerinden kontrol edebilirsin.</string>
+    <string name="continue_to_save">Devam: kaydedilecek yeri seçin</string>
+    <string name="udf_signed">Bu UDF belgesi e-imzalı. İmza bu uygulamada doğrulanmaz; geçerliliğini UYAP üzerinden kontrol edebilirsiniz.</string>
     <string name="invoice_payable">Ödenecek tutar</string>
     <string name="invoice_seller">Satıcı</string>
     <string name="invoice_buyer">Alıcı</string>
@@ -195,7 +195,7 @@
     <string name="invoice_summary">Özet</string>
     <string name="text_garbled">Türkçe karakterler bozuk görünüyor (ör. “þ, ý, ð” ya da “Ã§”).</string>
     <string name="text_repair">Düzelt</string>
-    <string name="text_repaired">Türkçe karakterler düzeltildi. Kalıcı olması için Kaydet’e dokun.</string>
+    <string name="text_repaired">Türkçe karakterler düzeltildi. Kalıcı olması için Kaydet’e dokunun.</string>
     <string name="filter_udf">UDF (UYAP)</string>
     <string name="filter_invoice">e-Fatura</string>
     <string name="filter_cad">Çizim (DWG)</string>
@@ -938,7 +938,7 @@
     <string name="pdf_align_box">Sayfaya hizala</string>
     <string name="pdf_edit_box">Metin kutusunu düzenle</string>
     <string name="redact_draw_area">Karartılacak alanı çiz</string>
-    <string name="redact_draw_hint">Sayfada sürükleyerek alanı seç.</string>
+    <string name="redact_draw_hint">Sayfada sürükleyerek alanı seçin.</string>
     <string name="redact_mark_area">Alanı işaretle</string>
     <string name="pdf_preview_changed">PDF değişti veya önizleme kullanılamıyor. Güncel önizleme üzerinden yeniden deneyin.</string>
     <string name="measure_kind_distance">Mesafe</string>
