@@ -313,7 +313,14 @@ internal fun updateStatusText(): String {
     val at = settings.lastCheck
     if (at <= 0L) return stringResource(R.string.update_never)
     val locale = LocalConfiguration.current.locales[0]
-    val time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(at))
+    // The formatter loads the locale's date patterns on first use, so it runs off the UI thread
+    // ("…" for the moment until it is ready).
+    val formatted = androidx.compose.runtime.produceState<String?>(null, at, locale) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(at)) }.getOrElse { Date(at).toString() }
+        }
+    }.value
+    val time = formatted ?: "…"
     val detail = settings.lastDetail.orEmpty()
     val result = when (settings.lastOutcome) {
         UpdateSettings.AVAILABLE -> stringResource(R.string.update_result_available, UpdateCore.shortName(detail))
