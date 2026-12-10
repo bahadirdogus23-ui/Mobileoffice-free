@@ -1080,12 +1080,11 @@
     <string name="update_now">Update</string>
     <string name="update_later">Later</string>
     <string name="update_skip">Skip this version</string>
-    <string name="update_card_body">You have %1$s. Updating keeps your documents and settings.</string>
     <string name="update_versions">Installed: %1$s\nNew: %2$s · %3$s</string>
     <string name="update_whats_new">What’s new</string>
     <string name="update_downloading">Downloading… %1$s of %2$s</string>
     <string name="update_installing">Checking the file and starting the installation…</string>
-    <string name="update_install_hint">Android will ask you to confirm the update. No document is open, so nothing unsaved is lost.</string>
+    <string name="update_install_hint">Android may ask you to confirm. BadoOffice closes while it installs; recovery copies of unsaved work are written first. It then reopens by itself; if it does not, tap the “updated” notification or the app icon.</string>
     <string name="update_perm_title">Allow installing updates</string>
     <string name="update_perm_body">Android needs your permission to install the update: on the next screen turn on “Allow from this source” for BadoOffice (Install unknown apps), then come back and tap Update again.</string>
     <string name="update_perm_open">Open settings</string>
@@ -1116,6 +1115,22 @@
     <string name="update_play">Updates come from Google Play</string>
     <string name="update_play_hint">Update in the Play Store.</string>
     <string name="update_off_build">This build does not update itself.</string>
+    <string name="update_pill">New version %1$s</string>
+    <string name="update_pill_desc">New version ready: %1$s. Tap for details and to update.</string>
+    <string name="update_pill_hide">Hide %1$s</string>
+    <string name="update_updated_pill">Updated: %1$s</string>
+    <string name="update_relaunch_title">BadoOffice updated (%1$s)</string>
+    <string name="update_relaunch_body">Tap to open.</string>
+    <string name="update_recovery_body">The recovery copies of your open documents could not be written in time, so the update was not installed. Try again in a few seconds, or save your documents first.</string>
+    <string name="update_aborted_title">The update was not installed</string>
+    <string name="update_aborted_body">Android’s confirmation window closed before the update was installed. The downloaded file is kept and verified: you can try again, or install it with the system installer.</string>
+    <string name="update_blocked_title">The installation was blocked</string>
+    <string name="update_blocked_body">A setting or policy on your phone blocked the installation (Android said: %1$s).</string>
+    <string name="update_blocked_samsung">On Samsung phones this is often Auto Blocker: Settings › Security and privacy › Auto Blocker. If it is on, turn it off for the installation, then try again (you can turn it back on afterwards).</string>
+    <string name="update_auto_blocker_body">Samsung’s Auto Blocker blocked the installation. Open Settings › Security and privacy › Auto Blocker, turn it off for the installation, then try again. You can turn it back on afterwards.</string>
+    <string name="update_retry">Try again</string>
+    <string name="update_system_installer">Install with the system installer</string>
+    <string name="update_system_installer_missing">no system installer could open the file</string>
     <!-- Measuring on PDF pages with a set scale (docs/PDF-OLCUM.md) -->
     <string name="pdf_measure">Measure</string>
     <string name="pdf_measure_scale">Scale</string>

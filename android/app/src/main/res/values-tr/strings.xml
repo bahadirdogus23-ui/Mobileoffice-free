@@ -1079,12 +1079,11 @@
     <string name="update_now">Güncelle</string>
     <string name="update_later">Sonra</string>
     <string name="update_skip">Bu sürümü atla</string>
-    <string name="update_card_body">Sizdeki sürüm: %1$s. Güncelleme belgelerinize ve ayarlarınıza dokunmaz.</string>
     <string name="update_versions">Kurulu: %1$s\nYeni: %2$s · %3$s</string>
     <string name="update_whats_new">Yenilikler</string>
     <string name="update_downloading">İndiriliyor… %1$s / %2$s</string>
     <string name="update_installing">Dosya doğrulanıyor ve kurulum başlatılıyor…</string>
-    <string name="update_install_hint">Android güncellemeyi onaylamanızı isteyecek. Açık belge olmadığı için kaydedilmemiş bir şey kaybolmaz.</string>
+    <string name="update_install_hint">Android onaylamanızı isteyebilir. Kurulurken BadoOffice kapanır; kaydedilmemiş işlerinizin kurtarma kopyaları önce yazılır. Ardından uygulama kendiliğinden açılır; açılmazsa “güncellendi” bildirimine ya da uygulamanın simgesine dokunun.</string>
     <string name="update_perm_title">Güncelleme kurmaya izin verin</string>
     <string name="update_perm_body">Güncellemeyi kurmak için Android\'in izni gerekir: açılacak ekranda BadoOffice için “Bu kaynaktan izin ver”i (Bilinmeyen uygulamaları yükle) açın, sonra geri dönüp yeniden Güncelle\'ye dokunun.</string>
     <string name="update_perm_open">Ayarları aç</string>
@@ -1115,6 +1114,22 @@
     <string name="update_play">Güncellemeler Google Play\'den gelir</string>
     <string name="update_play_hint">Play Store\'dan güncelleyin.</string>
     <string name="update_off_build">Bu yapı kendini güncellemez.</string>
+    <string name="update_pill">Yeni sürüm %1$s</string>
+    <string name="update_pill_desc">Yeni sürüm hazır: %1$s. Ayrıntılar ve güncelleme için dokunun.</string>
+    <string name="update_pill_hide">%1$s sürümünü gizle</string>
+    <string name="update_updated_pill">Güncellendi: %1$s</string>
+    <string name="update_relaunch_title">BadoOffice güncellendi (%1$s)</string>
+    <string name="update_relaunch_body">Açmak için dokunun.</string>
+    <string name="update_recovery_body">Açık belgelerinizin kurtarma kopyaları zamanında yazılamadı, bu yüzden güncelleme kurulmadı. Birkaç saniye sonra yeniden deneyin ya da önce belgelerinizi kaydedin.</string>
+    <string name="update_aborted_title">Güncelleme kurulmadı</string>
+    <string name="update_aborted_body">Android’in onay penceresi güncelleme kurulmadan kapandı. İndirilen dosya saklandı ve doğrulandı: yeniden deneyebilir ya da sistem yükleyicisiyle kurabilirsiniz.</string>
+    <string name="update_blocked_title">Kurulum engellendi</string>
+    <string name="update_blocked_body">Telefonunuzdaki bir ayar ya da politika kurulumu engelledi (Android’in bildirdiği: %1$s).</string>
+    <string name="update_blocked_samsung">Samsung telefonlarda bu çoğunlukla Otomatik Engelleyici’dir: Ayarlar › Güvenlik ve gizlilik › Otomatik Engelleyici. Açıksa kurulum için kapatın, sonra yeniden deneyin (ardından yeniden açabilirsiniz).</string>
+    <string name="update_auto_blocker_body">Samsung’un Otomatik Engelleyici özelliği kurulumu engelledi. Ayarlar › Güvenlik ve gizlilik › Otomatik Engelleyici’yi açın, kurulum için kapatın ve yeniden deneyin. Ardından yeniden açabilirsiniz.</string>
+    <string name="update_retry">Yeniden dene</string>
+    <string name="update_system_installer">Sistem yükleyicisiyle kur</string>
+    <string name="update_system_installer_missing">dosyayı açabilecek bir sistem yükleyicisi bulunamadı</string>
     <!-- PDF sayfasında ölçek ayarlı ölçüm (docs/PDF-OLCUM.md) -->
     <string name="pdf_measure">Ölç</string>
     <string name="pdf_measure_scale">Ölçek</string>

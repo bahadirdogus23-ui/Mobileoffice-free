@@ -8,6 +8,9 @@
     <cache-path name="reports" path="reports/" />
     <cache-path name="attachments" path="attachments/" />
     <cache-path name="pdf-share" path="pdf-share/" />
+    <!-- The verified update download, handed to Android's own installer only when the person
+         chooses "Install with the system installer" (self-update builds; ADR-0007). -->
+    <cache-path name="updates" path="updates/" />
     <!-- Originals kept before a save wrote over them (SafeSave), shared only when the person
          asks after a failed save; the folder itself stays private to the app. -->
     <files-path name="backup" path="backup/" />

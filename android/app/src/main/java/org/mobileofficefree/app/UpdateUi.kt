@@ -2,32 +2,47 @@ package org.mobileofficefree.app
 
 import android.content.Context
 import android.text.format.Formatter
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.delay
 
 /** The installed build's name, as Settings shows it ("0.1.0-dev.245"). */
 internal fun installedVersionName(): String = BuildConfig.VERSION_NAME
@@ -35,34 +50,77 @@ internal fun installedVersionName(): String = BuildConfig.VERSION_NAME
 private fun size(context: Context, bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
 
 /**
- * The home screen's quiet note about a later build: what it is, and Update / Later. Shown only
- * when there is one and the person has not put it off or skipped it.
+ * The home screen's tiny note about the update (ADR-0007): a small pill in the top bar, so a
+ * new version is noticed without taking the list's room.
+ * - Just after the in-app update: "Updated: dev.NNN", once; it goes after a few seconds or on a tap.
+ * - A later build: "New version dev.NNN"; a tap opens its details (Update / Later / Skip), the ×
+ *   hides it for this version (remembered; a later version shows again).
+ * The visual pill is small; each tap target is at least 48 dp. Colours come from the theme
+ * (primary on the top bar's primaryContainer), so every app theme and the dark theme work.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun UpdateCard(modifier: Modifier = Modifier) {
+fun UpdatePills(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val updated = UpdateController.justUpdated
+    if (updated != null) {
+        LaunchedEffect(updated) {
+            delay(UPDATED_PILL_MS)
+            UpdateController.justUpdated = null
+        }
+        TinyPill(
+            text = stringResource(R.string.update_updated_pill, updated),
+            icon = BadoIcons.Check,
+            description = stringResource(R.string.update_updated_pill, updated),
+            onClick = { UpdateController.justUpdated = null },
+            modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        return
+    }
     val offer = UpdateController.offer ?: return
-    if (UpdateController.dismissed || offer.code == UpdateController.skippedCode) return
-    BadoCard(modifier) {
-        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            BadoTile(BadoIcons.Download, TileTone.PRIMARY)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.update_ready_title, offer.shortName), style = MaterialTheme.typography.titleSmall)
-                Text(
-                    stringResource(R.string.update_card_body, UpdateCore.shortName(installedVersionName())),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.End,
+    if (!UpdateCore.showOfferPill(offer.code, UpdateController.dismissedCode, UpdateController.skippedCode)) return
+    // Not while the update downloads or installs: its dialog says more.
+    if (UpdateController.phase !is UpdatePhase.Idle) return
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        TinyPill(
+            text = stringResource(R.string.update_pill, offer.shortName),
+            icon = BadoIcons.Download,
+            description = stringResource(R.string.update_pill_desc, offer.shortName),
+            onClick = { UpdateController.showDetails = true },
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        val hide = stringResource(R.string.update_pill_hide, offer.shortName)
+        Box(
+            Modifier.size(48.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button) { UpdateController.later(context, offer.code) }
+                .semantics { contentDescription = hide },
+            contentAlignment = Alignment.Center,
         ) {
-            BadoButton(stringResource(R.string.update_later), onClick = { UpdateController.later() }, kind = BadoButtonKind.QUIET)
-            BadoButton(stringResource(R.string.update_now), onClick = { UpdateController.showDetails = true }, kind = BadoButtonKind.QUIET)
+            Icon(BadoIcons.Close, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
         }
+    }
+}
+
+/** How long the one-time "Updated" pill stays. */
+private const val UPDATED_PILL_MS = 6_000L
+
+/** A small rounded pill (about 28 dp high at normal text size) with a 48 dp tap target. */
+@Composable
+private fun TinyPill(text: String, icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .background(colors.primary)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.onPrimary)
+        Spacer(Modifier.width(4.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = colors.onPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -115,7 +173,7 @@ fun UpdateDialogs() {
         dismissButton = {
             Row {
                 BadoButton(stringResource(R.string.update_skip), onClick = { UpdateController.skip(context, offer.code) }, kind = BadoButtonKind.QUIET)
-                BadoButton(stringResource(R.string.update_later), onClick = { UpdateController.later() }, kind = BadoButtonKind.QUIET)
+                BadoButton(stringResource(R.string.update_later), onClick = { UpdateController.later(context, offer.code) }, kind = BadoButtonKind.QUIET)
             }
         },
     )
@@ -161,6 +219,8 @@ private fun UpdateProblemDialog(context: Context, problem: UpdateProblem) {
         UpdateProblem.NeedsInstallPermission -> stringResource(R.string.update_perm_title)
         UpdateProblem.Metered -> stringResource(R.string.update_metered_title)
         UpdateProblem.SignatureMismatch -> stringResource(R.string.update_signature_title)
+        UpdateProblem.InstallAborted -> stringResource(R.string.update_aborted_title)
+        UpdateProblem.AutoBlocker, is UpdateProblem.InstallBlocked -> stringResource(R.string.update_blocked_title)
         else -> stringResource(R.string.update_section)
     }
     val body = when (problem) {
@@ -169,13 +229,36 @@ private fun UpdateProblemDialog(context: Context, problem: UpdateProblem) {
         UpdateProblem.SignatureMismatch -> stringResource(R.string.update_signature_body)
         UpdateProblem.HashMismatch -> stringResource(R.string.update_hash_body)
         UpdateProblem.NoApk -> stringResource(R.string.update_no_apk)
+        UpdateProblem.RecoveryNotReady -> stringResource(R.string.update_recovery_body)
         is UpdateProblem.DownloadFailed -> stringResource(R.string.update_failed_download, problem.message)
         is UpdateProblem.InstallFailed -> stringResource(R.string.update_failed_install, problem.message)
+        UpdateProblem.InstallAborted -> stringResource(R.string.update_aborted_body)
+        UpdateProblem.AutoBlocker -> stringResource(R.string.update_auto_blocker_body)
+        is UpdateProblem.InstallBlocked -> stringResource(R.string.update_blocked_body, problem.message) +
+            // Named only on Samsung phones, where Auto Blocker is a likely source of such a block.
+            (if (android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)) "\n\n" + stringResource(R.string.update_blocked_samsung) else "")
     }
+    // After a failed or interrupted installation: try again with the kept download, or let
+    // Android's own installer take the verified file.
+    val retry = offer != null && problem.offersSystemInstaller
     AlertDialog(
-        onDismissRequest = dismiss,
+        onDismissRequest = {
+            if (problem == UpdateProblem.NeedsInstallPermission) UpdateController.forgetPendingInstall(context)
+            dismiss()
+        },
         title = { Text(title) },
-        text = { Text(body, modifier = Modifier.verticalScroll(rememberScrollState())) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(body)
+                if (retry && offer != null) {
+                    Spacer(Modifier.height(8.dp))
+                    BadoButton(stringResource(R.string.update_system_installer), onClick = {
+                        dismiss()
+                        UpdateController.installWithSystemInstaller(context, offer)
+                    }, kind = BadoButtonKind.QUIET)
+                }
+            }
+        },
         confirmButton = {
             when (problem) {
                 UpdateProblem.NeedsInstallPermission -> BadoButton(stringResource(R.string.update_perm_open), onClick = {
@@ -194,15 +277,29 @@ private fun UpdateProblemDialog(context: Context, problem: UpdateProblem) {
                     dismiss()
                     Support.open(context, UpdateConfig.RELEASES_PAGE)
                 }, kind = BadoButtonKind.QUIET)
-                else -> BadoButton(stringResource(R.string.ok), onClick = dismiss, kind = BadoButtonKind.QUIET)
+                else -> if (retry && offer != null) {
+                    BadoButton(stringResource(R.string.update_retry), onClick = {
+                        dismiss()
+                        // Uses the kept, verified download (no new download, so no data question).
+                        UpdateController.update(context, offer, allowMetered = false)
+                    }, kind = BadoButtonKind.QUIET)
+                } else {
+                    BadoButton(stringResource(R.string.ok), onClick = dismiss, kind = BadoButtonKind.QUIET)
+                }
             }
         },
         dismissButton = {
             when (problem) {
                 UpdateProblem.Metered -> BadoButton(stringResource(R.string.update_metered_wait), onClick = dismiss, kind = BadoButtonKind.QUIET)
-                UpdateProblem.NeedsInstallPermission, UpdateProblem.SignatureMismatch, UpdateProblem.NoApk ->
+                UpdateProblem.NeedsInstallPermission -> BadoButton(stringResource(R.string.close), onClick = {
+                    UpdateController.forgetPendingInstall(context)
+                    dismiss()
+                }, kind = BadoButtonKind.QUIET)
+                UpdateProblem.SignatureMismatch, UpdateProblem.NoApk ->
                     BadoButton(stringResource(R.string.close), onClick = dismiss, kind = BadoButtonKind.QUIET)
-                else -> Unit
+                else -> {
+                    if (retry) BadoButton(stringResource(R.string.close), onClick = dismiss, kind = BadoButtonKind.QUIET)
+                }
             }
         },
     )

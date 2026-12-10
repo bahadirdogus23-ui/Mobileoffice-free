@@ -22,5 +22,16 @@
         <receiver
             android:name=".UpdateInstallReceiver"
             android:exported="false" />
+        <!-- Reopens the app after the update the person started inside it (UpdateRelaunch): only
+             with a fresh marker that path wrote, never after an update from Play or elsewhere.
+             MY_PACKAGE_REPLACED is a protected broadcast the system sends to this app alone, so
+             the receiver is not exported. -->
+        <receiver
+            android:name=".UpdateRelaunchReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

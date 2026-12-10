@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 
 class MainActivity : ComponentActivity() {
     private val home: HomeViewModel by viewModels()
@@ -48,6 +49,23 @@ class MainActivity : ComponentActivity() {
     /** The system's confirm-credential screen reports here. */
     private val confirmCredential = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) lock.unlocked()
+    }
+
+    /**
+     * Android's "Do you want to update this app?" screen, started from this activity (not from a
+     * receiver's application context), so it lives in the app's task; the result is only logged:
+     * the installer's own status (UpdateInstallReceiver) says what happened.
+     */
+    private val installConfirm = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        Diagnostics.event("Güncelleme: onay penceresi kapandı (sonuç ${it.resultCode})")
+    }
+
+    /** Starts [confirm] from this screen if it is on show; false otherwise (the caller falls back). */
+    fun launchInstallConfirm(confirm: Intent): Boolean {
+        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return false
+        // A new-task flag would cancel the result at once; the screen joins this task instead.
+        confirm.flags = confirm.flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
+        return runCatching { installConfirm.launch(confirm) }.isSuccess
     }
 
     /** A file handed over by "Open with"; AppRoot routes it by type, then clears it. */
@@ -91,6 +109,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         lock.returning(PrivacySettings.get(this).lockApp)
+        // Open again after an update: "BadoOffice güncellendi — açmak için dokunun" has done its job.
+        UpdateRelaunch.cancelNotice(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from Settings › "Install unknown apps": the update that waited for it goes on.
+        UpdateController.resumeAfterPermission(this)
     }
 
     /** Set while a viewer turns pages with the volume keys; called with +1 (next) or -1 (previous). */

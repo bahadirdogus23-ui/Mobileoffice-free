@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import java.io.File
@@ -91,6 +92,8 @@ class UpdateSettings private constructor(context: Context) {
     var lastDetail by mutableStateOf(prefs.getString(LAST_DETAIL, null))
         private set
     val skippedCode: Int get() = prefs.getInt(SKIPPED, 0)
+    /** The version the person put off with "Later" or the pill's ×: its pill stays hidden. */
+    val dismissedCode: Int get() = prefs.getInt(DISMISSED, 0)
     val firstSeen: Long get() = prefs.getLong(FIRST_SEEN, 0L)
     val cachedManifest: String? get() = prefs.getString(MANIFEST, null)
 
@@ -110,6 +113,55 @@ class UpdateSettings private constructor(context: Context) {
     }
 
     fun skip(code: Int) = prefs.edit { putInt(SKIPPED, code) }
+
+    fun dismiss(code: Int) = prefs.edit { putInt(DISMISSED, code) }
+
+    /**
+     * The relaunch marker: the person started the update of [targetCode] from inside the app at
+     * [now]. Written synchronously (commit), because Android ends the app right after the
+     * installer session is committed and an asynchronous write could be lost with it.
+     */
+    fun markRelaunch(now: Long, targetCode: Int) {
+        prefs.edit(commit = true) {
+            putLong(RELAUNCH_AT, now)
+            putInt(RELAUNCH_CODE, targetCode)
+        }
+    }
+
+    val relaunchAt: Long get() = prefs.getLong(RELAUNCH_AT, 0L)
+    val relaunchCode: Int get() = prefs.getInt(RELAUNCH_CODE, 0)
+
+    fun clearRelaunch() {
+        prefs.edit(commit = true) {
+            remove(RELAUNCH_AT)
+            remove(RELAUNCH_CODE)
+        }
+    }
+
+    /**
+     * The update waiting for "Install unknown apps": the person was sent to Settings for it at
+     * [now]; when they come back with it allowed, the installation goes on (even if Android
+     * ended the app meanwhile).
+     */
+    fun markPendingInstall(now: Long, code: Int) = prefs.edit(commit = true) {
+        putLong(PENDING_AT, now)
+        putInt(PENDING_CODE, code)
+    }
+
+    val pendingInstallAt: Long get() = prefs.getLong(PENDING_AT, 0L)
+    val pendingInstallCode: Int get() = prefs.getInt(PENDING_CODE, 0)
+
+    fun clearPendingInstall() = prefs.edit {
+        remove(PENDING_AT)
+        remove(PENDING_CODE)
+    }
+
+    /** The version the in-app update installed, until its one-time "Updated" pill has shown. */
+    val updatedCode: Int get() = prefs.getInt(UPDATED_CODE, 0)
+
+    fun markUpdated(code: Int) = prefs.edit(commit = true) { putInt(UPDATED_CODE, code) }
+
+    fun clearUpdated() = prefs.edit { remove(UPDATED_CODE) }
 
     /** Notes the first start (the first automatic check waits an hour after it). */
     fun markFirstSeen(now: Long) {
@@ -136,6 +188,12 @@ class UpdateSettings private constructor(context: Context) {
         private const val LAST_OUTCOME = "last_outcome"
         private const val LAST_DETAIL = "last_detail"
         private const val SKIPPED = "skipped_code"
+        private const val DISMISSED = "dismissed_code"
+        private const val RELAUNCH_AT = "relaunch_at"
+        private const val RELAUNCH_CODE = "relaunch_code"
+        private const val UPDATED_CODE = "updated_code"
+        private const val PENDING_AT = "pending_install_at"
+        private const val PENDING_CODE = "pending_install_code"
         private const val FIRST_SEEN = "first_seen"
         private const val MANIFEST = "manifest"
 
@@ -253,9 +311,25 @@ sealed interface UpdateProblem {
     data object SignatureMismatch : UpdateProblem
     data object HashMismatch : UpdateProblem
     data object NoApk : UpdateProblem
+    /** The open documents' recovery copies were not written in time: nothing was installed. */
+    data object RecoveryNotReady : UpdateProblem
     data class DownloadFailed(val message: String) : UpdateProblem
     data class InstallFailed(val message: String) : UpdateProblem
+    /**
+     * Android's confirmation closed without installing (STATUS_FAILURE_ABORTED): the person
+     * cancelled, or the window went away by itself. The verified download is kept for a retry.
+     */
+    data object InstallAborted : UpdateProblem
+    /** The installer's message names Samsung's Auto Blocker. */
+    data object AutoBlocker : UpdateProblem
+    /** STATUS_FAILURE_BLOCKED: something on the phone (a policy, a security setting) refused it. */
+    data class InstallBlocked(val message: String) : UpdateProblem
 }
+
+/** Problems after which the verified download can be handed to Android's own installer instead. */
+internal val UpdateProblem.offersSystemInstaller: Boolean
+    get() = this is UpdateProblem.InstallAborted || this is UpdateProblem.AutoBlocker ||
+        this is UpdateProblem.InstallBlocked || this is UpdateProblem.InstallFailed
 
 /** What a check found. */
 sealed interface CheckOutcome {
@@ -278,8 +352,11 @@ object UpdateController {
     var phase by mutableStateOf<UpdatePhase>(UpdatePhase.Idle)
         private set
     var problem by mutableStateOf<UpdateProblem?>(null)
-    /** "Later" on the home card: hidden until the next start. */
-    var dismissed by mutableStateOf(false)
+    /** "Later" or the pill's ×: the version whose pill stays hidden (a later one shows again). */
+    var dismissedCode by mutableStateOf(0)
+        private set
+    /** The version the in-app update just installed: its one-time "Updated" pill (null: none). */
+    var justUpdated by mutableStateOf<String?>(null)
     /** The details dialog is open (from the card, Settings or the notification). */
     var showDetails by mutableStateOf(false)
     /** The person skipped this version: no card or notification for it. */
@@ -308,10 +385,19 @@ object UpdateController {
             val settings = UpdateSettings.get(app)
             val now = System.currentTimeMillis()
             settings.markFirstSeen(now)
+            // The first start after the in-app update: the one-time "Updated" pill. (Normally the
+            // receiver took the relaunch marker already; this covers a start that came first.)
+            UpdateRelaunch.consume(app, replaced = false)
+            val updated = settings.updatedCode
+            val announce = UpdateCore.announceUpdated(updated, currentCode())
+            if (updated != 0) settings.clearUpdated()
             val kept = settings.cachedManifest?.let { runCatching { UpdateCore.parse(it) }.getOrNull() }?.let { offerFrom(it) }
             withContext(Dispatchers.Main) {
                 skippedCode = settings.skippedCode
+                dismissedCode = settings.dismissedCode
+                if (announce) justUpdated = UpdateCore.shortName(BuildConfig.VERSION_NAME)
                 if (offer == null) offer = kept
+                resumeAfterPermission(app)
             }
             UpdateDownloads.cleanup(app, kept)
             if (settings.auto) UpdateJob.schedule(app) else UpdateJob.cancel(app)
@@ -362,10 +448,7 @@ object UpdateController {
         withContext(Dispatchers.Main) {
             checking = false
             when (outcome) {
-                is CheckOutcome.Available -> {
-                    if (offer?.code != outcome.offer.code) dismissed = false
-                    offer = outcome.offer
-                }
+                is CheckOutcome.Available -> offer = outcome.offer
                 CheckOutcome.Latest, CheckOutcome.NoApk -> offer = null
                 is CheckOutcome.Failed -> Unit
             }
@@ -400,8 +483,10 @@ object UpdateController {
         UpdateNotifier.show(app, outcome.offer)
     }
 
-    fun later() {
-        dismissed = true
+    /** "Later" (the details or the pill's ×): no pill for this version; a later one shows again. */
+    fun later(context: Context, code: Int) {
+        UpdateSettings.get(context).dismiss(code)
+        dismissedCode = code
         showDetails = false
     }
 
@@ -428,9 +513,13 @@ object UpdateController {
         problem = null
         val settings = UpdateSettings.get(app)
         if (!UpdateInstaller.canInstall(app)) {
+            // Goes on by itself when the person comes back with it allowed (resumeAfterPermission).
+            settings.markPendingInstall(System.currentTimeMillis(), offer.code)
+            Diagnostics.event("Güncelleme: \"Bilinmeyen uygulamaları yükle\" izni yok, ayar bekleniyor")
             problem = UpdateProblem.NeedsInstallPermission
             return
         }
+        settings.clearPendingInstall()
         val ready = UpdateDownloads.readyFile(app, offer)
         if (ready == null && settings.wifiOnly && !allowMetered && UpdatePolicy.onMeteredNetwork(app)) {
             problem = UpdateProblem.Metered
@@ -453,10 +542,13 @@ object UpdateController {
                 }
                 ensureActive()
                 withContext(Dispatchers.Main) { phase = UpdatePhase.Installing }
-                // Belt and braces: nothing unsaved is lost if Android ends the app for the update.
-                RecoveryHub.copyAllAndWait(3_000)
+                // Android ends the app to replace it: every document with unsaved edits gets its
+                // recovery copy first, and the update waits for them. If they are not written in
+                // time (a busy engine), nothing is installed; the person can try again or save
+                // first. The reopened app then offers the copies as after any ending.
+                if (!RecoveryHub.copyAllAndWait(RECOVERY_BEFORE_INSTALL_MS)) throw RecoveryNotReadyException()
                 if (UpdateInstaller.signatureDiffers(app, file)) throw SignatureMismatchException()
-                UpdateInstaller.install(app, file, offer.apk)
+                UpdateInstaller.install(app, file, offer.apk, offer.code)
             }
             withContext(Dispatchers.Main) {
                 val failure = result.exceptionOrNull()
@@ -469,6 +561,7 @@ object UpdateController {
                     problem = when (failure) {
                         is HashMismatchException -> UpdateProblem.HashMismatch
                         is SignatureMismatchException -> UpdateProblem.SignatureMismatch
+                        is RecoveryNotReadyException -> UpdateProblem.RecoveryNotReady
                         is InstallException -> UpdateProblem.InstallFailed(failure.message.orEmpty())
                         else -> UpdateProblem.DownloadFailed(failure.message ?: failure.javaClass.simpleName)
                     }
@@ -482,26 +575,98 @@ object UpdateController {
     /** The installer's answer (UpdateInstallReceiver), on the main thread. */
     internal fun installStatus(context: Context, status: Int, message: String?) {
         Log.i(UPDATE_LOG_TAG, "install status $status: $message")
-        when (status) {
-            PackageInstaller.STATUS_SUCCESS -> phase = UpdatePhase.Idle
-            PackageInstaller.STATUS_FAILURE_ABORTED -> phase = UpdatePhase.Idle
-            else -> {
-                phase = UpdatePhase.Idle
-                problem = if (UpdateCore.isSignatureMismatch(status == PackageInstaller.STATUS_FAILURE_CONFLICT, message)) {
-                    UpdateProblem.SignatureMismatch
-                } else {
-                    UpdateProblem.InstallFailed(message ?: status.toString())
+        // Every answer goes into the event log of Settings › Measurements, so a report says why
+        // an installation did not happen (the installer's own words; nothing about the person).
+        Diagnostics.event("Güncelleme: kurulum durumu ${UpdateCore.installStatusName(status)}" + (message?.let { " · ${it.take(200)}" } ?: ""))
+        // Whatever stopped the installation, the app must not reopen itself later.
+        if (status != PackageInstaller.STATUS_SUCCESS) UpdateSettings.get(context).clearRelaunch()
+        phase = UpdatePhase.Idle
+        when (UpdateCore.installVerdict(status, message)) {
+            // Normally heard by the new version's process, after Android replaced the app.
+            UpdateCore.InstallVerdict.SUCCESS -> {
+                UpdateRelaunch.onReplaced(context, fromSystemBroadcast = false)
+                UpdateDownloads.cleanup(context, null)
+            }
+            UpdateCore.InstallVerdict.PENDING_USER_ACTION -> Unit
+            // Not silent any more: a flash of Android's window and nothing else is what people
+            // saw when the confirmation closed by itself (or was blocked) without a word.
+            UpdateCore.InstallVerdict.ABORTED -> problem = UpdateProblem.InstallAborted
+            UpdateCore.InstallVerdict.AUTO_BLOCKER -> problem = UpdateProblem.AutoBlocker
+            UpdateCore.InstallVerdict.BLOCKED -> problem = UpdateProblem.InstallBlocked(message ?: UpdateCore.installStatusName(status))
+            UpdateCore.InstallVerdict.SIGNATURE -> problem = UpdateProblem.SignatureMismatch
+            UpdateCore.InstallVerdict.FAILED -> problem = UpdateProblem.InstallFailed(message ?: UpdateCore.installStatusName(status))
+        }
+    }
+
+    /**
+     * Back on screen (MainActivity.onResume, and the first start): an update that waited for
+     * "Install unknown apps" goes on once the person has allowed it, using the kept download.
+     */
+    fun resumeAfterPermission(context: Context) {
+        if (!BuildConfig.SELF_UPDATE) return
+        val app = context.applicationContext
+        val settings = UpdateSettings.get(app)
+        val at = settings.pendingInstallAt
+        if (at == 0L) return
+        val current = offer
+        val now = System.currentTimeMillis()
+        val canInstall = UpdateInstaller.canInstall(app)
+        if (UpdateCore.resumeInstallDue(now, at, settings.pendingInstallCode, current?.code, canInstall) && current != null) {
+            settings.clearPendingInstall()
+            Diagnostics.event("Güncelleme: izin verildi, kuruluma devam ediliyor")
+            if (problem == UpdateProblem.NeedsInstallPermission) problem = null
+            update(app, current, allowMetered = false)
+        } else if (now < at || now - at > UpdateCore.RELAUNCH_WINDOW_MS || (current != null && current.code != settings.pendingInstallCode)) {
+            settings.clearPendingInstall()
+        }
+    }
+
+    /** "Close" on the permission explanation: the update no longer waits for it. */
+    fun forgetPendingInstall(context: Context) = UpdateSettings.get(context).clearPendingInstall()
+
+    /**
+     * "Install with the system installer": the verified download, checked once more, handed to
+     * Android's own package installer through the app's FileProvider (a content address readable
+     * only by the app it is given to). For when the installer session keeps failing. Without a
+     * complete download, the usual update runs (it downloads first).
+     */
+    fun installWithSystemInstaller(context: Context, offer: UpdateOffer) {
+        if (!BuildConfig.SELF_UPDATE) return
+        val app = context.applicationContext
+        problem = null
+        if (!UpdateInstaller.canInstall(app)) {
+            UpdateSettings.get(app).markPendingInstall(System.currentTimeMillis(), offer.code)
+            problem = UpdateProblem.NeedsInstallPermission
+            return
+        }
+        scope.launch {
+            val file = UpdateDownloads.readyFile(app, offer)?.takeIf { UpdateCore.verify(it, offer.apk) }
+            withContext(Dispatchers.Main) {
+                if (file == null) {
+                    Diagnostics.event("Güncelleme: sistem yükleyicisi için hazır dosya yok, indiriliyor")
+                    update(context, offer, allowMetered = false)
+                    return@withContext
                 }
-                showDetails = true
+                // As in update(): Android ends the app to replace it, so unsaved work is copied first.
+                if (!RecoveryHub.copyAllAndWait(RECOVERY_BEFORE_INSTALL_MS)) {
+                    problem = UpdateProblem.RecoveryNotReady
+                    return@withContext
+                }
+                val started = UpdateInstaller.openInSystemInstaller(context, file, offer.code)
+                Diagnostics.event("Güncelleme: sistem yükleyicisi " + if (started) "açıldı" else "açılamadı")
+                if (!started) problem = UpdateProblem.InstallFailed(context.getString(R.string.update_system_installer_missing))
             }
         }
-        if (status == PackageInstaller.STATUS_SUCCESS) UpdateDownloads.cleanup(context, null)
     }
 }
 
 internal class HashMismatchException : IOException("hash mismatch")
 internal class SignatureMismatchException : IOException("signature mismatch")
+internal class RecoveryNotReadyException : IOException("recovery copies not written in time")
 internal class InstallException(message: String) : IOException(message)
+
+/** How long installing waits for the open documents' recovery copies. */
+private const val RECOVERY_BEFORE_INSTALL_MS = 5_000L
 
 /** Downloads in the app's cache (`cache/updates`), resumed where they stopped, always verified. */
 internal object UpdateDownloads {
@@ -614,10 +779,32 @@ internal object UpdateInstaller {
     }
 
     /**
+     * Opens the verified [file] in Android's own package installer (ACTION_VIEW of a content
+     * address from the app's FileProvider, `cache/updates`, readable only by the installer it is
+     * granted to). Whether an installer was found and started.
+     */
+    fun openInSystemInstaller(context: Context, file: File, offerCode: Int): Boolean {
+        val uri = runCatching { FileProvider.getUriForFile(context, "${context.packageName}.files", file) }.getOrNull() ?: return false
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Started by the person from inside the app: the new version may reopen it (UpdateRelaunch).
+        UpdateSettings.get(context).markRelaunch(System.currentTimeMillis(), offerCode)
+        return runCatching { context.startActivity(intent) }.fold(
+            onSuccess = { true },
+            onFailure = {
+                UpdateSettings.get(context).clearRelaunch()
+                false
+            },
+        )
+    }
+
+    /**
      * Writes [file] into an installer session, hashing it on the way: if what goes in is not the
      * APK version.json names, the session is abandoned and the file deleted.
      */
-    fun install(context: Context, file: File, apk: UpdateApk) {
+    fun install(context: Context, file: File, apk: UpdateApk, offerCode: Int) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -651,13 +838,44 @@ internal object UpdateInstaller {
             val intent = Intent(context, UpdateInstallReceiver::class.java).setAction(UpdateConfig.ACTION_INSTALL_STATUS)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
             val pending = PendingIntent.getBroadcast(context, id, intent, flags)
+            // Lets the replaced app reopen itself (UpdateRelaunch); only this in-app path writes it.
+            UpdateSettings.get(context).markRelaunch(System.currentTimeMillis(), offerCode)
             session.commit(pending.intentSender)
             committed = true
             Log.i(UPDATE_LOG_TAG, "installer session $id committed")
         } finally {
-            if (!committed) runCatching { session.abandon() }
+            if (!committed) {
+                runCatching { session.abandon() }
+                UpdateSettings.get(context).clearRelaunch()
+            }
             session.close()
         }
+    }
+}
+
+/** Starting Android's confirmation screen ("Do you want to update this app?"). */
+internal object UpdateConfirm {
+    /**
+     * Opens [confirm] from the app's own screen when it is on show (MainActivity's launcher, so
+     * the window belongs to the app's task and its result comes back); otherwise, as before,
+     * from the receiver with a new task. A direct start from the receiver has no
+     * background-start exemption of its own (ActivityOptions' PendingIntent opt-ins do not apply
+     * to it), so while the app is not on screen Android 10+ may refuse it; the person then
+     * starts the update again from the app. Each way is written into the event log.
+     */
+    fun launch(context: Context, confirm: Intent) {
+        val activity = Diagnostics.current?.get() as? MainActivity
+        if (activity != null && activity.launchInstallConfirm(confirm)) {
+            Diagnostics.event("Güncelleme: onay penceresi uygulamanın ekranından açıldı")
+            return
+        }
+        confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(confirm) }
+            .onSuccess { Diagnostics.event("Güncelleme: onay penceresi alıcıdan açıldı (uygulama ekranda değil)") }
+            .onFailure {
+                Diagnostics.event("Güncelleme: onay penceresi açılamadı (${it.javaClass.simpleName})")
+                UpdateController.installStatus(context, PackageInstaller.STATUS_FAILURE, it.message)
+            }
     }
 }
 
@@ -671,12 +889,12 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                 val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
                 if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                     // Android's own "Do you want to update this app?" screen.
+                    Diagnostics.event("Güncelleme: kurulum durumu PENDING_USER_ACTION (onay isteniyor)")
                     val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
                     if (confirm != null) {
-                        confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { context.startActivity(confirm) }.onFailure {
-                            UpdateController.installStatus(context, PackageInstaller.STATUS_FAILURE, it.message)
-                        }
+                        UpdateConfirm.launch(context, confirm)
+                    } else {
+                        UpdateController.installStatus(context, PackageInstaller.STATUS_FAILURE, "no confirmation screen")
                     }
                 } else {
                     UpdateController.installStatus(context, status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))

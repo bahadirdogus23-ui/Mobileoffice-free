@@ -146,6 +146,94 @@ object UpdateCore {
         return conflict && m.isBlank()
     }
 
+    /**
+     * How long after the person tapped "Update" (the relaunch marker, written just before the
+     * installer session is committed) the app may still reopen itself. Long enough for Android's
+     * confirmation screen and a slow install, short enough that a later update the person makes
+     * some other way (Play, a file manager) never reopens it.
+     */
+    const val RELAUNCH_WINDOW_MS = 10L * 60 * 1000
+
+    /**
+     * Whether the tiny "New version" pill shows for the offer [offerCode] (null: none): not for a
+     * version the person skipped ([skippedCode]) or put off with "Later" or the pill's × (kept per
+     * version in [dismissedCode]); a later version than the one put off shows again.
+     */
+    fun showOfferPill(offerCode: Int?, dismissedCode: Int, skippedCode: Int): Boolean =
+        offerCode != null && offerCode > dismissedCode && offerCode != skippedCode
+
+    /**
+     * Whether the relaunch marker ([markedAt], [targetCode]) belongs to the update that has just
+     * replaced the app ([installedCode] runs now) and is fresh at [now]: written by the in-app
+     * update for exactly this version less than [RELAUNCH_WINDOW_MS] ago. A clock that moved back
+     * (a marker in the future) does not count, so a stale marker never reopens the app.
+     */
+    fun relaunchMarkerFresh(now: Long, markedAt: Long, targetCode: Int, installedCode: Long): Boolean =
+        markedAt > 0L && targetCode > 0 && installedCode == targetCode.toLong() && now >= markedAt && now - markedAt <= RELAUNCH_WINDOW_MS
+
+    /**
+     * Whether the one-time "Updated: …" pill shows: the version the in-app update installed
+     * ([updatedCode], 0 when none is waiting) is the one running now ([installedCode]).
+     */
+    fun announceUpdated(updatedCode: Int, installedCode: Long): Boolean = updatedCode > 0 && updatedCode.toLong() == installedCode
+
+    /**
+     * Whether the update put on hold for "Install unknown apps" ([pendingAt], [pendingCode]) goes
+     * on now: the person allowed it ([canInstall]), the offer is still that version, and they came
+     * back within [RELAUNCH_WINDOW_MS].
+     */
+    fun resumeInstallDue(now: Long, pendingAt: Long, pendingCode: Int, offerCode: Int?, canInstall: Boolean): Boolean =
+        canInstall && pendingAt > 0L && pendingCode > 0 && offerCode == pendingCode && now >= pendingAt && now - pendingAt <= RELAUNCH_WINDOW_MS
+
+    // android.content.pm.PackageInstaller's status codes (stable API values), for the JVM tests.
+    const val INSTALL_PENDING_USER_ACTION = -1
+    const val INSTALL_SUCCESS = 0
+    const val INSTALL_FAILURE = 1
+    const val INSTALL_FAILURE_BLOCKED = 2
+    const val INSTALL_FAILURE_ABORTED = 3
+    const val INSTALL_FAILURE_INVALID = 4
+    const val INSTALL_FAILURE_CONFLICT = 5
+    const val INSTALL_FAILURE_STORAGE = 6
+    const val INSTALL_FAILURE_INCOMPATIBLE = 7
+    const val INSTALL_FAILURE_TIMEOUT = 8
+
+    /** What an installer status means for the person (see [installVerdict]). */
+    enum class InstallVerdict { PENDING_USER_ACTION, SUCCESS, ABORTED, AUTO_BLOCKER, BLOCKED, SIGNATURE, FAILED }
+
+    /**
+     * Reads the installer's [status] and EXTRA_STATUS_MESSAGE ([message]). Samsung's Auto Blocker
+     * ("Otomatik Engelleyici") is named only when the message names it; a plain
+     * STATUS_FAILURE_BLOCKED says only that something on the phone blocked the install.
+     */
+    fun installVerdict(status: Int, message: String?): InstallVerdict {
+        val m = message.orEmpty().uppercase(Locale.ROOT)
+        val autoBlocker = listOf("AUTO BLOCKER", "AUTO_BLOCKER", "AUTOBLOCKER", "OTOMATIK ENGELLEYICI", "OTOMATİK ENGELLEYİCİ").any { it in m }
+        return when {
+            status == INSTALL_PENDING_USER_ACTION -> InstallVerdict.PENDING_USER_ACTION
+            status == INSTALL_SUCCESS -> InstallVerdict.SUCCESS
+            autoBlocker -> InstallVerdict.AUTO_BLOCKER
+            status == INSTALL_FAILURE_ABORTED -> InstallVerdict.ABORTED
+            isSignatureMismatch(status == INSTALL_FAILURE_CONFLICT, message) -> InstallVerdict.SIGNATURE
+            status == INSTALL_FAILURE_BLOCKED -> InstallVerdict.BLOCKED
+            else -> InstallVerdict.FAILED
+        }
+    }
+
+    /** The status code's name for the event log ("FAILURE_ABORTED"). */
+    fun installStatusName(status: Int): String = when (status) {
+        INSTALL_PENDING_USER_ACTION -> "PENDING_USER_ACTION"
+        INSTALL_SUCCESS -> "SUCCESS"
+        INSTALL_FAILURE -> "FAILURE"
+        INSTALL_FAILURE_BLOCKED -> "FAILURE_BLOCKED"
+        INSTALL_FAILURE_ABORTED -> "FAILURE_ABORTED"
+        INSTALL_FAILURE_INVALID -> "FAILURE_INVALID"
+        INSTALL_FAILURE_CONFLICT -> "FAILURE_CONFLICT"
+        INSTALL_FAILURE_STORAGE -> "FAILURE_STORAGE"
+        INSTALL_FAILURE_INCOMPATIBLE -> "FAILURE_INCOMPATIBLE"
+        INSTALL_FAILURE_TIMEOUT -> "FAILURE_TIMEOUT"
+        else -> "STATUS_$status"
+    }
+
     /** The download's file name in the app's cache for version [code]; ".part" while it is incomplete. */
     fun downloadName(code: Int, apk: UpdateApk): String = "update-$code-${apk.sha256.take(12)}.apk"
 

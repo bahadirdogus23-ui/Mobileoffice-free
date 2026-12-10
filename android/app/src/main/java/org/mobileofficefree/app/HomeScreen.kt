@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
@@ -638,6 +639,10 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
                 Modifier.fillMaxWidth().background(colors.primaryContainer)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
+                // The tiny update pill (ADR-0007): in the title row, or on a line of its own under
+                // it when the text is large or the screen narrow, so the title keeps its room.
+                val pillInTitleRow = LocalDensity.current.fontScale * appearance.typeSize.factor <= 1.3f &&
+                    with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() } >= 360.dp
                 if (!keyboardOpen) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_bado_mark), null,
                         Modifier.size(40.dp).clip(MaterialTheme.shapes.small).background(colors.primary).padding(7.dp),
@@ -649,10 +654,14 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
                             style = MaterialTheme.typography.headlineMedium, color = colors.onPrimaryContainer,
                         )
                     }
+                    if (pillInTitleRow) UpdatePills(Modifier.widthIn(max = 180.dp))
                     BadoIconButton(
                         ImageVector.vectorResource(R.drawable.ic_desk_tune), stringResource(R.string.settings),
                         onClick = { showSettings = true }, tint = colors.onPrimaryContainer,
                     )
+                }
+                if (!keyboardOpen && !pillInTitleRow) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { UpdatePills() }
                 }
                 SearchPill(query, onChange = { home.query = it }, modifier = Modifier.padding(top = 6.dp))
             }
@@ -756,8 +765,6 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {
                 if (!keyboardOpen) item(key = "header") {
                     Column {
-                        // A later build of the app, when the update check found one (ADR-0007).
-                        if (needle.isEmpty()) UpdateCard(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
                         // Quick actions: one card of library shortcuts (two rows when narrow or the text is large).
                         if (needle.isEmpty()) {
                             val actionsInTwoRows = windowWidth < 360.dp || LocalDensity.current.fontScale * appearance.typeSize.factor > 1.3f
