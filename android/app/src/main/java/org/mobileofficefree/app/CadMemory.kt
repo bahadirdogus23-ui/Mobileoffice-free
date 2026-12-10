@@ -27,11 +27,12 @@ internal object CadMemory {
      * every synthetic plan measured (release build, `mo-cad` example `cad_open_cost`; 15k–75k
      * objects with block references, text, hatches, arcs and dashed lines, written by the engine):
      * DWG 3.9–19.5 MB → 59–67× (was 105–112×), ASCII DXF 14–72 MB → 11–13× (was 20–23×),
-     * binary DXF 11–53 MB → 14–17× (was 26–30×). DWG uses the field factor scaled the same way,
-     * with a margin (172 × 0.6 ≈ 103 → 110×); the DXF factors are the largest measured with
-     * about 10 % added.
+     * binary DXF 11–53 MB → 14–17× (was 26–30×). The DXF factors are the largest measured with
+     * about 10 % added. On the phone the same 16.9 MB DWG then peaked at 2.1 GB (≈133×, 0.72 of
+     * before, less of a cut than the synthetic plans showed), so DWG takes that field factor with
+     * about 5 % added.
      */
-    const val DWG_FACTOR = 110.0
+    const val DWG_FACTOR = 140.0
     const val DXF_FACTOR = 14.0
     const val BINARY_DXF_FACTOR = 19.0
 

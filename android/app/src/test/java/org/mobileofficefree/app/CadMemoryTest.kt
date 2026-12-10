@@ -21,12 +21,12 @@ class CadMemoryTest {
 
     @Test
     fun estimateFollowsTheMeasuredPeaks() {
-        // A 16.9 MB DWG peaked at 2.9 GB on a phone (172x) before the reader and the overview
-        // were made to take 0.6 of that; measured since: ASCII DXF up to 12.8x, binary 17.2x.
+        // A 16.9 MB DWG peaked at 2.1 GB on a phone (about 133x) after the reader and the overview
+        // were slimmed (2.9 GB before); measured since: ASCII DXF up to 12.8x, binary 17.2x.
         val dwg = CadMemory.estimate(CadFormat.DWG, 16_900_000)
-        assertTrue(dwg in 1750 * mb..1950 * mb)
-        // Above the field peak scaled the same way, with a margin of at most about 10 %.
-        assertTrue(dwg > (16_900_000 * 172.0 * 0.6).toLong() && dwg < (16_900_000 * 172.0 * 0.6 * 1.1).toLong())
+        assertTrue(dwg in 2200 * mb..2400 * mb)
+        // Above the field peak, with a margin of at most about 10 %.
+        assertTrue(dwg > (16_900_000 * 133.0).toLong() && dwg < (16_900_000 * 133.0 * 1.1).toLong())
         val dxf = CadMemory.estimate(CadFormat.DXF, 118_454_581)
         assertTrue(dxf in 1550 * mb..1750 * mb)
         val binary = CadMemory.estimate(CadFormat.BINARY_DXF, 71_000_000)
