@@ -1,0 +1,38 @@
+[package]
+name = "cadcraft-io"
+# CADCraft's file-format crate at commit 56542407292b911ad30523cfcfa987923fe2f8e2, with its DXF
+# reader holding the file's group codes once instead of three times (see PATCHES.md). Same version
+# as upstream, so Cargo takes it in place of the git crate.
+version = "0.13.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "CADCraft file formats: DXF read/write mapping, SVG, PNG and PDF export"
+
+[dependencies]
+cadcraft-geom = { git = "https://github.com/storytold/cadcraft", rev = "56542407292b911ad30523cfcfa987923fe2f8e2" }
+cadcraft-color = { git = "https://github.com/storytold/cadcraft", rev = "56542407292b911ad30523cfcfa987923fe2f8e2" }
+cadcraft-doc = { git = "https://github.com/storytold/cadcraft", rev = "56542407292b911ad30523cfcfa987923fe2f8e2" }
+cadcraft-dxf = { git = "https://github.com/storytold/cadcraft", rev = "56542407292b911ad30523cfcfa987923fe2f8e2" }
+cadcraft-dwg = { git = "https://github.com/storytold/cadcraft", rev = "56542407292b911ad30523cfcfa987923fe2f8e2" }
+cadcraft-render = { git = "https://github.com/storytold/cadcraft", rev = "56542407292b911ad30523cfcfa987923fe2f8e2" }
+cadcraft-fonts = { git = "https://github.com/storytold/cadcraft", rev = "56542407292b911ad30523cfcfa987923fe2f8e2" }
+thiserror = "2"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+serde = { version = "1", features = ["derive", "rc"] }
+miniz_oxide = "0.9"
+craft-pdf = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "92d392cff132eaf53e13afff77f38b5c11b73aa0", default-features = false, features = ["write"] }
+quick-xml = "0.42"
+
+# No dev-dependencies: the tests run in the upstream workspace (PATCHES.md).
+
+# Upstream's workspace lints, which this copy no longer inherits.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+cognitive_complexity = "deny"
+too_many_arguments = "deny"
+wildcard_imports = "deny"
+dbg_macro = "warn"
+todo = "warn"
+type_complexity = "allow"

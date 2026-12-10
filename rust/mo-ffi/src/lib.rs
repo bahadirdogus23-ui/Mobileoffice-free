@@ -1908,7 +1908,8 @@ impl CadDocument {
     /// Opens DXF (R12–2018) or DWG (R13–2018) bytes; `name` is the file name.
     #[uniffi::constructor]
     pub fn open(name: String, bytes: Vec<u8>) -> Result<Self, MoError> {
-        Ok(CadDocument { doc: Mutex::new(CadDoc::open(&name, &bytes)?) })
+        // Handed over: the engine lets the file go once it has read it, before it builds the drawing.
+        Ok(CadDocument { doc: Mutex::new(CadDoc::open_owned(&name, bytes)?) })
     }
 
     /// What reading the file could not keep.

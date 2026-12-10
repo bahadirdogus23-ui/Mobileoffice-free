@@ -90,11 +90,76 @@ dosyanın baytlarını yalnızca birer kez kopyalıyor (≈ 18 MB) ve onları a�
 
 Açılıştaki 3,36 GB tepe (sahadaki 1845 MB) yukarıdaki 1. ve 2. maddeler düzelmeden düşmez.
 
+## Aralık 2026: açılışın tepe belleği ≈ %40 düştü
+
+Sahada (S25 Ultra) 16,9 MB DWG: 11,7–16,5 sn, VmHWM ≈ 315 MB → 2,9–3,0 GB. Dosya elimizde yok;
+ölçüm `rust/mo-cad/examples/cad_open_cost.rs` ile (geliştirici aracı, uygulamaya girmez):
+çizgi, LWPOLYLINE (yaylı), metin (Türkçe harfli), on bloğa 60 bin blok başvurusu, ANSI31 tarama;
+`CAD_OPEN_COST_RICH=1` ile yay, daire, kesikli çizgi, düz tarama ve iç içe blok. Çizim motorun
+kendi yazıcısıyla DWG, ASCII DXF ve ikili DXF olarak yazılıyor. Her aşamanın süresi, yığın tepesi
+ve VmHWM'si yazılıyor (`cargo run --release -p mo-cad --example cad_open_cost -- [ölçek] [dosya]`).
+
+**Bellek nereye gidiyordu** (15,7 MB DWG, 246 bin nesne, yığın tepesi açılıştan önceki kullanımın
+üstünde):
+
+| Aşama | Önce | Şimdi |
+|---|---|---|
+| DWG → DXF (acadrust belgesi + 69,6 MB DXF metni) | +337 MB, 1,6–2,2 sn | aynı (motor) |
+| DXF → `Drawing`: tek `Vec<Tag>` (5,66 M etiket × 40 bayt + her metin değerine bir `String` = 333 MB), `sections` ile **bütün etiketlerin ikinci kopyası**, `records` ile ENTITIES'in **üçüncü kopyası**, okuma boyunca duran DXF baytları | +1226 MB | +587 MB |
+| Model alanının genel bakış listesi: motorun çok çekirdekli kurulumu parçaları ve birleşik listeyi aynı anda tutuyor (16 bayt/nokta, 32 bayt/öğe; 3,66 M öğe, 10,5 M nokta) | +757 MB geçici, 310 MB kalıcı | +167 MB geçici, 134 MB kalıcı |
+| Açılışın tamamı (`CadDoc::open`) | +1354 MB | +700 MB |
+| Süreç tepesi (VmHWM) | 1652 MB | 960 MB |
+| Açma + genel bakış (sayaçsız) | 3,1 + 0,8 sn | 2,6 + 0,9 sn |
+
+**Yapılanlar:**
+
+1. `rust/vendor/cadcraft-io` (yerel yama, `rust/vendor/cadcraft-io/PATCHES.md`; gridcraft-pdf
+   ile aynı düzen): DXF okuyucusu bölümleri ve kayıtları etiket listesinden **kopyalamadan,
+   dilim olarak** alıyor; `read_dxf_owned` DXF baytlarını ayrıştırır ayrıştırmaz bırakıyor.
+   Ayrıştırma kuralları `cadcraft_dxf`'inkilerle satır satır aynı; motorun kendi 355 testi bu
+   kopyada geçiyor.
+2. `mo-cad`: `CadDoc::open_owned` (mo-ffi bunu kullanıyor) dosyanın baytlarını okunur okunmaz
+   bırakıyor; DWG'nin DXF'i okuyucuya devrediliyor.
+3. `mo-cad/src/overview.rs`: model alanının genel bakış listesi motorun `build_entities`'iyle
+   1024 nesnelik parçalar hâlinde, çekirdek sayısı kadar iş parçacığında kuruluyor; her parça
+   biter bitmez **paketlenip** bırakılıyor: noktalar alanın ortasına göre `f32` (genel bakış
+   alanın en çok 6000 piksel genişliğindeki görünümlerine hizmet ediyor; `f32` hatası piksel
+   binde birinin altında; yakın görünümler tam duyarlıklı ayrıntı listelerinden çiziliyor;
+   ölçüm ve yakalama görüntüleme listesini hiç kullanmıyor), öğe başına 12 bayt (biçem dizini +
+   yer), sonsuz çizgiler tam duyarlıklı. Çizilen öğeler motorun listesiyle aynı, aynı sırada
+   (birim testi `the_packed_overview_is_the_engines_list`). Motorun blok açma bütçesi
+   (`MAX_BLOCK_EXPANSION`, iç içe blok bombalarına karşı) çizim sırasıyla uygulanıyor: bittikten
+   sonra blok başvurularının yalnızca öznitelikleri çiziliyor (motorun tek çekirdekli kurulumu
+   gibi; çok çekirdekli kurulumu bütçeyi iş parçacıklarının rastgele sırasıyla harcıyor).
+   Yerleşim (kâğıt) alanları motorun listesiyle kalıyor (her yakınlaştırmada ondan çiziliyor).
+
+**Biçimlere göre** (dosya başına ayrı süreç, VmHWM; dosyanın baytları iki kez bellekte, telefondaki
+gibi):
+
+| Dosya | Önce | Şimdi | Dosya baytı başına (şimdi) |
+|---|---|---|---|
+| DWG 3,9 / 7,8 / 15,7 / 19,5 MB | 424 / 835 / 1638 / 2042 MB | 252 / 495 / 980 / 1195 MB | 59–64× (önce 105–108×) |
+| DWG (zengin) 6,0 / 14,4 MB | 652 / 1571 MB | 400 / 947 MB | 64–67× (önce 109–112×) |
+| ASCII DXF 14 / 29 / 57 / 72 MB | 306 / 615 / 1200 / 1499 MB | 187 / 352 / 683 / 852 MB | 11–12× (önce 20–21×) |
+| ASCII DXF (zengin) 22 / 54 MB | 501 / 1192 MB | 293 / 688 MB | 12–13× (önce 22–23×) |
+| İkili DXF 11 / 21 / 42 / 53 MB | 298 / 601 / 1172 / 1463 MB | 174 / 342 / 668 / 834 MB | 14–16× (önce 26–28×) |
+| İkili DXF (zengin) 16 / 39 MB | 490 / 1165 MB | 287 / 674 MB | 16–17× (önce 29–30×) |
+
+Her biçimde tepe öncekinin 0,57–0,61'i; açma süresi %10–30 kısa (genel bakış listesinin kurulması
+aynı sürede). Tepe artık açılışta (DXF → `Drawing`), genel bakış listesi onun altında kalıyor.
+
+**Kalanlar (yalnızca motorda düzelir):** DWG'nin önce bütün bir DXF metnine çevrilmesi (1. madde:
+acadrust belgesi + DXF metni ≈ 22× DWG); bütün dosyanın tek seferde, etiket başına 40 bayt + bir
+`String` ile ayrıştırılması (2. madde: kompakt bir etiket ya da bölüm bölüm ayrıştırma);
+`dxf_raw::read`'in ham kopyaları. `cadcraft_dxf::sections`/`records`'ın dilim döndürmesi
+`rust/vendor/cadcraft-io` yamasını gereksiz kılar.
+
 ## Açmadan önce bellek denetimi (uygulamada)
 
-Motor düzelene kadar tepe bellek düşmediği için `CadViewModel` çizimi motora vermeden önce
+Tepe bellek dosyanın onlarca katı olduğu için `CadViewModel` çizimi motora vermeden önce
 tepeyi tahmin ediyor (`CadMemory.kt`) ve `ActivityManager.getMemoryInfo()` ile karşılaştırıyor.
-Ölçüm (masaüstü, release, motorun kendi yazdığı sentetik planlar; dosya başına ayrı süreç, VmHWM):
+İlk ölçüm (Aralık 2026 düzeltmelerinden önce; masaüstü, release, motorun kendi yazdığı sentetik
+planlar; dosya başına ayrı süreç, VmHWM):
 
 | Biçim | Dosya → tepe | Dosya baytı başına |
 |---|---|---|
@@ -108,7 +173,11 @@ olayları): 16,9 MB DWG → 2,9 GB (≈ 172×); aynı süreçte ardından açıl
 çizimler sentetik planlardan az bellek istiyor; DWG katsayısı bu yüzden saha ölçüsüne pay
 eklenerek 180× yapıldı (sentetik planlardaki 194–201× olası bir üst sınır olarak kalıyor).
 
-Tepe dosya boyutuyla doğrusal. Tahmin = 32 MB + dosya × (DWG 180, DXF 24, ikili DXF 32);
+Aralık 2026 düzeltmeleri tepeyi her biçimde öncekinin 0,57–0,61'ine indirdi (yukarıdaki tablo).
+Katsayılar buna göre: DWG saha ölçüsü × 0,6 ≈ 103× + pay → **110×**; DXF ve ikili DXF ölçülen en
+büyük orana ≈ %10 eklenerek **14×** ve **19×** (önce 180×, 24×, 32×).
+
+Tepe dosya boyutuyla doğrusal. Tahmin = 32 MB + dosya × (DWG 110, DXF 14, ikili DXF 19);
 bütçe = `availMem` − en az 256 MB ya da Android'in `threshold` değeri (hangisi büyükse).
 Tahmin bütçeyi aşarsa kişiye sorulur ("Yine de aç" / "Vazgeç"); "Yine de aç"tan önce diğer
 açık belgelerin kurtarma kopyası alınır (`RecoveryHub.copyAllAndWait`, en çok 5 sn).

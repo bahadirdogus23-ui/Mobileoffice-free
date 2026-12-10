@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["mo-archive", "mo-image", "mo-convert", "mo-grid", "mo-word", "mo-deck", "mo-measure", "mo-cad", "mo-pdf", "mo-ffi", "mo-fuzz", "uniffi-bindgen", "vendor/gridcraft-pdf"]
+# Patched in (see [patch] below) but not a member: its own tests need crates this workspace patches
+# differently; they are run in the upstream workspace instead (vendor/cadcraft-io/PATCHES.md).
+exclude = ["vendor/cadcraft-io"]
 
 [workspace.package]
 edition = "2024"
@@ -23,6 +26,7 @@ deckcraft-pdf = { git = "https://github.com/storytold/deckcraft", rev = "55e5ee5
 deckcraft-engine = { git = "https://github.com/storytold/deckcraft", rev = "55e5ee56b4b2c64973b78fda4182a78f9766fa62" }
 deckcraft-text = { git = "https://github.com/storytold/deckcraft", rev = "55e5ee56b4b2c64973b78fda4182a78f9766fa62" }
 deckcraft-fonts = { git = "https://github.com/storytold/deckcraft", rev = "55e5ee56b4b2c64973b78fda4182a78f9766fa62" }
+# Patched in from vendor/cadcraft-io (see the [patch] section below): rebase that copy with every cadcraft bump.
 cadcraft-io = { git = "https://github.com/storytold/cadcraft", rev = "56542407292b911ad30523cfcfa987923fe2f8e2" }
 cadcraft-render = { git = "https://github.com/storytold/cadcraft", rev = "56542407292b911ad30523cfcfa987923fe2f8e2" }
 cadcraft-doc = { git = "https://github.com/storytold/cadcraft", rev = "56542407292b911ad30523cfcfa987923fe2f8e2" }
@@ -130,3 +134,8 @@ krilla = { git = "https://github.com/storytold/craft-libs", rev = "92d392cff132e
 # GridCraft's PDF writer with Turkish letters in the standard fonts (vendor/gridcraft-pdf/PATCHES.md).
 [patch."https://github.com/storytold/gridcraft"]
 gridcraft-pdf = { path = "vendor/gridcraft-pdf" }
+
+# CADCraft's DXF reader holding a file's group codes once instead of three times
+# (vendor/cadcraft-io/PATCHES.md).
+[patch."https://github.com/storytold/cadcraft"]
+cadcraft-io = { path = "vendor/cadcraft-io" }

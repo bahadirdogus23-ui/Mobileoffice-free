@@ -400,7 +400,6 @@ dependencies = [
 [[package]]
 name = "cadcraft-io"
 version = "0.13.0"
-source = "git+https://github.com/storytold/cadcraft?rev=56542407292b911ad30523cfcfa987923fe2f8e2#56542407292b911ad30523cfcfa987923fe2f8e2"
 dependencies = [
  "cadcraft-color",
  "cadcraft-doc",

@@ -21,16 +21,16 @@ class CadMemoryTest {
 
     @Test
     fun estimateFollowsTheMeasuredPeaks() {
-        // Measured: 16.9 MB DWG -> 2.9 GB peak on a phone (172x); 118 MB ASCII DXF -> 2.6 GB;
-        // 71 MB binary DXF -> 2.1 GB.
+        // A 16.9 MB DWG peaked at 2.9 GB on a phone (172x) before the reader and the overview
+        // were made to take 0.6 of that; measured since: ASCII DXF up to 12.8x, binary 17.2x.
         val dwg = CadMemory.estimate(CadFormat.DWG, 16_900_000)
-        assertTrue(dwg in 2850 * mb..3100 * mb)
-        // Above the field peak, with a margin of at most about 10 %.
-        assertTrue(dwg > (16_900_000 * 172.0).toLong() && dwg < (16_900_000 * 172.0 * 1.1).toLong())
+        assertTrue(dwg in 1750 * mb..1950 * mb)
+        // Above the field peak scaled the same way, with a margin of at most about 10 %.
+        assertTrue(dwg > (16_900_000 * 172.0 * 0.6).toLong() && dwg < (16_900_000 * 172.0 * 0.6 * 1.1).toLong())
         val dxf = CadMemory.estimate(CadFormat.DXF, 118_454_581)
-        assertTrue(dxf in 2550 * mb..2900 * mb)
+        assertTrue(dxf in 1550 * mb..1750 * mb)
         val binary = CadMemory.estimate(CadFormat.BINARY_DXF, 71_000_000)
-        assertTrue(binary in 2050 * mb..2300 * mb)
+        assertTrue(binary in 1250 * mb..1400 * mb)
     }
 
     @Test
@@ -38,7 +38,9 @@ class CadMemoryTest {
         val budget = CadMemory.budget(availMem = 3000 * mb, threshold = 216 * mb)
         assertEquals(3000 * mb - CadMemory.MIN_MARGIN_BYTES, budget)
         assertFalse(CadMemory.tooLarge(CadMemory.estimate(CadFormat.DWG, 5_000_000), budget))
-        assertTrue(CadMemory.tooLarge(CadMemory.estimate(CadFormat.DWG, 18_000_000), budget))
+        // An 18 MB DWG now fits in about 2.7 GB; a 28 MB one does not.
+        assertFalse(CadMemory.tooLarge(CadMemory.estimate(CadFormat.DWG, 18_000_000), budget))
+        assertTrue(CadMemory.tooLarge(CadMemory.estimate(CadFormat.DWG, 28_000_000), budget))
         // The system's own low-memory line counts when it is the larger margin.
         assertEquals(1000 * mb, CadMemory.budget(availMem = 1500 * mb, threshold = 500 * mb))
         // Already below that line: every drawing is asked about.
