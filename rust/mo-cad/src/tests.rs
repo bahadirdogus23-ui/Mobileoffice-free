@@ -95,7 +95,7 @@ fn close_up_views_draw_from_a_detail_list_of_the_objects_around_them() {
     assert!(40.0 > sl.overview_max_scale);
     let d = sl.detail.as_ref().expect("a detail list");
     // Only the objects around the view are in it, not the whole drawing.
-    assert!(d.list.prims.len() * 20 < sl.overview.prims.len(), "{} of {}", d.list.prims.len(), sl.overview.prims.len());
+    assert!(d.list.prims.len() * 20 < sl.overview.len(), "{} of {}", d.list.prims.len(), sl.overview.len());
     assert!(ink(&r, [255, 255, 255]) > 1000, "{}", ink(&r, [255, 255, 255]));
     // Panning within the window keeps the list; leaving it builds another.
     let window = d.window;
@@ -141,7 +141,7 @@ fn hidden_layers_stay_hidden_close_up() {
 #[test]
 fn a_frame_keeps_what_the_view_shows_and_one_dot_per_pixel() {
     let mut doc = grid();
-    let list = doc.lists(0).unwrap().overview.clone();
+    let list = doc.lists(0).unwrap().overview.to_list();
     let (mut frame, mut dots) = (DisplayList::default(), Vec::new());
     // The whole grid in 40×40 pixels: every object is under a pixel, at most one dot per pixel.
     let whole = View { center: Vec2::new(200.0, 200.0), scale: 0.1, width: 40, height: 40 };
@@ -371,7 +371,7 @@ fn turkish_sample_views() {
 
 /// The display list of model space and the frame drawn from it at `scale`, centred on `c`.
 fn text_frame(doc: &mut CadDoc, c: Vec2, scale: f64) -> (DisplayList, DisplayList) {
-    let list = doc.lists(0).unwrap().overview.clone();
+    let list = doc.lists(0).unwrap().overview.to_list();
     let (mut frame, mut dots) = (DisplayList::default(), Vec::new());
     frame_list(&list, &View { center: c, scale, width: 400, height: 400 }, &mut frame, &mut dots);
     (list, frame)

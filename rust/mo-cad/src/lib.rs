@@ -5,7 +5,8 @@
 //! Drawing a view is kept proportional to what it shows, not to the whole drawing:
 //! - each space has one *overview* display list, built once with the level of detail the engine's
 //!   own canvas uses for on-screen builds (short dashes and hatch patterns that would run together
-//!   are drawn continuous or solid), serving every zoom up to about 6000 pixels across the space;
+//!   are drawn continuous or solid), serving every zoom up to about 6000 pixels across the space
+//!   (model space's is built chunk by chunk and kept packed, [`overview`]);
 //! - closer in, model space draws from a *detail* list of only the objects around the view (the
 //!   engine's spatial index finds them), at half-pixel curve detail, rebuilt when the view leaves
 //!   it or the zoom changes by 2×;
@@ -19,6 +20,8 @@ use cadcraft_doc::{Drawing, Space};
 use cadcraft_geom::{Bounds2, Vec2};
 use cadcraft_render::raster::{RasterOptions, View};
 use cadcraft_render::{DisplayList, Kind};
+
+use overview::{Compact, Prims};
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum CadError {
@@ -70,10 +73,54 @@ pub struct SnapPoint {
 /// model space draws from detail lists.
 const OVERVIEW_PIXELS: f64 = 6000.0;
 
+/// A space's overview list.
+enum Overview {
+    /// Model space's, packed ([`overview`]).
+    Model(Compact),
+    /// A layout's, as the engine builds it (with its viewports' contents and its sheet). Layouts
+    /// are drawn from it at every zoom, so its points keep their full precision.
+    Paper(DisplayList),
+}
+
+impl Overview {
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        match self {
+            Overview::Model(c) => c.len(),
+            Overview::Paper(l) => l.prims.len(),
+        }
+    }
+
+    /// The list as the engine's display list (for tests).
+    #[cfg(test)]
+    fn to_list(&self) -> DisplayList {
+        match self {
+            Overview::Model(c) => c.to_list(),
+            Overview::Paper(l) => l.clone(),
+        }
+    }
+}
+
+impl Prims for Overview {
+    fn bounds(&self) -> Bounds2 {
+        match self {
+            Overview::Model(c) => c.bounds(),
+            Overview::Paper(l) => l.bounds,
+        }
+    }
+
+    fn each(&self, f: impl FnMut(&cadcraft_render::DPrim, &[Vec2])) {
+        match self {
+            Overview::Model(c) => c.each(f),
+            Overview::Paper(l) => l.each(f),
+        }
+    }
+}
+
 /// What a space is drawn from.
 struct SpaceLists {
     /// The whole space, built once (until a layer is shown or hidden).
-    overview: DisplayList,
+    overview: Overview,
     /// Pixels per drawing unit up to which the overview has enough detail.
     overview_max_scale: f64,
     /// Model space close up: the objects around the last view, for that zoom band.
@@ -110,6 +157,17 @@ impl Drop for CadDoc {
 impl CadDoc {
     /// Opens DXF (ASCII or binary, R12–2018) or DWG (R13–2018) bytes; `name` is the file name.
     pub fn open(name: &str, bytes: &[u8]) -> Result<CadDoc, CadError> {
+        Self::open_with(name, Input::Borrowed(bytes))
+    }
+
+    /// [`CadDoc::open`] of bytes handed over: they are let go as soon as they have been read
+    /// (a DWG's once it is converted, a DXF's once its groups are parsed), before the drawing is
+    /// built, which lowers the peak memory of opening by the file's size.
+    pub fn open_owned(name: &str, bytes: Vec<u8>) -> Result<CadDoc, CadError> {
+        Self::open_with(name, Input::Owned(bytes))
+    }
+
+    fn open_with(name: &str, bytes: Input) -> Result<CadDoc, CadError> {
         static FALLBACK_FONT: std::sync::Once = std::sync::Once::new();
         FALLBACK_FONT.call_once(|| {
             fonts::register_fallback(std::path::Path::new(fonts::SYSTEM_FONTS));
@@ -162,7 +220,7 @@ impl CadDoc {
 
     /// The area the space's objects cover.
     pub fn extents(&mut self, space: u32) -> Result<Extents, CadError> {
-        let b = self.lists(space)?.overview.bounds;
+        let b = self.lists(space)?.overview.bounds();
         if b.is_empty() {
             return Ok(Extents { min_x: 0.0, min_y: 0.0, max_x: 1.0, max_y: 1.0 });
         }
@@ -182,7 +240,7 @@ impl CadDoc {
         let opts = RasterOptions { background, ..RasterOptions::default() };
         let CadDoc { drawing, lists, frame, dots, .. } = self;
         let sl = lists.get_mut(&space).ok_or(CadError::NoSpace(space))?;
-        let list = if space == 0 && scale > sl.overview_max_scale {
+        let detailed = if space == 0 && scale > sl.overview_max_scale {
             let vis = view.world_bounds();
             let band = band(scale);
             if !sl.detail.as_ref().is_some_and(|d| d.band == band && d.window.contains_box(&vis)) {
@@ -190,12 +248,20 @@ impl CadDoc {
                 sl.detail = None;
                 sl.detail = Some(detail(drawing, &vis, band));
             }
-            sl.detail.as_ref().map_or(&sl.overview, |d| &d.list)
+            match sl.detail.as_ref() {
+                Some(d) => {
+                    frame_list(&d.list, &view, frame, dots);
+                    true
+                }
+                None => false,
+            }
         } else {
             sl.detail = None;
-            &sl.overview
+            false
         };
-        frame_list(list, &view, frame, dots);
+        if !detailed {
+            frame_list(&sl.overview, &view, frame, dots);
+        }
         let pm = cadcraft_render::raster::render(frame, &view, &opts).ok_or(CadError::BadView(width, height))?;
         Ok(Raster { width: pm.width(), height: pm.height(), pixels: pm.take() })
     }
@@ -226,26 +292,61 @@ impl CadDoc {
             // drawing would be stored).
             let max_scale = OVERVIEW_PIXELS / size;
             let opts = cadcraft_render::Options { tolerance: 1.0 / max_scale, min_dash: 2.0 / max_scale, transparency: true, ..Default::default() };
-            SpaceLists { overview: cadcraft_render::build(drawing, sp, &opts), overview_max_scale: max_scale, detail: None }
+            let overview = match sp {
+                Space::Model => Overview::Model(overview::model_overview(drawing, &opts, if e.is_empty() { Vec2::ZERO } else { e.center() })),
+                Space::Paper(_) => Overview::Paper(cadcraft_render::build(drawing, sp, &opts)),
+            };
+            SpaceLists { overview, overview_max_scale: max_scale, detail: None }
         }))
+    }
+}
+
+/// A file's bytes, lent or handed over.
+enum Input<'a> {
+    Borrowed(&'a [u8]),
+    Owned(Vec<u8>),
+}
+
+impl Input<'_> {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Input::Borrowed(b) => b,
+            Input::Owned(b) => b,
+        }
     }
 }
 
 /// Reads a drawing as `cadcraft_io::read` does, with its DXF text (a DWG's after conversion)
 /// fixed first where the engine would show it wrongly ([`text::prepare`]).
-fn read(name: &str, bytes: &[u8]) -> Result<Drawing, cadcraft_io::IoError> {
+///
+/// Memory: the DXF a DWG is converted to (several times the DWG) is handed to the reader, which
+/// lets it go once its groups are parsed, as it does a DXF's own bytes when they were handed
+/// over (or fixed here). A DWG's bytes handed over are let go once converted.
+fn read(name: &str, input: Input) -> Result<Drawing, cadcraft_io::IoError> {
     use cadcraft_io::IoError;
+    let bytes = input.bytes();
     if cadcraft_dwg::is_dwg(bytes) {
         let (dxf, notes) = cadcraft_dwg::dwg_to_dxf_noted(bytes, cadcraft_dwg::Limits::DEFAULT).map_err(IoError::Format)?;
+        drop(input);
         let dxf = text::prepare(&dxf).unwrap_or(dxf);
-        let mut d = cadcraft_io::read_dxf(&dxf).map_err(|e| IoError::Format(format!("{e} (in the DXF converted from this DWG)")))?;
+        let mut d = cadcraft_io::read_dxf_owned(dxf).map_err(|e| IoError::Format(format!("{e} (in the DXF converted from this DWG)")))?;
         d.read_notes = notes;
         return Ok(d);
     }
-    let svg = matches!(cadcraft_doc::Format::from_path(name), Some(cadcraft_doc::Format::Svg | cadcraft_doc::Format::Svgz));
+    let format = cadcraft_doc::Format::from_path(name);
+    let svg = matches!(format, Some(cadcraft_doc::Format::Svg | cadcraft_doc::Format::Svgz));
+    // `cadcraft_io::read` reads a file named .dxf with `read_dxf`, others by their content and name.
+    let dxf_named = format == Some(cadcraft_doc::Format::Dxf);
     match text::prepare(bytes).filter(|_| !svg) {
+        Some(dxf) if dxf_named => {
+            drop(input);
+            cadcraft_io::read_dxf_owned(dxf)
+        }
         Some(dxf) => cadcraft_io::read(&dxf, name),
-        None => cadcraft_io::read(bytes, name),
+        None => match input {
+            Input::Owned(own) if dxf_named => cadcraft_io::read_dxf_owned(own),
+            _ => cadcraft_io::read(bytes, name),
+        },
     }
 }
 
@@ -276,11 +377,11 @@ fn detail(d: &Drawing, vis: &Bounds2, band: i32) -> Detail {
 /// a primitive smaller than a pixel becomes a one-pixel dot, at most one per screen pixel (the
 /// first one drawn there). At an overview zoom most of a large drawing is such dots: drawing them
 /// all took most of a frame's time, for the same picture.
-fn frame_list(list: &DisplayList, view: &View, out: &mut DisplayList, dots: &mut Vec<u64>) {
+fn frame_list(list: &impl Prims, view: &View, out: &mut DisplayList, dots: &mut Vec<u64>) {
     out.prims.clear();
     out.verts.clear();
     out.tris.clear();
-    out.bounds = list.bounds;
+    out.bounds = list.bounds();
     let (w, h) = (view.width as usize, view.height as usize);
     dots.clear();
     dots.resize((w * h).div_ceil(64), 0);
@@ -290,35 +391,34 @@ fn frame_list(list: &DisplayList, view: &View, out: &mut DisplayList, dots: &mut
     let vis = view.world_bounds().expand(2.0 * px);
     let half_px2 = 0.25 * px * px;
     let (left, top) = (view.center.x - w as f64 / 2.0 * px, view.center.y + h as f64 / 2.0 * px);
-    for p in &list.prims {
-        let pts = list.points(p);
+    list.each(|p, pts| {
         if pts.is_empty() {
-            continue;
+            return;
         }
         if matches!(p.kind, Kind::Infinite { .. }) {
             push(out, p, pts);
-            continue;
+            return;
         }
         let b = Bounds2::from_points(pts.iter().copied());
         if !b.intersects(&vis) {
-            continue;
+            return;
         }
         if p.kind != Kind::Mask && b.width() < px && b.height() < px {
             let c = b.center();
             let (x, y) = ((c.x - left) * s, (top - c.y) * s);
             if !(x >= 0.0 && y >= 0.0 && x < w as f64 && y < h as f64) {
-                continue;
+                return;
             }
             let bit = y as usize * w + x as usize;
             let (word, mask) = (bit / 64, 1u64 << (bit % 64));
             if dots[word] & mask != 0 {
-                continue;
+                return;
             }
             dots[word] |= mask;
             let mut q = *p;
             q.kind = Kind::Polyline;
             push(out, &q, &[Vec2::new(c.x - 0.5 * px, c.y), Vec2::new(c.x + 0.5 * px, c.y)]);
-            continue;
+            return;
         }
         match p.kind {
             Kind::Polyline if pts.len() > 2 => {
@@ -357,7 +457,7 @@ fn frame_list(list: &DisplayList, view: &View, out: &mut DisplayList, dots: &mut
             }
             _ => push(out, p, pts),
         }
-    }
+    });
 }
 
 /// Most triangles a filled shape may have to be drawn as hairlines.
@@ -412,6 +512,7 @@ fn push(out: &mut DisplayList, p: &cadcraft_render::DPrim, pts: &[Vec2]) {
 
 mod fonts;
 pub mod measure;
+mod overview;
 pub mod pick;
 mod stroke_letters;
 mod text;

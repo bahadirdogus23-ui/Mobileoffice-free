@@ -11,25 +11,29 @@ internal enum class CadFormat(val label: String) {
 }
 
 /**
- * The memory guard before a drawing is opened. The pinned engine needs many times a file's size
- * while it opens it (DWG is first turned into a whole DXF text, and DXF is held as one list of
- * all its group codes: docs/upstream-notlar/cadcraft-performans.md), all of it native memory the
- * Java heap limit does not cover. When that peak would not fit in the phone's free memory,
- * Android ends the app mid-open, so the person is asked first.
+ * The memory guard before a drawing is opened. The engine needs many times a file's size while
+ * it opens it (DWG is first turned into a whole DXF text, and DXF is held as one list of all its
+ * group codes: docs/upstream-notlar/cadcraft-performans.md), all of it native memory the Java
+ * heap limit does not cover. When that peak would not fit in the phone's free memory, Android
+ * ends the app mid-open, so the person is asked first.
  */
 internal object CadMemory {
     /**
-     * Peak resident memory (VmHWM) while opening, per byte of file. Measured on the pinned engine
-     * (release build, synthetic plans of 32k–612k objects written by the engine itself):
-     * DWG 1.0–18.2 MB → 185 MB–3.5 GB (194–201×), ASCII DXF 6–118 MB → 23×,
-     * binary DXF 4.5–71 MB → 31×. Linear in the file size. On a real phone (S25 Ultra class) a
-     * 16.9 MB DWG drawn by a person peaked at 2.9 GB (≈172×), and a 20.0 MB one did not raise that
-     * process's 2.9 GB peak: real drawings take less than the synthetic plans, so DWG uses the
-     * field factor with a margin (180×); the DXF factors are the largest measured.
+     * Peak resident memory (VmHWM) while opening, per byte of file, linear in the file size.
+     *
+     * Before the DXF reader held its group codes once (vendor/cadcraft-io) and model space's
+     * overview was packed (mo-cad `overview`), a 16.9 MB DWG drawn by a person peaked at 2.9 GB on
+     * an S25 Ultra class phone (≈172×). Those changes cut the peak to 0.57–0.61 of what it was on
+     * every synthetic plan measured (release build, `mo-cad` example `cad_open_cost`; 15k–75k
+     * objects with block references, text, hatches, arcs and dashed lines, written by the engine):
+     * DWG 3.9–19.5 MB → 59–67× (was 105–112×), ASCII DXF 14–72 MB → 11–13× (was 20–23×),
+     * binary DXF 11–53 MB → 14–17× (was 26–30×). DWG uses the field factor scaled the same way,
+     * with a margin (172 × 0.6 ≈ 103 → 110×); the DXF factors are the largest measured with
+     * about 10 % added.
      */
-    const val DWG_FACTOR = 180.0
-    const val DXF_FACTOR = 24.0
-    const val BINARY_DXF_FACTOR = 32.0
+    const val DWG_FACTOR = 110.0
+    const val DXF_FACTOR = 14.0
+    const val BINARY_DXF_FACTOR = 19.0
 
     /** What opening any drawing takes on top of the file's own share (engine tables, fonts). */
     const val BASE_BYTES = 32L shl 20
