@@ -1093,14 +1093,22 @@ pull_sample() {
     timeout 60 adb pull "$DEVICE_DIR/$1" "$2" > /dev/null 2>&1 < /dev/null && [ -f "$2" ]
 }
 
-# wait_written NAME HASH SECONDS: pulls NAME to S_COPY until its hash is not HASH (status 0) or
-# SECONDS have passed (status 1).
+# wait_written NAME HASH SECONDS: pulls NAME to S_COPY until its hash is not HASH and the same
+# on two pulls in a row (status 0) or SECONDS have passed (status 1).
 wait_written() {
-    local deadline=$(($(date +%s) + $3))
+    local deadline=$(($(date +%s) + $3)) seen=""
     while :; do
-        if pull_sample "$1" "$S_COPY" && [ "$(hash_of "$S_COPY")" != "$2" ]; then return 0; fi
+        # Saving in place truncates the file ("wt") and then writes it, so a pull can land
+        # in between and see a short file: only a changed hash that holds for two pulls in a
+        # row counts as written.
+        if pull_sample "$1" "$S_COPY"; then
+            local now
+            now=$(hash_of "$S_COPY")
+            if [ "$now" != "$2" ] && [ "$now" = "$seen" ]; then return 0; fi
+            seen=$now
+        fi
         [ "$(date +%s)" -lt "$deadline" ] || return 1
-        sleep 2
+        sleep 1
     done
 }
 
