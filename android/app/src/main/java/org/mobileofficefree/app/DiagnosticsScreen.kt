@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.horizontalScroll
@@ -28,6 +29,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Phone, size, memory and opening times, to read off or share with the developers. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -35,7 +38,13 @@ import androidx.compose.ui.unit.dp
 fun DiagnosticsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
-    val report = remember(refresh) { Diagnostics.report(context) }
+    // Built off the main thread: it walks the app's folders (the search index holds a file per
+    // document), opens the APK and asks Android for the process's memory, which together stalled
+    // the screen for hundreds of milliseconds. The last report stays shown while a new one is made.
+    var report by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(refresh) {
+        report = withContext(Dispatchers.IO) { Diagnostics.report(context) }
+    }
     var askClear by remember { mutableStateOf(false) }
     if (askClear) {
         androidx.compose.material3.AlertDialog(
@@ -67,13 +76,16 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
         SelectionContainer(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Text(report, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
+            Text(report ?: stringResource(R.string.loading), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
         }
         BottomAppBar {
             val reportSummary = stringResource(R.string.report_summary_measurements)
             androidx.compose.foundation.layout.Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(onClick = { refresh++ }) { Text(stringResource(R.string.refresh)) }
-            TextButton(onClick = { shareText(context, report) }) { Text(stringResource(R.string.share)) }
+            TextButton(onClick = {
+                val shown = report
+                if (shown != null) shareText(context, shown)
+            }, enabled = report != null) { Text(stringResource(R.string.share)) }
             TextButton(onClick = { Diagnostics.emailReport(context, reportSummary) }) { Text(stringResource(R.string.report_email)) }
             TextButton(onClick = { askClear = true }) { Text(stringResource(R.string.diagnostics_clear)) }
             }

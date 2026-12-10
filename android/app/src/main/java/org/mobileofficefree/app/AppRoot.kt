@@ -213,8 +213,11 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
             val textState = text.state
             val archiveState = archive.state
             val invoiceState = invoice.state
+            val opening = word.loading || pdf.loading || slides.loading || tiff.loading || cad.loading || image.loading || text.loading || archive.loading || invoice.loading || sheetScreen == Screen.Loading
             // What is on screen, for the measurements (stutters and events are kept with it).
             Measurements.screen = when {
+                // A document being opened was counted as the home screen (no document state yet).
+                opening -> "Belge açılıyor"
                 wordState != null -> if (word.editing) "Word (düzenleme)" else "Word"
                 pdfState != null -> "PDF"
                 slidesState != null -> if (slides.editing) "Sunu (düzenleme)" else "Sunu"
@@ -225,10 +228,12 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
                 invoiceState != null -> "e-Fatura"
                 sheetScreen is Screen.Sheet -> "Excel"
                 archiveState != null -> "Arşiv"
-                else -> "Ana ekran"
+                // Its own name: building and showing the report was counted as the home screen's stutters.
+                showDiagnostics -> "Ölçümler"
+                else -> HOME_SCREEN
             }
             when {
-                word.loading || pdf.loading || slides.loading || tiff.loading || cad.loading || image.loading || text.loading || archive.loading || invoice.loading || sheetScreen == Screen.Loading -> Loading()
+                opening -> Loading()
                 wordState != null -> PagedScreen(word, wordState, reading)
                 pdfState != null -> PagedScreen(pdf, pdfState, reading)
                 slidesState != null -> PagedScreen(slides, slidesState, reading)

@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -44,5 +45,21 @@ class MeasurementRecordsTest {
         assertThrows(IOException::class.java) { writeMeasurementSnapshot(target, "new snapshot") }
         assertEquals("keep", File(target, "existing").readText())
         assertEquals("new snapshot", File(folder.root, "stats.txt.tmp").readText())
+    }
+
+    @Test fun homeScreenEventsSayWhatTheScreenWasDoing() {
+        assertEquals("Ana ekran · boşta", screenWhere(HOME_SCREEN, null, indexing = false))
+        assertEquals("Ana ekran · dosya listesi okunuyor", screenWhere(HOME_SCREEN, "dosya listesi okunuyor", indexing = false))
+        assertEquals("Ana ekran · arama dizini hazırlanıyor", screenWhere(HOME_SCREEN, null, indexing = true))
+        assertEquals("Ana ekran · ayarlar açık · arama dizini hazırlanıyor", screenWhere(HOME_SCREEN, "ayarlar açık", indexing = true))
+        // Other screens keep their own name: the home screen's state does not apply to them.
+        assertEquals("PDF", screenWhere("PDF", "ayarlar açık", indexing = true))
+    }
+
+    @Test fun onlyLongGapsWhileAwakeAreStutterEvents() {
+        assertFalse(isStutterEvent(250, longMs = 250))
+        assertTrue(isStutterEvent(251, longMs = 250))
+        assertTrue(isStutterEvent(ASLEEP_GAP_MS, longMs = 250))
+        assertFalse(isStutterEvent(ASLEEP_GAP_MS + 1, longMs = 250))
     }
 }

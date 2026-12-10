@@ -38,11 +38,26 @@ object Measurements {
     private var dirty = false
 
     /** What is on screen now ("Ana ekran", "PDF", "Excel"…), for stutters and events. */
-    @Volatile var screen: String = "Ana ekran"
+    @Volatile var screen: String = HOME_SCREEN
+
+    /**
+     * What the home screen is doing ("dosya listesi okunuyor", "ayarlar açık"…; null: nothing in
+     * particular), kept with its stutter events. Set by the home screen; "açılıyor" until it is shown.
+     */
+    @Volatile var homeState: String? = "açılıyor"
+
+    /** The search index is being prepared in the background (ContentSearch.prepare). */
+    @Volatile var indexing: Boolean = false
+
+    /** Where an event happened: the screen, and what the home screen was doing. */
+    fun where(): String = screenWhere(screen, homeState, indexing)
 
     /** When the process started (for the cold start time). */
     private val processStart = SystemClock.elapsedRealtime()
+    /** When the first frame was on screen (drawn), from [processStart]; -1 before. */
     @Volatile private var firstFrameMs = -1L
+    /** The first frame's callback has run and the frame is being drawn: the next gap is its drawing time. */
+    private var firstFrameDrawing = false
 
     /** [clear] was called before the kept history was loaded: it is not brought back. Guarded by this object. */
     private var clearedBeforeLoad = false
@@ -107,7 +122,7 @@ object Measurements {
             s.last = ms
             if (ms > SLOW_MS) s.slow++
         }
-        if (ms > SLOW_MS * 4) Diagnostics.event("YAVAŞ: $name $ms ms ($screen)")
+        if (ms > SLOW_MS * 4) Diagnostics.event("YAVAŞ: $name $ms ms (${where()})")
         markDirty()
     }
 
@@ -161,10 +176,21 @@ object Measurements {
         override fun doFrame(frameTimeNanos: Long) {
             if (!watching) return
             val now = frameTimeNanos / 1_000_000
-            if (firstFrameMs < 0) {
+            if (firstFrameDrawing && lastFrame != 0L) {
+                // The process's first frame is drawn: this callback runs before it, and the screen
+                // is composed, laid out and drawn after it in the same frame. The gap to this frame
+                // is that first drawing, not a stutter of a screen already shown; it is kept as a
+                // duration of its own, and the first frame's time is when it was on screen.
+                firstFrameDrawing = false
+                val drawing = now - lastFrame
                 firstFrameMs = SystemClock.elapsedRealtime() - processStart
-                Diagnostics.event("İlk kare: $firstFrameMs ms (uygulama başlangıcından)")
+                sample("Açılış: ilk kare çizimi", drawing)
+                Diagnostics.event("İlk kare: $firstFrameMs ms (uygulama başlangıcından; çizimi $drawing ms)")
+                lastFrame = now
+                Choreographer.getInstance().postFrameCallback(this)
+                return
             }
+            if (firstFrameMs < 0 && !firstFrameDrawing) firstFrameDrawing = true
             if (lastFrame != 0L) {
                 val gap = now - lastFrame
                 synchronized(stutters) {
@@ -174,9 +200,9 @@ object Measurements {
                     if (gap > LONG_STUTTER_MS) a[2]++
                     if (gap > a[3]) a[3] = gap
                 }
-                // A frame the screen waited long for: kept with what was on screen. (Gaps over
-                // 5 s are the app sleeping in the background, not a stutter.)
-                if (gap in (LONG_STUTTER_MS + 1)..5_000) Diagnostics.event("Takılma: $gap ms ($screen)")
+                // A frame the screen waited long for: kept with what was on screen and what the
+                // home screen was doing. (Gaps over 5 s are the app sleeping in the background.)
+                if (isStutterEvent(gap, LONG_STUTTER_MS)) Diagnostics.event("Takılma: $gap ms (${where()})")
                 if (gap > STUTTER_MS) markDirty()
             }
             lastFrame = now
@@ -199,7 +225,10 @@ object Measurements {
     private val memoryTick = object : Runnable {
         override fun run() {
             val c = memoryContext ?: return
-            sampleMemory(c)
+            // Off the main thread: asking Android for the process's memory (PSS) makes the system
+            // read the whole memory map, which can take tens to hundreds of milliseconds, and the
+            // frame watcher counted that wait as a stutter of whatever was on screen.
+            writer.execute { runCatching { sampleMemory(c) } }
             handler.postDelayed(this, 60_000)
         }
     }
@@ -258,7 +287,7 @@ object Measurements {
             appendLine("Sürüm: ${pkg.versionName} (kod $code) · kuruldu ${df.format(java.util.Date(pkg.firstInstallTime))} · güncellendi ${df.format(java.util.Date(pkg.lastUpdateTime))}")
         }
         appendLine("Bu oturum: ${(SystemClock.elapsedRealtime() - processStart) / 1000} sn açık · ilk kare ${if (firstFrameMs >= 0) "$firstFrameMs ms" else "—"}")
-        appendLine("Ekran şimdi: $screen")
+        appendLine("Ekran şimdi: ${where()}")
         appendLine()
         appendLine("── Cihaz ayrıntısı ──")
         appendLine("İşlemci: ${Runtime.getRuntime().availableProcessors()} çekirdek · ABI ${Build.SUPPORTED_ABIS.joinToString()}" + (if (Build.VERSION.SDK_INT >= 31) " · SoC ${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else ""))

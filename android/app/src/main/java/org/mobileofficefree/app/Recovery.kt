@@ -19,7 +19,13 @@ internal const val RECOVERY_LOG_TAG = "BadoRecovery"
  * seconds of work; opening the file again offers the copy back.
  */
 class RecoveryStore(context: Context) {
-    private val dir = File(context.filesDir, "recovery").apply { mkdirs() }
+    private val app: Context = context.applicationContext ?: context
+
+    /**
+     * Made on first use, not with the store: every document screen's model holds a store and all
+     * of them are made with the first frame, on the main thread, where the disk is not touched.
+     */
+    private val dir by lazy { File(app.filesDir, "recovery").apply { mkdirs() } }
 
     /**
      * A kept copy: its document name (the format to open it as), bytes on disk and when it was made.

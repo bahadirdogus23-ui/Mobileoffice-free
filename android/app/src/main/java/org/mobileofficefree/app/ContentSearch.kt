@@ -197,11 +197,24 @@ object ContentSearch {
                 d.size <= BACKGROUND_MAX_FILE && base !in failed && File(folder, "$base.fold").length() == 0L
             }
         }
+        // The engines' library is loaded (if it is not yet) at normal priority, before the reads
+        // drop to background priority: loading holds the system's linker, which other threads may wait for.
+        if (todo.isNotEmpty()) withContext(reader) { runCatching { org.mobileofficefree.engine.searchFold("") } }
         for ((i, d) in todo.withIndex()) {
             progress(i, todo.size)
             yield()
             withContext(reader) {
-                if (entryOf(context, d) == null) failed += key(d)
+                // At background priority while it reads (the thread is a shared worker, so its
+                // priority is put back after): the screen's own threads come first for the CPU.
+                val tid = android.os.Process.myTid()
+                val before = runCatching { android.os.Process.getThreadPriority(tid) }.getOrNull()
+                runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
+                val read = try {
+                    entryOf(context, d)
+                } finally {
+                    if (before != null) runCatching { android.os.Process.setThreadPriority(before) }
+                }
+                if (read == null) failed += key(d)
             }
             // Leave the phone room for the person: the index is not urgent.
             delay(150)

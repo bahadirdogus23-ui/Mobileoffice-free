@@ -21,11 +21,25 @@ import java.util.zip.ZipFile
 class MobileOfficeApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        // The settings the first screen reads, opened early on a thread of their own: their files
-        // are then loaded before the screen asks, instead of while it draws its first frames.
+        // Test builds name disk access on the main thread in logcat (tag StrictMode), so what
+        // stalls the screen's frames can be found; release builds do not check.
+        if (BuildConfig.DEBUG) {
+            android.os.StrictMode.setThreadPolicy(
+                android.os.StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectCustomSlowCalls().penaltyLog().build(),
+            )
+        }
+        // The settings the first screen (and its settings sheet and search) reads, opened early on
+        // a thread of their own: their files are then loaded before the screen asks, instead of
+        // while it draws its first frames. The date formats' locale data is loaded here too: the
+        // first one made on the main thread (the home list's dates, the measurements' times)
+        // otherwise read it there.
         Thread({
-            for (name in listOf("privacy", "theme", "reading", "recent_files", "folders", "home", "reports", "profile")) {
+            for (name in listOf("privacy", "theme", "reading", "recent_files", "folders", "home", "reports", "profile", "content_search", "updates", "hakedis")) {
                 runCatching { getSharedPreferences(name, Context.MODE_PRIVATE).all }
+            }
+            runCatching {
+                DateFormat.getDateInstance(DateFormat.SHORT).format(Date())
+                java.text.SimpleDateFormat("dd.MM HH:mm:ss", java.util.Locale.ROOT).format(Date())
             }
         }, "prefs-warmup").start()
         Diagnostics.installCrashRecorder(this)
@@ -33,7 +47,7 @@ class MobileOfficeApp : Application() {
         registerComponentCallbacks(object : android.content.ComponentCallbacks2 {
             override fun onTrimMemory(level: Int) = Measurements.trimmed(level)
             override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
-            @Deprecated("Deprecated in Android") override fun onLowMemory() = Diagnostics.event("Android: düşük bellek (onLowMemory) · ekran: ${Measurements.screen}")
+            @Deprecated("Deprecated in Android") override fun onLowMemory() = Diagnostics.event("Android: düşük bellek (onLowMemory) · ekran: ${Measurements.where()}")
         })
         // The screen on show, for a picture of it when something goes wrong.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

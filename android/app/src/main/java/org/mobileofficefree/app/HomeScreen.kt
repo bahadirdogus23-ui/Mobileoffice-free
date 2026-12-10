@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -66,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -417,6 +419,15 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
     val listsDevice = access || folders.isNotEmpty()
     // "Remove from list" applies to recently opened files (and to the list without device access).
     val forgets = source == 1 || !listsDevice
+    // What the screen is doing, kept with its stutter events (Settings › Measurements): reading
+    // the file list, settings open, or nothing in particular.
+    val measuredState = when {
+        showSettings -> "ayarlar açık"
+        source == 0 && listsDevice && device == null -> "dosya listesi okunuyor"
+        files == null -> "son açılanlar okunuyor"
+        else -> null
+    }
+    SideEffect { Measurements.homeState = measuredState }
     sheetFor?.let { files ->
         val targets = files.map { it.target() }
         val selected = files.all { f -> chosen.any { it.uri == f.uri } }
@@ -473,8 +484,10 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
         kotlinx.coroutines.delay(5_000)
         val docs = list.filter { it.kind in searchableKinds }.map { ContentSearch.Doc(it.uri, it.name, it.size, it.modifiedAt) }
         try {
+            Measurements.indexing = true
             ContentSearch.prepare(context, docs) { at, of -> home.indexing = if (at < of) at to of else null }
         } finally {
+            Measurements.indexing = false
             home.indexing = null
         }
     }
@@ -695,28 +708,9 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
                         },
                         icon = BadoIcons.SearchText,
                     )
-                    val p = contentProgress
-                    val ix = home.indexing
-                    if (contentOn && searching) {
-                        Spacer(Modifier.width(8.dp))
-                        if (p != null) {
-                            androidx.compose.material3.LinearProgressIndicator(progress = { p.first.toFloat() / p.second.coerceAtLeast(1) }, modifier = Modifier.weight(1f))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.search_contents_progress, p.first, p.second), style = MaterialTheme.typography.labelSmall)
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
-                        TextButton(onClick = { stopped = true }) { Text(stringResource(R.string.cancel)) }
-                    } else if (contentOn && ix != null) {
-                        // The background preparation of the index (Settings: search inside files).
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            stringResource(R.string.search_index_preparing, ix.first, ix.second),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    // Each file read moves these on: they are read inside ContentSearchProgress, so
+                    // a step redraws only that, not the whole screen with its list of thousands.
+                    if (contentOn) ContentSearchProgress(searching, { contentProgress }, { home.indexing }, onCancel = { stopped = true })
                 }
             }
             // Everything below the search scrolls together, so the list gets the screen; a new tab,
@@ -756,6 +750,9 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
                     onMore = { sheetFor = listOf(f) },
                 )
             }
+            // The rows of the list or grid, cut up once per list (the list's builder below runs again
+            // whenever a selection, menu or search state changes, and the list can hold thousands).
+            val shownRows = remember(shown, columns) { shown.chunked(columns) }
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {
                 if (!keyboardOpen) item(key = "header") {
                     Column {
@@ -1011,7 +1008,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
                     }
                 }
                 // A wide screen (tablet, unfolded phone, landscape) shows the files in two columns.
-                if (source != SOURCE_TRASH) this.itemsIndexed(shown.chunked(columns), key = { _, g -> g.first().uri.toString() }) { chunk, group ->
+                if (source != SOURCE_TRASH) this.itemsIndexed(shownRows, key = { _, g -> g.first().uri.toString() }) { chunk, group ->
                     // The row's place in the list (rows are chunked by the column count).
                     val i = chunk * columns
                     if (columns == 1) {
@@ -1196,6 +1193,36 @@ internal fun KindBadge(text: String, color: Color, small: Boolean = false) {
             // (the extension is also written, at the person's size, beside it).
             fontSize = with(LocalDensity.current) { (if (small) (if (text.length > 1) 8 else 13) else (if (text.length > 1) 12 else 20)).dp.toSp() },
             maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Beside "Search in files": a running search's progress (with "Cancel"), or else the background
+ * preparation of the index (Settings: search inside files). [progress] and [indexing] are read
+ * here, so the step after each file read recomposes only this.
+ */
+@Composable
+private fun RowScope.ContentSearchProgress(searching: Boolean, progress: () -> Pair<Int, Int>?, indexing: () -> Pair<Int, Int>?, onCancel: () -> Unit) {
+    if (searching) {
+        val p = progress()
+        Spacer(Modifier.width(8.dp))
+        if (p != null) {
+            androidx.compose.material3.LinearProgressIndicator(progress = { p.first.toFloat() / p.second.coerceAtLeast(1) }, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.search_contents_progress, p.first, p.second), style = MaterialTheme.typography.labelSmall)
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+    } else {
+        val ix = indexing() ?: return
+        Spacer(Modifier.width(8.dp))
+        Text(
+            stringResource(R.string.search_index_preparing, ix.first, ix.second),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
         )
     }
 }
