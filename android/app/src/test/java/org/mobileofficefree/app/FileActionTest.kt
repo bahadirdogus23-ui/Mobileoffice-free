@@ -11,8 +11,8 @@ class FileActionTest {
     fun oneFileGetsTheFullSetInOneOrderWithDeleteLast() {
         assertEquals(
             listOf(
-                FileAction.OPEN, FileAction.EDIT, FileAction.SHARE, FileAction.OPEN_WITH, FileAction.RENAME,
-                FileAction.DUPLICATE, FileAction.DETAILS, FileAction.SELECT, FileAction.DELETE,
+                FileAction.OPEN, FileAction.EDIT, FileAction.SHARE, FileAction.OPEN_WITH, FileAction.OPEN_FOLDER,
+                FileAction.RENAME, FileAction.DUPLICATE, FileAction.DETAILS, FileAction.SELECT, FileAction.DELETE,
             ),
             FileAction.availableForKinds(listOf(DocumentKind.WORD), device),
         )
@@ -41,5 +41,9 @@ class FileActionTest {
         val bar = FileAction.availableForKinds(listOf(DocumentKind.SHEET), device.copy(selected = true))
         assertEquals(row - FileAction.SELECT, bar)
         assertEquals(listOf(FileAction.DELETE), FileAction.entries.filter { it.destructive })
+        // "Open folder" sits right after "Open with another app" in both, and only for one file.
+        assertEquals(row.indexOf(FileAction.OPEN_WITH) + 1, row.indexOf(FileAction.OPEN_FOLDER))
+        assertEquals(bar.indexOf(FileAction.OPEN_WITH) + 1, bar.indexOf(FileAction.OPEN_FOLDER))
+        assertFalse(FileAction.OPEN_FOLDER in FileAction.availableForKinds(listOf(DocumentKind.PDF, DocumentKind.PDF), device))
     }
 }

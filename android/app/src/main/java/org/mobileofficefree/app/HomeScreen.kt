@@ -189,7 +189,7 @@ private data class HomeItem(
 private class RowAction(val label: String, val run: () -> Unit)
 
 /** Actions after which the selection bar lets the selected rows go. */
-private val releasesSelection = setOf(FileAction.OPEN, FileAction.EDIT, FileAction.SHARE, FileAction.OPEN_WITH, FileAction.DUPLICATE, FileAction.MERGE, FileAction.FORGET)
+private val releasesSelection = setOf(FileAction.OPEN, FileAction.EDIT, FileAction.SHARE, FileAction.OPEN_WITH, FileAction.OPEN_FOLDER, FileAction.DUPLICATE, FileAction.MERGE, FileAction.FORGET)
 
 /** The "source" segment that shows the app's view of Android's trash (after "All documents" and "Recently opened"). */
 private const val SOURCE_TRASH = 2
@@ -328,6 +328,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
             }
             FileAction.SHARE -> actions.share(targets)
             FileAction.OPEN_WITH -> first?.let { actions.openWith(it.target()) }
+            FileAction.OPEN_FOLDER -> first?.let { actions.openFolder(it.target()) }
             FileAction.RENAME -> first?.let { actions.rename(it.target()) }
             FileAction.DUPLICATE -> first?.let { actions.duplicate(it.target()) }
             FileAction.MERGE -> mergePdfs.with(files.map { it.uri to it.name })

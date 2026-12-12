@@ -805,6 +805,12 @@
     <string name="rename_title">Dosyayı yeniden adlandır</string>
     <string name="file_duplicate">Kopyasını oluştur</string>
     <string name="file_open_with">Başka uygulamayla aç</string>
+    <string name="file_open_folder">Klasörünü aç</string>
+    <string name="folder_unknown">Bu dosyanın klasörü bilinmiyor (başka bir uygulamadan gelmiş olabilir).</string>
+    <string name="folder_shown_at">Klasör: %1$s</string>
+    <string name="folder_open_failed_title">Klasör açılamadı</string>
+    <string name="folder_open_failed_body">Bu telefondaki dosya yöneticisi klasörü buradan açmadı. Yolunu kopyalayıp dosya yöneticinizde arayabilirsiniz.</string>
+    <string name="folder_copy_path">Yolu kopyala</string>
     <string name="file_info">Bilgi</string>
     <string name="file_select">Seç</string>
     <string name="copy_word">kopya</string>

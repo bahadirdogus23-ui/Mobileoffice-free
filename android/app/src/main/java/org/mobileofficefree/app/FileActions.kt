@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.text.format.Formatter
 import android.view.View
 import android.util.Log
@@ -134,6 +135,9 @@ class FileActions internal constructor(
         private set
     /** Deleting from the trash for good: asked first. */
     var purging by mutableStateOf<PurgePlan?>(null)
+        private set
+    /** "Open folder" found no file manager to open it: the folder's path, shown to be copied. */
+    var folderNotOpened by mutableStateOf<String?>(null)
         private set
 
     /** The home screen's snackbar: what a delete did, with "Undo" while the files are in the trash. */
@@ -530,6 +534,46 @@ class FileActions internal constructor(
         Share.start(context, chooser)
     }
 
+    /**
+     * "Open folder": the phone's file manager at the folder that holds [target] ([FolderOpener]).
+     * When only the file manager's start opened, the folder's path is shown briefly; when nothing
+     * opened, a dialog shows it with "Copy path".
+     */
+    fun openFolder(target: FileTarget) {
+        scope.launch {
+            val place = withContext(Dispatchers.IO) { runCatching { FolderOpener.place(context, target.uri) }.getOrNull() }
+            if (place == null || (place.uri == null && place.path == null)) {
+                toast(context.getString(R.string.folder_unknown))
+                return@launch
+            }
+            val shown = place.path ?: place.uri?.let { runCatching { DocumentsContract.getDocumentId(it) }.getOrNull() }
+            when (FolderOpener.open(context, place)) {
+                FolderOpened.FOLDER -> {}
+                FolderOpened.MANAGER -> {
+                    if (shown != null) toast(context.getString(R.string.folder_shown_at, shown))
+                }
+                FolderOpened.NONE -> {
+                    if (shown != null) {
+                        folderNotOpened = shown
+                    } else {
+                        toast(context.getString(R.string.share_no_app))
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissFolder() {
+        folderNotOpened = null
+    }
+
+    /** Copies the folder's path the dialog shows, then closes it. */
+    internal fun copyFolderPath(path: String) {
+        context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(path, path))
+        Toast.makeText(context, R.string.copied, Toast.LENGTH_SHORT).show()
+        folderNotOpened = null
+    }
+
     /** Shares one file, or several in one go. */
     fun share(targets: List<FileTarget>) {
         if (targets.size == 1) {
@@ -592,6 +636,21 @@ fun FileActionDialogs(actions: FileActions) {
     }
     actions.showing?.let { (target, details) -> DetailsDialog(target, details, actions::dismissDetails) }
     actions.purging?.let { PurgeDialog(it, actions) }
+    actions.folderNotOpened?.let { path ->
+        AlertDialog(
+            onDismissRequest = actions::dismissFolder,
+            title = { Text(stringResource(R.string.folder_open_failed_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.folder_open_failed_body))
+                    Spacer(Modifier.height(8.dp))
+                    SelectionContainer { Text(stringResource(R.string.folder_shown_at, path), style = MaterialTheme.typography.bodyMedium) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { actions.copyFolderPath(path) }) { Text(stringResource(R.string.folder_copy_path)) } },
+            dismissButton = { TextButton(onClick = actions::dismissFolder) { Text(stringResource(R.string.close)) } },
+        )
+    }
 }
 
 /** Deleting from the trash for good, or emptying it: says how many and that it cannot be undone. */

@@ -25,6 +25,7 @@ enum class FileAction(@StringRes val label: Int, val glyph: String, val destruct
     EDIT(R.string.edit, "✎"),
     SHARE(R.string.share, "⤴", inBar = true),
     OPEN_WITH(R.string.file_open_with, "↗"),
+    OPEN_FOLDER(R.string.file_open_folder, "📂"),
     RENAME(R.string.file_rename, "✏"),
     DUPLICATE(R.string.file_duplicate, "⧉"),
     MERGE(R.string.merge_selected, "📑", inBar = true),
@@ -37,7 +38,7 @@ enum class FileAction(@StringRes val label: Int, val glyph: String, val destruct
     fun availableFor(kinds: List<DocumentKind>, scope: FileActionScope): Boolean {
         val one = kinds.singleOrNull()
         return when (this) {
-            OPEN, OPEN_WITH, RENAME, DUPLICATE, DETAILS -> one != null
+            OPEN, OPEN_WITH, OPEN_FOLDER, RENAME, DUPLICATE, DETAILS -> one != null
             EDIT -> one != null && one in editableKinds
             SHARE, DELETE -> kinds.isNotEmpty()
             // Combining needs two PDFs at least, and only PDFs (what is combined is what was chosen).

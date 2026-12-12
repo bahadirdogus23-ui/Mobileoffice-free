@@ -806,6 +806,12 @@
     <string name="rename_title">Rename file</string>
     <string name="file_duplicate">Make a copy</string>
     <string name="file_open_with">Open with another app</string>
+    <string name="file_open_folder">Open folder</string>
+    <string name="folder_unknown">This file\'s folder is not known (it may come from another app).</string>
+    <string name="folder_shown_at">Folder: %1$s</string>
+    <string name="folder_open_failed_title">The folder could not be opened</string>
+    <string name="folder_open_failed_body">No file manager on this phone opened the folder from here. You can copy its path and look for it in your file manager.</string>
+    <string name="folder_copy_path">Copy path</string>
     <string name="file_info">Details</string>
     <string name="file_select">Select</string>
     <string name="copy_word">copy</string>

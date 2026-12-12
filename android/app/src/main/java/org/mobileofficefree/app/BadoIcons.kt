@@ -185,6 +185,7 @@ val FileAction.icon: ImageVector
         FileAction.EDIT -> BadoIcons.Edit
         FileAction.SHARE -> BadoIcons.Share
         FileAction.OPEN_WITH -> BadoIcons.OpenWith
+        FileAction.OPEN_FOLDER -> BadoIcons.Folder
         FileAction.RENAME -> BadoIcons.Rename
         FileAction.DUPLICATE -> BadoIcons.Duplicate
         FileAction.MERGE -> BadoIcons.Merge
