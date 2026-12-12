@@ -1125,6 +1125,17 @@
     <string name="update_pill_desc">New version ready: %1$s. Tap for details and to update.</string>
     <string name="update_pill_hide">Hide %1$s</string>
     <string name="update_updated_pill">Updated: %1$s</string>
+    <string name="update_updated_pill_desc">Updated: %1$s. Tap to see what’s new.</string>
+    <string name="update_built_at">Built: %1$s</string>
+    <string name="update_changes_since">What’s in this version</string>
+    <string name="update_changes_recent">Latest changes</string>
+    <string name="update_kind_new">New</string>
+    <string name="update_kind_improved">Improved</string>
+    <string name="update_kind_fixed">Fixed</string>
+    <string name="update_kind_other">Other</string>
+    <string name="update_show_all">Show all (%1$d)</string>
+    <string name="update_show_less">Show less</string>
+    <string name="update_whats_new_title">What’s new in %1$s</string>
     <string name="update_relaunch_title">BadoOffice updated (%1$s)</string>
     <string name="update_relaunch_body">Tap to open.</string>
     <string name="update_recovery_body">The recovery copies of your open documents could not be written in time, so the update was not installed. Try again in a few seconds, or save your documents first.</string>

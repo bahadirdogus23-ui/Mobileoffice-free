@@ -163,6 +163,19 @@ class UpdateSettings private constructor(context: Context) {
 
     fun clearUpdated() = prefs.edit { remove(UPDATED_CODE) }
 
+    /**
+     * What the update to [code] brings ([UpdateCore.encodeChanges]), kept when the person starts
+     * it, so the new version can show it ("What's new") after it replaced this one.
+     */
+    fun saveWhatsNew(code: Int, encoded: String) = prefs.edit {
+        putInt(WHATS_NEW_CODE, code)
+        putString(WHATS_NEW, encoded)
+    }
+
+    /** What [saveWhatsNew] kept for [code]; none when it was kept for another version. */
+    fun whatsNew(code: Int): List<UpdateChange> =
+        if (prefs.getInt(WHATS_NEW_CODE, 0) == code) UpdateCore.decodeChanges(prefs.getString(WHATS_NEW, null)) else emptyList()
+
     /** Notes the first start (the first automatic check waits an hour after it). */
     fun markFirstSeen(now: Long) {
         if (firstSeen == 0L) prefs.edit { putLong(FIRST_SEEN, now) }
@@ -192,6 +205,8 @@ class UpdateSettings private constructor(context: Context) {
         private const val RELAUNCH_AT = "relaunch_at"
         private const val RELAUNCH_CODE = "relaunch_code"
         private const val UPDATED_CODE = "updated_code"
+        private const val WHATS_NEW_CODE = "whats_new_code"
+        private const val WHATS_NEW = "whats_new"
         private const val PENDING_AT = "pending_install_at"
         private const val PENDING_CODE = "pending_install_code"
         private const val FIRST_SEEN = "first_seen"
@@ -357,6 +372,11 @@ object UpdateController {
         private set
     /** The version the in-app update just installed: its one-time "Updated" pill (null: none). */
     var justUpdated by mutableStateOf<String?>(null)
+    /** What the version just installed brought, kept from its update (empty: none known). */
+    var whatsNew by mutableStateOf<List<UpdateChange>>(emptyList())
+        private set
+    /** The "What's new" dialog of the version just installed is open. */
+    var showWhatsNew by mutableStateOf(false)
     /** The details dialog is open (from the card, Settings or the notification). */
     var showDetails by mutableStateOf(false)
     /** The person skipped this version: no card or notification for it. */
@@ -391,11 +411,15 @@ object UpdateController {
             val updated = settings.updatedCode
             val announce = UpdateCore.announceUpdated(updated, currentCode())
             if (updated != 0) settings.clearUpdated()
+            val brought = if (announce) settings.whatsNew(updated) else emptyList()
             val kept = settings.cachedManifest?.let { runCatching { UpdateCore.parse(it) }.getOrNull() }?.let { offerFrom(it) }
             withContext(Dispatchers.Main) {
                 skippedCode = settings.skippedCode
                 dismissedCode = settings.dismissedCode
-                if (announce) justUpdated = UpdateCore.shortName(BuildConfig.VERSION_NAME)
+                if (announce) {
+                    whatsNew = brought
+                    justUpdated = UpdateCore.shortName(BuildConfig.VERSION_NAME)
+                }
                 if (offer == null) offer = kept
                 resumeAfterPermission(app)
             }
@@ -512,6 +536,7 @@ object UpdateController {
         if (work?.isActive == true) return
         problem = null
         val settings = UpdateSettings.get(app)
+        rememberWhatsNew(settings, offer)
         if (!UpdateInstaller.canInstall(app)) {
             // Goes on by itself when the person comes back with it allowed (resumeAfterPermission).
             settings.markPendingInstall(System.currentTimeMillis(), offer.code)
@@ -570,6 +595,15 @@ object UpdateController {
                 // On success the installer takes over: the system asks to confirm, then replaces the app.
             }
         }
+    }
+
+    /**
+     * Keeps what [offer] brings to this build, as the update sheet lists it, for the new
+     * version's "What's new" (a few kilobytes at most).
+     */
+    private fun rememberWhatsNew(settings: UpdateSettings, offer: UpdateOffer) {
+        val brought = UpdateCore.changesSince(offer.manifest.changes, BuildConfig.BUILT_AT).changes
+        if (brought.isNotEmpty()) settings.saveWhatsNew(offer.code, UpdateCore.encodeChanges(brought))
     }
 
     /** The installer's answer (UpdateInstallReceiver), on the main thread. */
@@ -634,6 +668,7 @@ object UpdateController {
         if (!BuildConfig.SELF_UPDATE) return
         val app = context.applicationContext
         problem = null
+        rememberWhatsNew(UpdateSettings.get(app), offer)
         if (!UpdateInstaller.canInstall(app)) {
             UpdateSettings.get(app).markPendingInstall(System.currentTimeMillis(), offer.code)
             problem = UpdateProblem.NeedsInstallPermission

@@ -26,6 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -42,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.delay
 
 /** The installed build's name, as Settings shows it ("0.1.0-dev.245"). */
@@ -52,7 +58,8 @@ private fun size(context: Context, bytes: Long): String = Formatter.formatShortF
 /**
  * The home screen's tiny note about the update (ADR-0007): a small pill in the top bar, so a
  * new version is noticed without taking the list's room.
- * - Just after the in-app update: "Updated: dev.NNN", once; it goes after a few seconds or on a tap.
+ * - Just after the in-app update: "Updated: dev.NNN", once; it goes after a few seconds or on a
+ *   tap, which opens "What's new" when the update's change list was kept.
  * - A later build: "New version dev.NNN"; a tap opens its details (Update / Later / Skip), the ×
  *   hides it for this version (remembered; a later version shows again).
  * The visual pill is small; each tap target is at least 48 dp. Colours come from the theme
@@ -63,15 +70,24 @@ fun UpdatePills(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val updated = UpdateController.justUpdated
     if (updated != null) {
+        val hasDetails = UpdateController.whatsNew.isNotEmpty()
         LaunchedEffect(updated) {
-            delay(UPDATED_PILL_MS)
+            // A little longer when there is something to tap for.
+            delay(if (hasDetails) UPDATED_PILL_DETAILS_MS else UPDATED_PILL_MS)
             UpdateController.justUpdated = null
         }
         TinyPill(
             text = stringResource(R.string.update_updated_pill, updated),
             icon = BadoIcons.Check,
-            description = stringResource(R.string.update_updated_pill, updated),
-            onClick = { UpdateController.justUpdated = null },
+            description = if (hasDetails) {
+                stringResource(R.string.update_updated_pill_desc, updated)
+            } else {
+                stringResource(R.string.update_updated_pill, updated)
+            },
+            onClick = {
+                if (hasDetails) UpdateController.showWhatsNew = true
+                UpdateController.justUpdated = null
+            },
             modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
         return
@@ -103,6 +119,10 @@ fun UpdatePills(modifier: Modifier = Modifier) {
 
 /** How long the one-time "Updated" pill stays. */
 private const val UPDATED_PILL_MS = 6_000L
+private const val UPDATED_PILL_DETAILS_MS = 10_000L
+
+/** A longer change list shows this many lines until "Show all". */
+private const val COLLAPSED_CHANGES = 8
 
 /** A small rounded pill (about 28 dp high at normal text size) with a 48 dp tap target. */
 @Composable
@@ -137,6 +157,10 @@ fun UpdateDialogs() {
         UpdateProblemDialog(context, problem)
         return
     }
+    if (UpdateController.showWhatsNew) {
+        WhatsNewDialog()
+        return
+    }
     val offer = UpdateController.offer ?: return
     val phase = UpdateController.phase
     if (phase !is UpdatePhase.Idle) {
@@ -146,17 +170,29 @@ fun UpdateDialogs() {
     if (!UpdateController.showDetails) return
     val language = LocalConfiguration.current.locales[0].language
     val notes = UpdateCore.notes(offer.manifest, language)
+    // What changed since the build that runs now (by its commit time), from version.json's change log.
+    val selection = remember(offer.manifest) { UpdateCore.changesSince(offer.manifest.changes, BuildConfig.BUILT_AT) }
+    val builtAt = remember(offer.manifest) { UpdateCore.parseTime(offer.manifest.builtAt) }
+    val builtText = rememberDateText(builtAt)
     AlertDialog(
         onDismissRequest = { UpdateController.showDetails = false },
         icon = { BadoTile(BadoIcons.Download, TileTone.PRIMARY) },
         title = { Text(stringResource(R.string.update_ready_title, offer.shortName)) },
         text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 Text(
                     stringResource(R.string.update_versions, installedVersionName(), offer.manifest.versionName, size(context, offer.apk.size)),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (notes != null) {
+                if (builtText != null) {
+                    Text(stringResource(R.string.update_built_at, builtText), style = MaterialTheme.typography.bodySmall)
+                }
+                if (selection.changes.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    BadoSectionLabel(stringResource(if (selection.sinceInstalled) R.string.update_changes_since else R.string.update_changes_recent))
+                    Spacer(Modifier.height(4.dp))
+                    ChangeList(selection.changes)
+                } else if (notes != null) {
                     Spacer(Modifier.height(12.dp))
                     BadoSectionLabel(stringResource(R.string.update_whats_new))
                     Spacer(Modifier.height(4.dp))
@@ -177,6 +213,91 @@ fun UpdateDialogs() {
             }
         },
     )
+}
+
+/** "What's new" of the version the in-app update just installed (the list kept from its update). */
+@Composable
+private fun WhatsNewDialog() {
+    val changes = UpdateController.whatsNew
+    val close: () -> Unit = { UpdateController.showWhatsNew = false }
+    if (changes.isEmpty()) {
+        LaunchedEffect(Unit) { UpdateController.showWhatsNew = false }
+        return
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        icon = { BadoTile(BadoIcons.Check, TileTone.PRIMARY) },
+        title = { Text(stringResource(R.string.update_whats_new_title, UpdateCore.shortName(installedVersionName()))) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                ChangeList(changes)
+            }
+        },
+        confirmButton = { BadoButton(stringResource(R.string.close), onClick = close, kind = BadoButtonKind.QUIET) },
+    )
+}
+
+/**
+ * The change list as bullets in the person's language, grouped by kind (new, improved, fixed)
+ * when the entries have one; a long list shows its newest [COLLAPSED_CHANGES] until "Show all".
+ */
+@Composable
+private fun ChangeList(changes: List<UpdateChange>) {
+    val language = LocalConfiguration.current.locales[0].language
+    val all = remember(changes, language) { UpdateCore.lines(changes, language) }
+    var expanded by remember(changes) { mutableStateOf(false) }
+    val shown = if (expanded || all.size <= COLLAPSED_CHANGES) all else all.take(COLLAPSED_CHANGES)
+    val groups = UpdateCore.groupByKind(shown)
+    // Kind headings only when there is more than one group, or the one group has a kind.
+    val headings = groups.size > 1 || groups.firstOrNull()?.first != null
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for ((kind, texts) in groups) {
+            if (headings) {
+                Text(
+                    kindLabel(kind),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            for (text in texts) {
+                Row {
+                    Text("•", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(16.dp).clearAndSetSemantics {})
+                    Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        if (all.size > COLLAPSED_CHANGES) {
+            BadoButton(
+                if (expanded) stringResource(R.string.update_show_less) else stringResource(R.string.update_show_all, all.size),
+                onClick = { expanded = !expanded },
+                kind = BadoButtonKind.QUIET,
+            )
+        }
+    }
+}
+
+@Composable
+private fun kindLabel(kind: String?): String = when (kind) {
+    UpdateChange.KIND_NEW -> stringResource(R.string.update_kind_new)
+    UpdateChange.KIND_IMPROVED -> stringResource(R.string.update_kind_improved)
+    UpdateChange.KIND_FIXED -> stringResource(R.string.update_kind_fixed)
+    else -> stringResource(R.string.update_kind_other)
+}
+
+/** [millis] as a medium date in the person's locale, formatted off the UI thread; null until then or for null. */
+@Composable
+private fun rememberDateText(millis: Long?): String? {
+    val locale: Locale = LocalConfiguration.current.locales[0]
+    return androidx.compose.runtime.produceState<String?>(null, millis, locale) {
+        value = if (millis == null) {
+            null
+        } else {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(millis)) }.getOrNull()
+            }
+        }
+    }.value
 }
 
 @Composable

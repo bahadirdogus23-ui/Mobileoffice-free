@@ -36,9 +36,9 @@ Sınırlar (değişmez):
 ## Nasıl çalışır
 
 - **CI** (`.github/workflows/ci.yml`, "Publish test build"): APK'lardan sonra `version.json` yükler:
-  `versionCode`, `versionName`, `builtAt`, `commit`, fastlane `changelogs/default.txt`'den `notes`
-  (tr/en) ve her APK için dosya adı, yapı türü (debug/release), ABI, boyut, SHA-256
-  (`scripts/make_version_json.py`).
+  `versionCode`, `versionName`, `builtAt`, `commit`, değişiklik günlüğünden (`docs/degisiklikler.json`)
+  `changes` ve eski sürümler için `notes` (tr/en; günlük yoksa fastlane `changelogs/default.txt`) ve
+  her APK için dosya adı, yapı türü (debug/release), ABI, boyut, SHA-256 (`scripts/make_version_json.py`).
 - **Uygulama**: açılışta, son denetimden 24 saat geçtiyse ve ilk açılıştan beri en az bir saat olduysa
   denetler; ayrıca ağ koşullu, günlük bir JobScheduler işi vardır (WorkManager eklenmedi). Çalışan yapı
   türüne ve ABI'ye uyan APK seçilir (debug ↔ `MobileOffice-Free.apk`, release ↔
@@ -88,3 +88,17 @@ Sınırlar (değişmez):
   açtıysa "BadoOffice güncellendi — açmak için dokunun" bildirimidir. `SYSTEM_ALERT_WINDOW`, tam ekran
   bildirim ya da tam zamanlı alarm izni kullanılmaz. İlk açılışta birkaç saniyelik "Güncellendi:
   dev.NNN" hapı görünür; kaydedilmemiş işler için kurtarma sorusu her zamanki gibi gelir.
+
+## Ek (12 Aralık 2026): Her güncellemede gerçek değişiklikler
+
+- **Sorun:** `notes` sabit bir dosyadan (fastlane `default.txt`) geliyordu; her sürüm aynı metni gösteriyordu.
+- **Değişiklik günlüğü:** `docs/degisiklikler.json`, en yenisi üstte; her kayıt `at` (ISO zaman, yalnız tarih
+  verilirse o günün sonu, UTC), `tr`, `en` ve isteğe bağlı `kind` (`yeni`, `iyileştirme`, `düzeltme`). Kişinin
+  fark edeceği her değişiklik aynı commit'te bir kayıt ekler (AGENTS.md).
+- **version.json:** `changes` en fazla 80 kayıt ve 32 KB (dosya, uygulamanın okuduğu 64 KB'ın altında kalır);
+  `notes` en yeni 10 kayıttan üretilir. Sürüm sayfasının metni de en yeni 10 Türkçe kaydı listeler.
+- **Uygulama:** yapı, HEAD commit'inin zamanını `BuildConfig.BUILT_AT` olarak taşır (CI `MO_BUILT_AT`). Güncelleme
+  penceresi "Bu sürümde neler var" başlığıyla bu zamandan yeni kayıtları, kişinin dilinde, türe göre gruplu
+  gösterir (8'den uzunsa "Tümünü göster"); yeni kayıt yoksa ya da yapı zamanı bilinmiyorsa en yeni 5'i
+  "Son değişiklikler" olarak. Güncelleme başlarken bu liste `SharedPreferences`'a yazılır; yeni sürüm
+  "Güncellendi" hapına dokunulunca onu "Neler yeni" olarak gösterir. Yeni bağlantı, yeni adres, kişisel veri yoktur.

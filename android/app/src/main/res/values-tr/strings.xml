@@ -1124,6 +1124,17 @@
     <string name="update_pill_desc">Yeni sürüm hazır: %1$s. Ayrıntılar ve güncelleme için dokunun.</string>
     <string name="update_pill_hide">%1$s sürümünü gizle</string>
     <string name="update_updated_pill">Güncellendi: %1$s</string>
+    <string name="update_updated_pill_desc">Güncellendi: %1$s. Neler yeni olduğunu görmek için dokunun.</string>
+    <string name="update_built_at">Yapım tarihi: %1$s</string>
+    <string name="update_changes_since">Bu sürümde neler var</string>
+    <string name="update_changes_recent">Son değişiklikler</string>
+    <string name="update_kind_new">Yeni</string>
+    <string name="update_kind_improved">İyileştirmeler</string>
+    <string name="update_kind_fixed">Düzeltmeler</string>
+    <string name="update_kind_other">Diğer</string>
+    <string name="update_show_all">Tümünü göster (%1$d)</string>
+    <string name="update_show_less">Daha az göster</string>
+    <string name="update_whats_new_title">Neler yeni: %1$s</string>
     <string name="update_relaunch_title">BadoOffice güncellendi (%1$s)</string>
     <string name="update_relaunch_body">Açmak için dokunun.</string>
     <string name="update_recovery_body">Açık belgelerinizin kurtarma kopyaları zamanında yazılamadı, bu yüzden güncelleme kurulmadı. Birkaç saniye sonra yeniden deneyin ya da önce belgelerinizi kaydedin.</string>

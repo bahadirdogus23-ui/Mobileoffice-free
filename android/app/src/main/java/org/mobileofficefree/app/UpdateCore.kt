@@ -12,6 +12,33 @@ import java.util.Locale
  */
 data class UpdateApk(val file: String, val buildType: String, val abi: String, val size: Long, val sha256: String)
 
+/**
+ * One entry of the change log (docs/degisiklikler.json, carried in version.json as "changes"):
+ * when it was written ([at], epoch milliseconds), one line for people in Turkish and/or English,
+ * and its kind ([KIND_NEW], [KIND_IMPROVED], [KIND_FIXED] or null).
+ */
+data class UpdateChange(val at: Long, val tr: String?, val en: String?, val kind: String?) {
+    /** The line in [language] ("tr…" for Turkish, English otherwise), or in the other one. */
+    fun text(language: String): String? =
+        if (UpdateCore.isTurkish(language)) tr ?: en else en ?: tr
+
+    companion object {
+        const val KIND_NEW = "yeni"
+        const val KIND_IMPROVED = "iyileştirme"
+        const val KIND_FIXED = "düzeltme"
+    }
+}
+
+/** One line of the "what's new" list in the person's language. */
+data class ChangeLine(val kind: String?, val text: String)
+
+/**
+ * What the update sheet lists: [lines], newest first; [sinceInstalled] when they are exactly the
+ * entries newer than the running build (false: the newest few, because the build time is unknown
+ * or no entry is newer).
+ */
+data class ChangeSelection(val changes: List<UpdateChange>, val sinceInstalled: Boolean)
+
 /** version.json of the pre-release (written by CI, `scripts/make_version_json.py`). */
 data class UpdateManifest(
     val versionCode: Int,
@@ -20,6 +47,8 @@ data class UpdateManifest(
     /** What changed, by language ("tr", "en"); may be empty. */
     val notes: Map<String, String>,
     val apks: List<UpdateApk>,
+    /** The change log, newest first; empty in older files. */
+    val changes: List<UpdateChange> = emptyList(),
 )
 
 /**
@@ -69,7 +98,124 @@ object UpdateCore {
             val sha = (e["sha256"] as? String)?.lowercase(Locale.ROOT)?.takeIf { hex64.matches(it) } ?: return@mapNotNull null
             UpdateApk(file, type, abi, size, sha)
         }
-        return UpdateManifest(code.toInt(), name, builtAt, notes, apks)
+        return UpdateManifest(code.toInt(), name, builtAt, notes, apks, parseChanges(root["changes"]))
+    }
+
+    /** At most this many change-log entries are read from version.json. */
+    const val MAX_CHANGES = 100
+
+    /** A change line longer than this is cut. */
+    const val MAX_CHANGE_TEXT = 300
+
+    /** Listed when no entry is newer than the running build (or its build time is unknown). */
+    const val FALLBACK_CHANGES = 5
+
+    /** Whether [language] (a locale's language code) is Turkish. */
+    fun isTurkish(language: String): Boolean = language.lowercase(Locale.ROOT).startsWith("tr")
+
+    /**
+     * Reads "changes" (a list of {"at", "tr", "en", "kind"}); anything that is not such a list
+     * gives none, and entries without a valid time or without any text are left out. Newest
+     * first; entries of the same time keep their order.
+     */
+    fun parseChanges(value: Any?): List<UpdateChange> {
+        val list = value as? List<*> ?: return emptyList()
+        return list.asSequence().take(MAX_CHANGES * 2).mapNotNull { entry ->
+            val e = entry as? Map<*, *> ?: return@mapNotNull null
+            val at = parseTime(e["at"] as? String) ?: return@mapNotNull null
+            val tr = changeText(e["tr"])
+            val en = changeText(e["en"])
+            if (tr == null && en == null) return@mapNotNull null
+            UpdateChange(at, tr, en, changeKind(e["kind"] as? String))
+        }.take(MAX_CHANGES).toList().sortedByDescending { it.at }
+    }
+
+    private fun changeText(value: Any?): String? {
+        // One line: control characters and whitespace runs become one space.
+        val text = (value as? String)?.replace(Regex("[\\p{Cntrl}\\s]+"), " ")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return if (text.length > MAX_CHANGE_TEXT) text.take(MAX_CHANGE_TEXT - 1).trimEnd() + "…" else text
+    }
+
+    /** "yeni", "iyileştirme", "düzeltme" (also without Turkish letters or in English), else null. */
+    fun changeKind(value: String?): String? = when (value?.trim()?.lowercase(Locale.ROOT)) {
+        "yeni", "new" -> UpdateChange.KIND_NEW
+        "iyileştirme", "iyilestirme", "improvement", "improved" -> UpdateChange.KIND_IMPROVED
+        "düzeltme", "duzeltme", "fix", "fixed" -> UpdateChange.KIND_FIXED
+        else -> null
+    }
+
+    /**
+     * An ISO date and time with a zone ("2026-12-12T20:38:50Z", "…+03:00") or an ISO date
+     * ("2026-12-12", the end of that day in UTC) as epoch milliseconds; null when it is neither.
+     */
+    fun parseTime(text: String?): Long? {
+        val t = text?.trim()?.takeIf { it.isNotEmpty() && it.length <= 40 } ?: return null
+        return runCatching {
+            if (t.length == 10) {
+                java.time.LocalDate.parse(t).atTime(23, 59, 59).toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+            } else {
+                java.time.OffsetDateTime.parse(t).toInstant().toEpochMilli()
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * The entries an update brings to a build made at [builtAt] (epoch milliseconds, 0 when
+     * unknown): those written after it, newest first. When the time is unknown or none is newer,
+     * the newest [FALLBACK_CHANGES].
+     */
+    fun changesSince(changes: List<UpdateChange>, builtAt: Long): ChangeSelection {
+        val sorted = changes.sortedByDescending { it.at }
+        if (builtAt > 0L) {
+            val newer = sorted.filter { it.at > builtAt }
+            if (newer.isNotEmpty()) return ChangeSelection(newer, sinceInstalled = true)
+        }
+        return ChangeSelection(sorted.take(FALLBACK_CHANGES), sinceInstalled = false)
+    }
+
+    /** [changes] in [language] (the other language where one is missing), newest first. */
+    fun lines(changes: List<UpdateChange>, language: String): List<ChangeLine> =
+        changes.mapNotNull { c -> c.text(language)?.let { ChangeLine(c.kind, it) } }
+
+    /**
+     * [lines] grouped by kind: new things first, then improvements, then fixes, then lines
+     * without a kind; each group keeps its order. A list without any kind is one group (null).
+     */
+    fun groupByKind(lines: List<ChangeLine>): List<Pair<String?, List<String>>> {
+        val order = listOf(UpdateChange.KIND_NEW, UpdateChange.KIND_IMPROVED, UpdateChange.KIND_FIXED, null)
+        return order.mapNotNull { kind ->
+            val texts = lines.filter { it.kind == kind }.map { it.text }
+            if (texts.isEmpty()) null else kind to texts
+        }
+    }
+
+    /** [changes] as JSON, as version.json writes them; read back with [decodeChanges]. */
+    fun encodeChanges(changes: List<UpdateChange>): String = changes.take(MAX_CHANGES).joinToString(",", "[", "]") { c ->
+        buildList {
+            add("\"at\":" + jsonString(java.time.Instant.ofEpochMilli(c.at).toString()))
+            c.tr?.let { add("\"tr\":" + jsonString(it)) }
+            c.en?.let { add("\"en\":" + jsonString(it)) }
+            c.kind?.let { add("\"kind\":" + jsonString(it)) }
+        }.joinToString(",", "{", "}")
+    }
+
+    /** What [encodeChanges] wrote; none for anything else. */
+    fun decodeChanges(text: String?): List<UpdateChange> {
+        if (text.isNullOrBlank() || text.length > MAX_MANIFEST_BYTES) return emptyList()
+        return runCatching { parseChanges(MiniJson.parse(text)) }.getOrDefault(emptyList())
+    }
+
+    private fun jsonString(s: String): String {
+        val b = StringBuilder(s.length + 2).append('"')
+        for (c in s) {
+            when {
+                c == '"' -> b.append("\\\"")
+                c == '\\' -> b.append("\\\\")
+                c < ' ' -> b.append("\\u").append(String.format(Locale.ROOT, "%04x", c.code))
+                else -> b.append(c)
+            }
+        }
+        return b.append('"').toString()
     }
 
     /** Whether [manifest] is a later build than the running one ([currentCode] is its versionCode). */
@@ -88,7 +234,7 @@ object UpdateCore {
 
     /** The change notes in [language] ("tr" for Turkish, English otherwise), or in the other one. */
     fun notes(manifest: UpdateManifest, language: String): String? {
-        val wanted = if (language.lowercase(Locale.ROOT).startsWith("tr")) "tr" else "en"
+        val wanted = if (isTurkish(language)) "tr" else "en"
         return manifest.notes[wanted] ?: manifest.notes.values.firstOrNull()
     }
 

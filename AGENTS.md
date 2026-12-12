@@ -33,11 +33,20 @@ User-facing text is Turkish first, English second; code, comments and commit mes
    Do not use ArtCraft names or logos anywhere in the app.
 6. **Case conversions for identifiers use `Locale.ROOT`** (Turkish `i`/`İ`), never the default locale.
 
+## Change log
+
+Every user-visible change adds an entry at the top of [docs/degisiklikler.json](docs/degisiklikler.json) in the same
+commit: `{"at": "<now, date -u +%Y-%m-%dT%H:%M:%SZ>", "kind": "yeni|iyileştirme|düzeltme", "tr": "…", "en": "…"}`.
+One short, plain line per language for the person using the app (formal "siz", no code names); merge related commits
+into one entry, skip CI/test-only changes. The update sheet shows the entries newer than the installed build's commit
+time, so `at` must not be earlier than when the change was written (ADR-0007).
+
 ## Before pushing
 
 ```sh
 cd rust && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cargo build -p mo-ffi && ../tools/jvm-smoke/gradlew -p ../tools/jvm-smoke test
+cd .. && python3 -m unittest discover -s scripts -p 'test_*.py'   # version.json and the change log
 ```
 
 The Android build needs the Android SDK and NDK (see README); CI builds the APK on every push.

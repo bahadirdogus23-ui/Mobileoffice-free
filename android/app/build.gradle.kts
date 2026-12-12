@@ -28,6 +28,11 @@ android {
         versionCode = build ?: 1
         versionName = if (build != null) "0.1.0-dev.$build" else "0.1.0"
         buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())
+        // When this build's source was committed (epoch milliseconds; CI sets MO_BUILT_AT to HEAD's
+        // commit time in seconds), 0 when unknown. The update sheet lists the change-log entries
+        // newer than this as what an update brings (UpdateCore.changesSince).
+        val builtAt = providers.environmentVariable("MO_BUILT_AT").orNull?.trim()?.toLongOrNull()?.takeIf { it > 0 } ?: 0L
+        buildConfigField("long", "BUILT_AT", "${builtAt * 1000}L")
     }
 
     // The permissions, the job and the installer receiver of the self-update, merged into both

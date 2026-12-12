@@ -82,6 +82,10 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - name: Build native engines and Kotlin bindings
         run: scripts/build-native.sh
+      # The app's BuildConfig.BUILT_AT: HEAD's commit time. The update sheet lists the change-log
+      # entries (docs/degisiklikler.json) newer than this as what an update brings.
+      - name: Note the build's commit time
+        run: echo "MO_BUILT_AT=$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v4
       - name: Build APK and run lint
         working-directory: android
@@ -266,7 +270,7 @@ jobs:
   # Every green push replaces the APK on the "gelistirme" pre-release, so there is one fixed link:
   # https://github.com/<owner>/<repo>/releases/download/gelistirme/MobileOffice-Free.apk
   # version.json beside the APKs is what the app's update check reads (ADR-0007): versionCode,
-  # versionName, build time, the change notes (fastlane changelogs) and, for each APK, its build
+  # versionName, build time, the change log (docs/degisiklikler.json) and, for each APK, its build
   # type, ABI, size and SHA-256. It is uploaded after the APKs, so it never names a file that is
   # not there yet; if writing it fails, the APKs are published all the same.
   release:
@@ -289,6 +293,7 @@ jobs:
           sparse-checkout: |
             scripts/make_version_json.py
             fastlane/metadata/android
+            docs/degisiklikler.json
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
@@ -317,10 +322,13 @@ jobs:
 
           Automatic test build; it may have bugs."
           # What the app's update check reads; the same version as build.gradle.kts gives the APKs.
+          # "changes" comes from the change log (docs/degisiklikler.json); the fastlane notes are
+          # used only when it is missing. The newest Turkish entries also go on the release page.
           version_json=""
           if python3 src/scripts/make_version_json.py \
               --version-code "$GITHUB_RUN_NUMBER" --version-name "0.1.0-dev.${GITHUB_RUN_NUMBER}" \
               --commit "${GITHUB_SHA::7}" \
+              --changes src/docs/degisiklikler.json --release-notes release-notes.txt \
               --notes tr=src/fastlane/metadata/android/tr/changelogs/default.txt \
               --notes en=src/fastlane/metadata/android/en-US/changelogs/default.txt \
               --out version.json \
@@ -332,6 +340,12 @@ jobs:
             version_json=version.json
           else
             echo "::warning title=version.json::could not write version.json; the APKs are published without it"
+          fi
+          if [ -s release-notes.txt ]; then
+            notes="Son değişiklikler:
+          $(cat release-notes.txt)
+
+          $notes"
           fi
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null
