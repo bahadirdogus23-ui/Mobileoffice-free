@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -678,7 +679,8 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                 .clipToBounds()
                 .background(if (night) Color(0xFF121212) else Color(0xFF3A3A3A))
                 .pointerInput(state.uri) {
-                    // Two fingers zoom; one finger is left to the list for scrolling.
+                    // Two fingers zoom and move the pages with them; one finger is left to the
+                    // list for scrolling.
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         var pinched = false
@@ -688,6 +690,11 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                                 pinched = true
                                 focus = event.calculateCentroid(useCurrent = true)
                                 pinch = (pinch * event.calculateZoom()).coerceIn(1f / zoom, MAX_ZOOM / zoom)
+                                // The pages are drawn scaled by the pinch, so a finger move of
+                                // `pan` on screen is `pan / pinch` of the list.
+                                val pan = event.calculatePan()
+                                list.dispatchRawDelta(-pan.y / pinch)
+                                hScroll.dispatchRawDelta(-pan.x / pinch)
                                 event.changes.forEach { it.consume() }
                             }
                         } while (event.changes.any { it.pressed })
