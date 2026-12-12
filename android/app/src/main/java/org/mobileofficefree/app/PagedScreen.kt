@@ -687,14 +687,22 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                         do {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             if (event.changes.count { it.pressed } >= 2) {
+                                // The zoom centre stays where the fingers first met: moving it
+                                // with them while the pages are scaled shifts the picture under
+                                // the fingers on every event (a tremble); the move itself is
+                                // carried by scrolling below.
+                                if (!pinched) focus = event.calculateCentroid(useCurrent = true)
                                 pinched = true
-                                focus = event.calculateCentroid(useCurrent = true)
                                 pinch = (pinch * event.calculateZoom()).coerceIn(1f / zoom, MAX_ZOOM / zoom)
                                 // The pages are drawn scaled by the pinch, so a finger move of
-                                // `pan` on screen is `pan / pinch` of the list.
-                                val pan = event.calculatePan()
-                                list.dispatchRawDelta(-pan.y / pinch)
-                                hScroll.dispatchRawDelta(-pan.x / pinch)
+                                // `pan` on screen is `pan / pinch` of the list. Not on the event a
+                                // finger lands or lifts on: the centre of the fingers jumps there
+                                // without anything having moved.
+                                if (event.changes.all { it.pressed == it.previousPressed }) {
+                                    val pan = event.calculatePan()
+                                    list.dispatchRawDelta(-pan.y / pinch)
+                                    hScroll.dispatchRawDelta(-pan.x / pinch)
+                                }
                                 event.changes.forEach { it.consume() }
                             }
                         } while (event.changes.any { it.pressed })
