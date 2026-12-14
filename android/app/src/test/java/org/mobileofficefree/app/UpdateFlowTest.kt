@@ -91,6 +91,32 @@ class UpdateFlowTest {
     }
 
     @Test
+    fun samsungSelfUpdateBlockIsABlockNotACancel() {
+        val samsung = "INSTALL_FAILED_ABORTED: Self update is blocked by unknown source package"
+        assertTrue(UpdateCore.isSelfUpdateBlocked(samsung))
+        assertTrue(UpdateCore.isSelfUpdateBlocked("SELF UPDATE IS BLOCKED BY UNKNOWN SOURCE PACKAGE"))
+        assertFalse(UpdateCore.isSelfUpdateBlocked(null))
+        assertFalse(UpdateCore.isSelfUpdateBlocked("User rejected permissions"))
+        assertEquals(V.BLOCKED, UpdateCore.installVerdict(UpdateCore.INSTALL_FAILURE_ABORTED, samsung))
+        assertEquals(V.BLOCKED, UpdateCore.installVerdict(UpdateCore.INSTALL_FAILURE_BLOCKED, samsung))
+    }
+
+    @Test
+    fun systemInstallerIsUsedWhileTheBlockStillApplies() {
+        val fp = "samsung/x/y:17/AP1/123:user/release-keys"
+        // Remembered for this build and the later ones the system installer puts in its place.
+        assertTrue(UpdateCore.preferSystemInstaller(246L, fp, 246L, fp))
+        assertTrue(UpdateCore.preferSystemInstaller(246L, fp, 250L, fp))
+        // Nothing remembered.
+        assertFalse(UpdateCore.preferSystemInstaller(0L, null, 246L, fp))
+        assertFalse(UpdateCore.preferSystemInstaller(246L, null, 246L, fp))
+        assertFalse(UpdateCore.preferSystemInstaller(246L, "", 246L, ""))
+        // A system update, or an older build installed some other way: the session is tried again.
+        assertFalse(UpdateCore.preferSystemInstaller(246L, fp, 246L, "samsung/x/y:17/AP1/124:user/release-keys"))
+        assertFalse(UpdateCore.preferSystemInstaller(246L, fp, 245L, fp))
+    }
+
+    @Test
     fun statusNamesForTheEventLog() {
         assertEquals("FAILURE_ABORTED", UpdateCore.installStatusName(3))
         assertEquals("PENDING_USER_ACTION", UpdateCore.installStatusName(-1))

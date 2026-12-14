@@ -358,12 +358,32 @@ object UpdateCore {
             status == INSTALL_PENDING_USER_ACTION -> InstallVerdict.PENDING_USER_ACTION
             status == INSTALL_SUCCESS -> InstallVerdict.SUCCESS
             autoBlocker -> InstallVerdict.AUTO_BLOCKER
+            // Samsung reports it as FAILURE_ABORTED, but it is a block, not a cancelled window.
+            isSelfUpdateBlocked(message) -> InstallVerdict.BLOCKED
             status == INSTALL_FAILURE_ABORTED -> InstallVerdict.ABORTED
             isSignatureMismatch(status == INSTALL_FAILURE_CONFLICT, message) -> InstallVerdict.SIGNATURE
             status == INSTALL_FAILURE_BLOCKED -> InstallVerdict.BLOCKED
             else -> InstallVerdict.FAILED
         }
     }
+
+    /**
+     * Whether the installer's [message] says the phone refuses this app updating itself because it
+     * was installed from an unknown source (Samsung: "INSTALL_FAILED_ABORTED: Self update is blocked
+     * by unknown source package"). Android's own installer is not refused on such a phone.
+     */
+    fun isSelfUpdateBlocked(message: String?): Boolean =
+        "blocked by unknown source" in message.orEmpty().lowercase(Locale.ROOT)
+
+    /**
+     * Whether an update goes straight to Android's own installer, skipping the installer session:
+     * a session install was refused with [isSelfUpdateBlocked] while [blockedCode] was installed,
+     * on the system build [blockedFingerprint] (Build.FINGERPRINT). It holds for that build and the
+     * later ones the system installer puts in its place ([installedCode] runs now); an older build
+     * (installed some other way) or a system update ([fingerprint] differs) tries the session again.
+     */
+    fun preferSystemInstaller(blockedCode: Long, blockedFingerprint: String?, installedCode: Long, fingerprint: String): Boolean =
+        blockedCode > 0L && installedCode >= blockedCode && !blockedFingerprint.isNullOrEmpty() && blockedFingerprint == fingerprint
 
     /** The status code's name for the event log ("FAILURE_ABORTED"). */
     fun installStatusName(status: Int): String = when (status) {

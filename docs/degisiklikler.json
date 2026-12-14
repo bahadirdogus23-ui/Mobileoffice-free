@@ -1,4 +1,7 @@
 [
+  {"at": "2026-12-14T05:32:37Z", "kind": "iyileştirme",
+   "tr": "Uygulamanın kendini güncellemesine izin vermeyen telefonlarda (bazı Samsung modelleri) güncelleme artık önce başarısız bir onay penceresi göstermeden doğrudan sistem yükleyicisiyle açılıyor.",
+   "en": "On phones that do not let the app update itself (some Samsung models), updates now open straight in the system installer instead of first showing a confirmation that fails."},
   {"at": "2026-12-12T20:45:00Z", "kind": "iyileştirme",
    "tr": "Güncelleme ayrıntıları artık her sürümde değişiyor: kurulu sürümünüzden bu yana neler değiştiği listeleniyor; güncelledikten sonra \"Güncellendi\" rozetine dokunarak \"Neler yeni\"yi görebilirsiniz.",
    "en": "Update details now change with every build: they list what changed since the version you have; after updating, tap the \"Updated\" badge to see what's new."},

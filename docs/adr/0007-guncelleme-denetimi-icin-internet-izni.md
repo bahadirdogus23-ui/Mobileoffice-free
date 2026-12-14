@@ -102,3 +102,16 @@ Sınırlar (değişmez):
   gösterir (8'den uzunsa "Tümünü göster"); yeni kayıt yoksa ya da yapı zamanı bilinmiyorsa en yeni 5'i
   "Son değişiklikler" olarak. Güncelleme başlarken bu liste `SharedPreferences`'a yazılır; yeni sürüm
   "Güncellendi" hapına dokunulunca onu "Neler yeni" olarak gösterir. Yeni bağlantı, yeni adres, kişisel veri yoktur.
+
+## Ek (14 Aralık 2026): Kendini güncellemeyi engelleyen telefonlar
+
+- **Sorun:** Bazı Samsung telefonlar (Android 17) kurulum oturumunu onaydan sonra
+  `STATUS_FAILURE_ABORTED` · "Self update is blocked by unknown source package" ile reddeder; Android'in
+  kendi yükleyicisi ("Sistem yükleyicisiyle kur") ise çalışır. Kişi her seferinde önce başarısız bir onaydan geçiyordu.
+- **Değişiklik:** Mesaj (`Locale.ROOT` ile küçük harfe çevrilip) "blocked by unknown source" içeriyorsa
+  `UpdateCore.isSelfUpdateBlocked` doğrudur; bu bir iptal değil engel sayılır (`InstallBlocked`). Aynı denemede
+  doğrulanmış dosya kendiliğinden sistem yükleyicisine verilir (kurtarma kopyaları beklenir, yeniden açılma işareti
+  yazılır). Engel, o sırada kurulu `versionCode` ve `Build.FINGERPRINT` ile `SharedPreferences`'a yazılır; sonraki
+  güncellemeler kurulum oturumunu atlayıp (indirme yine SHA-256 ile doğrulanır) doğrudan sistem yükleyicisini açar
+  (`UpdateCore.preferSystemInstaller`). Sistem güncellenince (parmak izi değişir) ya da daha eski bir sürüm
+  kurulunca kayıt silinir ve oturum yeniden denenir. Her karar Ölçümler olay günlüğüne yazılır. Yeni izin, yeni adres yoktur.

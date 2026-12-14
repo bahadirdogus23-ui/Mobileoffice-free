@@ -176,6 +176,24 @@ class UpdateSettings private constructor(context: Context) {
     fun whatsNew(code: Int): List<UpdateChange> =
         if (prefs.getInt(WHATS_NEW_CODE, 0) == code) UpdateCore.decodeChanges(prefs.getString(WHATS_NEW, null)) else emptyList()
 
+    /**
+     * The phone refused this app updating itself ([UpdateCore.isSelfUpdateBlocked]) while
+     * [installedCode] ran on the system build [fingerprint]: later updates go straight to Android's
+     * own installer ([UpdateCore.preferSystemInstaller]).
+     */
+    fun markSelfUpdateBlocked(installedCode: Long, fingerprint: String) = prefs.edit {
+        putLong(SELF_BLOCKED_CODE, installedCode)
+        putString(SELF_BLOCKED_FINGERPRINT, fingerprint)
+    }
+
+    val selfUpdateBlockedCode: Long get() = prefs.getLong(SELF_BLOCKED_CODE, 0L)
+    val selfUpdateBlockedFingerprint: String? get() = prefs.getString(SELF_BLOCKED_FINGERPRINT, null)
+
+    fun clearSelfUpdateBlocked() = prefs.edit {
+        remove(SELF_BLOCKED_CODE)
+        remove(SELF_BLOCKED_FINGERPRINT)
+    }
+
     /** Notes the first start (the first automatic check waits an hour after it). */
     fun markFirstSeen(now: Long) {
         if (firstSeen == 0L) prefs.edit { putLong(FIRST_SEEN, now) }
@@ -210,6 +228,8 @@ class UpdateSettings private constructor(context: Context) {
         private const val PENDING_AT = "pending_install_at"
         private const val PENDING_CODE = "pending_install_code"
         private const val FIRST_SEEN = "first_seen"
+        private const val SELF_BLOCKED_CODE = "self_update_blocked_code"
+        private const val SELF_BLOCKED_FINGERPRINT = "self_update_blocked_fingerprint"
         private const val MANIFEST = "manifest"
 
         const val LATEST = "latest"
@@ -551,6 +571,9 @@ object UpdateController {
             return
         }
         UpdateNotifier.cancel(app)
+        // This phone refused the installer session before (Samsung: "Self update is blocked by
+        // unknown source package"): the verified file goes straight to Android's own installer.
+        val viaSystemInstaller = preferSystemInstaller(settings)
         work = scope.launch {
             val result = runCatching {
                 val file = ready ?: run {
@@ -573,7 +596,23 @@ object UpdateController {
                 // first. The reopened app then offers the copies as after any ending.
                 if (!RecoveryHub.copyAllAndWait(RECOVERY_BEFORE_INSTALL_MS)) throw RecoveryNotReadyException()
                 if (UpdateInstaller.signatureDiffers(app, file)) throw SignatureMismatchException()
-                UpdateInstaller.install(app, file, offer.apk, offer.code)
+                if (viaSystemInstaller) {
+                    // A kept download was checked only by its size so far; the session would hash
+                    // it on the way, the system installer does not.
+                    if (!UpdateCore.verify(file, offer.apk)) {
+                        file.delete()
+                        throw HashMismatchException()
+                    }
+                    val opened = withContext(Dispatchers.Main) {
+                        UpdateInstaller.openInSystemInstaller(screenContext(app), file, offer.code).also {
+                            Diagnostics.event("Güncelleme: sistem yükleyicisi " + if (it) "açıldı" else "açılamadı")
+                            if (it) phase = UpdatePhase.Idle
+                        }
+                    }
+                    if (!opened) throw InstallException(app.getString(R.string.update_system_installer_missing))
+                } else {
+                    UpdateInstaller.install(app, file, offer.apk, offer.code)
+                }
             }
             withContext(Dispatchers.Main) {
                 val failure = result.exceptionOrNull()
@@ -606,6 +645,28 @@ object UpdateController {
         if (brought.isNotEmpty()) settings.saveWhatsNew(offer.code, UpdateCore.encodeChanges(brought))
     }
 
+    /**
+     * Whether this update skips the installer session ([UpdateCore.preferSystemInstaller]). A
+     * remembered refusal that no longer applies (a system update, an older build) is forgotten.
+     * Each decision goes into the event log.
+     */
+    private fun preferSystemInstaller(settings: UpdateSettings): Boolean {
+        val blockedCode = settings.selfUpdateBlockedCode
+        if (blockedCode <= 0L) return false
+        val prefer = UpdateCore.preferSystemInstaller(blockedCode, settings.selfUpdateBlockedFingerprint, currentCode(), Build.FINGERPRINT.orEmpty())
+        if (prefer) {
+            Diagnostics.event("Güncelleme: bu telefon kendini güncellemeyi engelliyor, doğrudan sistem yükleyicisi kullanılıyor")
+        } else {
+            settings.clearSelfUpdateBlocked()
+            Diagnostics.event("Güncelleme: sistem ya da sürüm değişti, kurulum oturumu yeniden denenecek")
+        }
+        return prefer
+    }
+
+    /** The app's screen when it is on show (the system installer opens in its task), else [fallback]. */
+    private fun screenContext(fallback: Context): Context =
+        (Diagnostics.current?.get() as? MainActivity)?.takeUnless { it.isFinishing || it.isDestroyed } ?: fallback
+
     /** The installer's answer (UpdateInstallReceiver), on the main thread. */
     internal fun installStatus(context: Context, status: Int, message: String?) {
         Log.i(UPDATE_LOG_TAG, "install status $status: $message")
@@ -615,6 +676,19 @@ object UpdateController {
         // Whatever stopped the installation, the app must not reopen itself later.
         if (status != PackageInstaller.STATUS_SUCCESS) UpdateSettings.get(context).clearRelaunch()
         phase = UpdatePhase.Idle
+        if (status != PackageInstaller.STATUS_SUCCESS && UpdateCore.isSelfUpdateBlocked(message)) {
+            // The phone refuses this app updating itself, but not Android's own installer: from
+            // now on updates go there directly, and this one goes on there at once (the recovery
+            // copies and the relaunch marker are written again on that path).
+            UpdateSettings.get(context).markSelfUpdateBlocked(currentCode(), Build.FINGERPRINT.orEmpty())
+            Diagnostics.event("Güncelleme: kendini güncelleme engellendi, sonraki güncellemeler doğrudan sistem yükleyicisiyle yapılacak")
+            val current = offer
+            if (current != null) {
+                Diagnostics.event("Güncelleme: sistem yükleyicisi kendiliğinden açılıyor")
+                installWithSystemInstaller(screenContext(context.applicationContext), current)
+                return
+            }
+        }
         when (UpdateCore.installVerdict(status, message)) {
             // Normally heard by the new version's process, after Android replaced the app.
             UpdateCore.InstallVerdict.SUCCESS -> {
