@@ -144,6 +144,42 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
             onCancel = { explainCopy = false },
         )
     }
+    // "Share": the workbook's file as last saved; with unsaved edits the person chooses first.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var askShare by remember { mutableStateOf(false) }
+    val shareSaved: () -> Unit = {
+        val uri = vm.openedUri
+        if (uri == null) {
+            android.widget.Toast.makeText(context, R.string.share_save_first, android.widget.Toast.LENGTH_LONG).show()
+        } else {
+            Share.file(context, uri, state.fileName)
+        }
+    }
+    val startShare: () -> Unit = {
+        if (vm.hasUnsaved) {
+            askShare = true
+        } else {
+            shareSaved()
+        }
+    }
+    if (askShare) {
+        ShareUnsavedDialog(
+            onSaveAndShare = if (vm.canSaveInPlace) {
+                {
+                    askShare = false
+                    vm.saveInPlace(then = shareSaved)
+                }
+            } else {
+                null
+            },
+            blockedReason = vm.inPlaceBlock,
+            onShareSaved = {
+                askShare = false
+                shareSaved()
+            },
+            onCancel = { askShare = false },
+        )
+    }
     var pdfSetup by remember { mutableStateOf(PdfSetup()) }
     var finding by remember { mutableStateOf(false) }
     // Opened from a search inside files: find opens with the words and goes to the first cell.
@@ -223,6 +259,10 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                         BadoMenuItem("PDF", icon = BadoIcons.Download, onClick = {
                             more = false
                             showPdf = true
+                        })
+                        BadoMenuItem(stringResource(R.string.share), icon = BadoIcons.Share, onClick = {
+                            more = false
+                            startShare()
                         })
                     }
                 }

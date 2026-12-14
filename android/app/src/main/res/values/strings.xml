@@ -225,6 +225,13 @@
     <string name="share_text_cut_no_file">… (shortened: too long to share in full)</string>
     <string name="share_no_app">No app on this phone can take this.</string>
     <string name="share_failed">Could not share this file.</string>
+    <string name="share_preparing">Preparing to share…</string>
+    <string name="share_unsaved_title">Share with your changes?</string>
+    <string name="share_unsaved_body">There are unsaved changes. Sharing sends the file as it was last saved.</string>
+    <string name="share_save_and_share">Save and share</string>
+    <string name="share_last_saved">Share last saved</string>
+    <string name="share_cancel">Cancel</string>
+    <string name="share_save_first">Save the new document first to share it.</string>
     <plurals name="pages_selected">
         <item quantity="one">%1$d page selected</item>
         <item quantity="other">%1$d pages selected</item>

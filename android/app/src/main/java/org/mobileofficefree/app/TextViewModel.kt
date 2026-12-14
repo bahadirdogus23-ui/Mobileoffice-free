@@ -358,7 +358,7 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
      * come back the same is not written over at all. Files unpacked from an archive live in the
      * cache only, so they are not saved in place.
      */
-    fun save(then: PendingLeave? = null) {
+    fun save(then: PendingLeave? = null, onSaved: () -> Unit = {}) {
         val s = state ?: return
         val app = getApplication<Application>()
         android.util.Log.i(LOG_TAG, "save requested (${s.encoding}, crlf=${s.crlf}, dirty=$dirty)")
@@ -399,6 +399,7 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
                         PendingLeave.StopEditing -> editing = false
                         null -> Unit
                     }
+                    onSaved()
                 },
                 onFailure = {
                     notice = saveProblem(it)

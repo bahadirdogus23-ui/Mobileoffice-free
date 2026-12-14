@@ -574,26 +574,13 @@ class FileActions internal constructor(
         folderNotOpened = null
     }
 
-    /** Shares one file, or several in one go. */
+    /**
+     * Shares one file, or several in one go: each is copied into the app's cache first, off the
+     * main thread, so the receiving app (WhatsApp…) reads a file with its own name, size and type
+     * however long its upload takes (see [Share.files]).
+     */
     fun share(targets: List<FileTarget>) {
-        if (targets.size == 1) {
-            Share.file(context, targets[0].uri, targets[0].name)
-            return
-        }
-        val uris = targets.mapNotNull { Share.shareable(context, it.uri) }
-        if (uris.isEmpty()) {
-            Toast.makeText(context, R.string.share_failed, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val mimes = targets.map { Share.mimeFromName(it.name) ?: "*/*" }.distinct()
-        val type = mimes.singleOrNull() ?: "*/*"
-        val send = Intent(Intent.ACTION_SEND_MULTIPLE).setType(type)
-            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        send.clipData = ClipData(targets[0].name, arrayOf(type), ClipData.Item(uris[0])).apply {
-            uris.drop(1).forEach { addItem(ClipData.Item(it)) }
-        }
-        Share.start(context, Intent.createChooser(send, null))
+        Share.files(context, targets.map { Share.Item(it.uri, it.name) })
     }
 }
 

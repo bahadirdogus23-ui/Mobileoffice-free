@@ -1,4 +1,10 @@
 [
+  {"at": "2026-12-14T05:37:41Z", "kind": "yeni",
+   "tr": "Açık bir belgeyi (Word, Excel, PDF, sunu, çizim, e-Fatura, resim, metin, arşiv) doğrudan paylaşabilirsiniz; kaydedilmemiş değişiklik varsa önce kaydedip paylaşmayı ya da son kaydedileni paylaşmayı seçersiniz.",
+   "en": "You can share an open document (Word, Excel, PDF, slides, drawing, e-invoice, image, text, archive) directly; with unsaved changes you choose to save and share, or to share the last saved version."},
+  {"at": "2026-12-14T05:37:41Z", "kind": "düzeltme",
+   "tr": "WhatsApp gibi uygulamalarla paylaşılan dosyalar artık yüklenirken takılmıyor; dosya doğru adı, boyutu ve türüyle gönderiliyor.",
+   "en": "Files shared to apps such as WhatsApp no longer get stuck uploading; they go out with the right name, size and type."},
   {"at": "2026-12-12T20:45:00Z", "kind": "iyileştirme",
    "tr": "Güncelleme ayrıntıları artık her sürümde değişiyor: kurulu sürümünüzden bu yana neler değiştiği listeleniyor; güncelledikten sonra \"Güncellendi\" rozetine dokunarak \"Neler yeni\"yi görebilirsiniz.",
    "en": "Update details now change with every build: they list what changed since the version you have; after updating, tap the \"Updated\" badge to see what's new."},

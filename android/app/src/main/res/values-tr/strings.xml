@@ -224,6 +224,13 @@
     <string name="share_text_cut_no_file">… (kısaltıldı: tamamını paylaşmak için çok uzun)</string>
     <string name="share_no_app">Bu telefonda bunu alabilecek bir uygulama yok.</string>
     <string name="share_failed">Bu dosya paylaşılamadı.</string>
+    <string name="share_preparing">Paylaşım hazırlanıyor…</string>
+    <string name="share_unsaved_title">Değişikliklerinizle mi paylaşılsın?</string>
+    <string name="share_unsaved_body">Kaydedilmemiş değişiklikleriniz var. Paylaşırsanız dosyanın son kaydedilen hali gönderilir.</string>
+    <string name="share_save_and_share">Kaydedip paylaş</string>
+    <string name="share_last_saved">Son kaydedileni paylaş</string>
+    <string name="share_cancel">Vazgeç</string>
+    <string name="share_save_first">Paylaşmak için önce yeni belgeyi kaydedin.</string>
     <plurals name="pages_selected">
         <item quantity="one">%1$d sayfa seçili</item>
         <item quantity="other">%1$d sayfa seçili</item>

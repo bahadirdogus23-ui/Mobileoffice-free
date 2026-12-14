@@ -116,6 +116,37 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
             startSaveAs()
         }
     }
+    // "Share": the file as last saved; with unsaved typing the person chooses first.
+    var askShare by remember { mutableStateOf(false) }
+    val shareSaved: () -> Unit = {
+        val shown = vm.state ?: state
+        Share.file(context, shown.uri, shown.fileName)
+    }
+    val startShare: () -> Unit = {
+        if (vm.dirty) {
+            askShare = true
+        } else {
+            shareSaved()
+        }
+    }
+    if (askShare) {
+        ShareUnsavedDialog(
+            onSaveAndShare = if (vm.inPlaceBlock == null) {
+                {
+                    askShare = false
+                    vm.save(onSaved = shareSaved)
+                }
+            } else {
+                null
+            },
+            blockedReason = vm.inPlaceBlock,
+            onShareSaved = {
+                askShare = false
+                shareSaved()
+            },
+            onCancel = { askShare = false },
+        )
+    }
     BackHandler { vm.requestClose() }
     LaunchedEffect(vm.notice) {
         vm.notice?.let {
@@ -280,7 +311,7 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
                 }
                 ToolItem(if (night) "☀" else "☾", stringResource(if (night) R.string.day_short else R.string.night_short), onClick = { reading.updateNight(!night) })
                 ToolItem("⇄", stringResource(R.string.convert), onClick = { showConvert = true })
-                ToolItem("⇪", stringResource(R.string.share)) { Share.file(context, state.uri, state.fileName) }
+                ToolItem("⇪", stringResource(R.string.share), enabled = !vm.busy, onClick = startShare)
             }
         }
     }

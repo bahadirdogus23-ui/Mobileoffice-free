@@ -6,10 +6,19 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * "Share" for texts and files, always through the system's chooser; the app itself never goes
@@ -67,20 +76,148 @@ object Share {
         return runCatching { FileProvider.getUriForFile(context, ArchiveFiles.authority(context), file) }.getOrNull()
     }
 
+    /** One file to share: its address and the name the person knows it by. */
+    data class Item(val uri: Uri, val name: String)
+
+    /** A file ready to hand out: an address other apps may read, its name and its type. */
+    private data class Ready(val uri: Uri, val name: String, val mime: String)
+
+    private const val LOG_TAG = "BadoShare"
+
+    /** A copy that takes longer than this shows a short "preparing" note. */
+    private const val PROGRESS_AFTER_MS = 300L
+
+    /**
+     * Shares outlive the screen that started them (the chooser opens once the copy is ready).
+     * Made on first use: the unit tests load this object without Android's main thread.
+     */
+    private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+
+    /** Tells apart the folders of shares started in the same millisecond. */
+    private val sequence = AtomicInteger()
+
     /**
      * Hands the file at [uri] (a content address, or a path the app listed) to the app the person
-     * picks. [type] defaults to what the provider or the file name says.
+     * picks. [type] defaults to what the file name or the provider says. The file is first copied
+     * into the app's cache (see [ShareCopies]) off the main thread; the chooser opens once it is.
      */
     fun file(context: Context, uri: Uri, name: String, type: String? = null) {
-        val target = shareable(context, uri)
-        if (target == null) {
-            Toast.makeText(context, R.string.share_failed, Toast.LENGTH_SHORT).show()
-            return
+        files(context, listOf(Item(uri, name)), type)
+    }
+
+    /**
+     * Hands [items] to the app the person picks, one file with "send", several with "send
+     * multiple". Each is copied into the app's cache first ([ShareCopies]); a file that cannot be
+     * copied (no room, unreadable) goes out by its own address instead. [type] (one file only)
+     * overrides the type the name says.
+     */
+    fun files(context: Context, items: List<Item>, type: String? = null) {
+        if (items.isEmpty()) return
+        val app = context.applicationContext
+        scope.launch {
+            var preparing: Toast? = null
+            val note = launch {
+                delay(PROGRESS_AFTER_MS)
+                val toast = Toast.makeText(context, R.string.share_preparing, Toast.LENGTH_SHORT)
+                toast.show()
+                preparing = toast
+            }
+            val ready = withContext(Dispatchers.IO) { prepare(app, items) }
+            note.cancel()
+            preparing?.cancel()
+            // The screen may have closed while the copy was made: the chooser then opens on its own.
+            val host = if (context is Activity && (context.isFinishing || context.isDestroyed)) app else context
+            if (ready.isEmpty()) {
+                Toast.makeText(host, R.string.share_failed, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (ready.size == 1) {
+                val one = ready[0]
+                val mime = type?.takeIf { it.isNotBlank() && items.size == 1 } ?: one.mime
+                val send = Intent(Intent.ACTION_SEND).setType(mime)
+                attach(send, one.uri, one.name, mime)
+                send.putExtra(Intent.EXTRA_TITLE, one.name)
+                send.putExtra(Intent.EXTRA_SUBJECT, one.name)
+                start(host, Intent.createChooser(send, one.name))
+            } else {
+                val mime = ShareCopies.mimeForMany(ready.map { it.mime })
+                val send = Intent(Intent.ACTION_SEND_MULTIPLE).setType(mime)
+                    .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(ready.map { it.uri }))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = ClipData(ready[0].name, ready.map { it.mime }.distinct().toTypedArray(), ClipData.Item(ready[0].uri)).apply {
+                    ready.drop(1).forEach { addItem(ClipData.Item(it.uri)) }
+                }
+                send.putExtra(Intent.EXTRA_SUBJECT, ready.joinToString(", ") { it.name })
+                start(host, Intent.createChooser(send, null))
+            }
         }
-        val mime = type?.takeIf { it.isNotBlank() } ?: mimeOf(context, target, name)
-        val send = Intent(Intent.ACTION_SEND).setType(mime)
-        attach(send, target, name, mime)
-        start(context, Intent.createChooser(send, name))
+    }
+
+    /**
+     * Runs off the main thread: old copies go, then each of [items] is copied into a new folder
+     * under the cache's share folder. A file already in the app's cache (an archive entry, an
+     * edited PDF's snapshot, a report) is handed out as it is.
+     */
+    private fun prepare(context: Context, items: List<Item>): List<Ready> {
+        cleanOld(context)
+        val names = ShareCopies.distinctNames(items.map { it.name })
+        val folder = File(File(context.cacheDir, ShareCopies.DIR), ShareCopies.folderName(System.currentTimeMillis(), sequence.getAndIncrement()))
+        return items.mapIndexedNotNull { i, item ->
+            val name = names[i]
+            val mime = ShareCopies.mimeFor(mimeFromName(name), providerType(context, item.uri))
+            val copied = if (ArchiveFiles.isCacheCopy(context, item.uri)) item.uri else copy(context, item.uri, folder, name)
+            val uri = copied ?: shareable(context, item.uri)
+            uri?.let { Ready(it, name, mime) }
+        }
+    }
+
+    /**
+     * [uri] copied whole into [folder] as [name], as an address of the app's own provider; null
+     * (and nothing left behind) when it cannot be read or there is not enough room.
+     */
+    private fun copy(context: Context, uri: Uri, folder: File, name: String): Uri? {
+        val file = File(folder, name)
+        return try {
+            val size = sizeOf(context, uri)
+            val free = context.cacheDir.usableSpace
+            if (!ShareCopies.fits(size, free)) {
+                Log.w(LOG_TAG, "No room to copy for sharing ($size bytes, $free free): the original address goes out")
+                return null
+            }
+            if (!folder.isDirectory && !folder.mkdirs()) error("cannot make the share folder")
+            val input = (if (uri.scheme == "file") uri.path?.let { File(it).inputStream() } else context.contentResolver.openInputStream(uri))
+                ?: error("no data")
+            input.use { from -> file.outputStream().use { to -> from.copyTo(to) } }
+            FileProvider.getUriForFile(context, ArchiveFiles.authority(context), file)
+        } catch (e: Exception) {
+            Log.w(LOG_TAG, "Copy for sharing failed: the original address goes out", e)
+            file.delete()
+            // Only removed when empty: other files of the same share may already be in it.
+            folder.delete()
+            null
+        }
+    }
+
+    /** The size [uri]'s provider reports, or -1 when it does not say. */
+    private fun sizeOf(context: Context, uri: Uri): Long {
+        if (uri.scheme == "file") return uri.path?.let { File(it).length() } ?: -1L
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
+            } ?: -1L
+        }.getOrDefault(-1L)
+    }
+
+    private fun providerType(context: Context, uri: Uri): String? =
+        if (uri.scheme == "file") null else runCatching { context.contentResolver.getType(uri) }.getOrNull()
+
+    /** Deletes the share copies older than a day ([ShareCopies.expired]). Call off the main thread. */
+    fun cleanOld(context: Context) {
+        runCatching {
+            val root = File(context.cacheDir, ShareCopies.DIR)
+            val folders = root.listFiles()?.map { it.name to it.lastModified() }.orEmpty()
+            for (name in ShareCopies.expired(folders, System.currentTimeMillis())) File(root, name).deleteRecursively()
+        }.onFailure { Log.w(LOG_TAG, "Old share copies could not be deleted", it) }
     }
 
     /**
@@ -93,13 +230,6 @@ object Share {
             runCatching { FileProvider.getUriForFile(context, ArchiveFiles.authority(context), File(path)) }.getOrNull()
         }
         else -> uri
-    }
-
-    /** The MIME type to share [uri] (named [name]) as; any type when nothing better is known. */
-    private fun mimeOf(context: Context, uri: Uri, name: String): String {
-        val fromProvider = runCatching { context.contentResolver.getType(uri) }.getOrNull()
-        if (!fromProvider.isNullOrBlank()) return fromProvider
-        return mimeFromName(name) ?: "*/*"
     }
 
     /** The MIME type a file name's extension stands for, if Android knows it. */
