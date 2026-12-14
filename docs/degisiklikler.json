@@ -1,4 +1,10 @@
 [
+  {"at": "2026-12-14T05:37:41Z", "kind": "yeni",
+   "tr": "Açık bir belgeyi (Word, Excel, PDF, sunu, çizim, e-Fatura, resim, metin, arşiv) doğrudan paylaşabilirsiniz; kaydedilmemiş değişiklik varsa önce kaydedip paylaşmayı ya da son kaydedileni paylaşmayı seçersiniz.",
+   "en": "You can share an open document (Word, Excel, PDF, slides, drawing, e-invoice, image, text, archive) directly; with unsaved changes you choose to save and share, or to share the last saved version."},
+  {"at": "2026-12-14T05:37:41Z", "kind": "düzeltme",
+   "tr": "WhatsApp gibi uygulamalarla paylaşılan dosyalar artık yüklenirken takılmıyor; dosya doğru adı, boyutu ve türüyle gönderiliyor.",
+   "en": "Files shared to apps such as WhatsApp no longer get stuck uploading; they go out with the right name, size and type."},
   {"at": "2026-12-14T05:32:37Z", "kind": "iyileştirme",
    "tr": "Uygulamanın kendini güncellemesine izin vermeyen telefonlarda (bazı Samsung modelleri) güncelleme artık önce başarısız bir onay penceresi göstermeden doğrudan sistem yükleyicisiyle açılıyor.",
    "en": "On phones that do not let the app update itself (some Samsung models), updates now open straight in the system installer instead of first showing a confirmation that fails."},

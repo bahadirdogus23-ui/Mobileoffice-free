@@ -51,6 +51,10 @@ fun ArchiveScreen(vm: ArchiveViewModel, state: ArchiveUiState, onOpen: (android.
                     Icon(BadoIcons.Back, contentDescription = stringResource(R.string.back))
                 }
             },
+            actions = {
+                // The archive itself, as it is (nothing in it is ever changed by the app).
+                BadoIconButton(BadoIcons.Share, stringResource(R.string.share), onClick = { Share.file(context, state.uri, state.fileName) })
+            },
         )
         if (vm.extracting) LinearProgressIndicator(Modifier.fillMaxWidth())
         LazyColumn(Modifier.fillMaxSize()) {

@@ -359,6 +359,49 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
     val startPrint = {
         if (canOutputPdf()) vm.state?.let { DocumentPrinter.print(context, vm, it) }
     }
+    // "Share": the file as last saved. A PDF goes out with its edits (a snapshot, see
+    // PdfViewModel.prepareShare); Word and slides with unsaved edits ask first.
+    var askShare by remember { mutableStateOf(false) }
+    val shareSaved: () -> Unit = {
+        val shown = vm.state
+        val uri = word?.openedUri ?: slides?.openedUri ?: shown?.uri ?: state.uri
+        Share.file(context, uri, shown?.fileName ?: state.fileName)
+    }
+    val startShare: () -> Unit = {
+        when {
+            pdf != null -> {
+                if (canOutputPdf()) pdf.prepareShare { uri, name -> Share.file(context, uri, name, "application/pdf") }
+            }
+            word?.dirty == true || slides?.dirty == true -> {
+                askShare = true
+            }
+            else -> shareSaved()
+        }
+    }
+    if (askShare) {
+        val inPlace = slides?.savesInPlace ?: word?.savesInPlace ?: false
+        ShareUnsavedDialog(
+            onSaveAndShare = if (inPlace) {
+                {
+                    askShare = false
+                    if (slides != null) {
+                        slides.saveInPlace(then = shareSaved)
+                    } else {
+                        word?.saveInPlace(then = shareSaved)
+                    }
+                    Unit
+                }
+            } else {
+                null
+            },
+            blockedReason = slides?.inPlaceBlock ?: word?.inPlaceBlock,
+            onShareSaved = {
+                askShare = false
+                shareSaved()
+            },
+            onCancel = { askShare = false },
+        )
+    }
     val saveCompressed = rememberLauncherForActivityResult(CreateFile()) { uri -> pdf?.saveCompressed(uri) }
     LaunchedEffect(pdf?.compressed) {
         if (pdf?.compressed != null) saveCompressed.launch(CreateFile.Request(editedName.replace("-duzenlendi", "-kucuk"), "application/pdf"))
@@ -534,6 +577,10 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_as)) }, onClick = {
                                 more = false
                                 if (slides != null) startSlidesSaveAs(false) else startWordSaveAs(false)
+                            })
+                            BadoMenuItem(stringResource(R.string.share), icon = BadoIcons.Share, onClick = {
+                                more = false
+                                startShare()
                             })
                         }
                     }
@@ -1128,12 +1175,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     ToolItem("⇄", stringResource(R.string.convert), enabled = pdf?.busy != true && pending.isEmpty(), onClick = { if (canOutputPdf()) showConvert = true })
                 }
                 ToolItem("⎙", stringResource(R.string.print), enabled = pdf?.busy != true && pending.isEmpty(), onClick = { startPrint() })
-                ToolItem("⇪", stringResource(R.string.share), enabled = pdf?.busy != true && pending.isEmpty()) {
-                    if (canOutputPdf()) {
-                        if (pdf == null) Share.file(context, state.uri, state.fileName)
-                        else pdf.prepareShare { uri, name -> Share.file(context, uri, name, "application/pdf") }
-                    }
-                }
+                ToolItem("⇪", stringResource(R.string.share), enabled = pdf?.busy != true && pending.isEmpty(), onClick = startShare)
             }
         }
     }

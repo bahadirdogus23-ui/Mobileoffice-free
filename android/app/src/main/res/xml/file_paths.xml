@@ -8,6 +8,10 @@
     <cache-path name="reports" path="reports/" />
     <cache-path name="attachments" path="attachments/" />
     <cache-path name="pdf-share" path="pdf-share/" />
+    <!-- Copies of documents the person shares (Share.files): each in its own folder under its
+         own name, so the receiving app reads the right name, size and type for as long as its
+         upload takes; deleted after a day. -->
+    <cache-path name="share" path="share/" />
     <!-- The verified update download, handed to Android's own installer only when the person
          chooses "Install with the system installer" (self-update builds; ADR-0007). -->
     <cache-path name="updates" path="updates/" />

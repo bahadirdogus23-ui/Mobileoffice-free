@@ -1031,12 +1031,13 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Writes over the opened .xlsx or .xlsm. */
-    fun saveInPlace() {
-        source?.let(::saveTo)
+    /** Writes over the opened .xlsx or .xlsm; [then] runs once it is written. */
+    fun saveInPlace(then: () -> Unit = {}) {
+        source?.let { saveTo(it, then) }
     }
 
-    fun saveTo(uri: Uri) {
+    /** Writes the workbook into [uri]; [then] runs once the file is written whole. */
+    fun saveTo(uri: Uri, then: () -> Unit = {}) {
         val app = getApplication<Application>()
         val resolver = app.contentResolver
         val owner = doc ?: return
@@ -1090,6 +1091,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                 if (shouldClose && screen is Screen.Sheet) close()
             }
             closeAfterSave = false
+            if (completed.isSuccess) then()
         }
     }
 

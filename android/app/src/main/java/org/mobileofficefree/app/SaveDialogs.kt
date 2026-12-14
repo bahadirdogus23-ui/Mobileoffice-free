@@ -196,3 +196,42 @@ private fun formatName(ext: String): String {
         else -> dotted
     }
 }
+
+/**
+ * "Share" while the open document has unsaved changes: what goes out is the file as last saved,
+ * so the person chooses first. "Save and share" ([onSaveAndShare]: saves over the opened file the
+ * usual way, then shares it; left out when the file cannot be saved over, with [blockedReason]
+ * saying why), "Share last saved" ([onShareSaved]) and "Cancel" (also a tap outside or Back).
+ */
+@Composable
+internal fun ShareUnsavedDialog(
+    onSaveAndShare: (() -> Unit)?,
+    blockedReason: String?,
+    onShareSaved: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.share_unsaved_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.share_unsaved_body))
+                if (onSaveAndShare == null && blockedReason != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(blockedReason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (onSaveAndShare != null) {
+                    Button(onClick = onSaveAndShare) { Text(stringResource(R.string.share_save_and_share)) }
+                    OutlinedButton(onClick = onShareSaved) { Text(stringResource(R.string.share_last_saved)) }
+                } else {
+                    Button(onClick = onShareSaved) { Text(stringResource(R.string.share_last_saved)) }
+                }
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.share_cancel)) }
+            }
+        },
+    )
+}
