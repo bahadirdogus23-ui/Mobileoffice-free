@@ -9,7 +9,7 @@ use wordcraft_doc::{Block, Document};
 
 /// What the person sees of a document: each paragraph's text (tables cell by cell), its
 /// resolved paragraph formatting, and the resolved formatting of each character.
-fn summary(doc: &Document) -> Vec<String> {
+pub(crate) fn summary(doc: &Document) -> Vec<String> {
     fn blocks(doc: &Document, bl: &[std::sync::Arc<Block>], out: &mut Vec<String>) {
         for b in bl {
             match &**b {
@@ -26,6 +26,14 @@ fn summary(doc: &Document) -> Vec<String> {
                         rp.line_spacing,
                         rp.page_break_before
                     );
+                    // The list (its UDF name and level) and the tab stops.
+                    if let Some(n) = rp.numbering.filter(|n| n.num != 0) {
+                        let name = doc.numbering.abstract_of(n.num).and_then(|a| a.name.clone()).unwrap_or_default();
+                        let _ = std::fmt::Write::write_fmt(&mut line, format_args!(" list {name} {}", n.level));
+                    }
+                    for t in &rp.tabs {
+                        let _ = std::fmt::Write::write_fmt(&mut line, format_args!(" tab {:.1} {:?} {:?}", t.pos, t.align, t.leader));
+                    }
                     for (r, c) in p.run_ranges() {
                         let rc = doc.styles.resolve_char(p.props.style.as_deref(), c);
                         let _ = std::fmt::Write::write_fmt(
@@ -55,7 +63,12 @@ fn summary(doc: &Document) -> Vec<String> {
                 Block::Table(t) => {
                     // Column widths as per cent of the table: whole points cannot give back every proportion.
                     let total: f32 = t.grid.iter().sum();
-                    out.push(format!("table {} cols {:?}", t.rows.len(), t.grid.iter().map(|w| (w / total * 100.0).round()).collect::<Vec<_>>()));
+                    out.push(format!(
+                        "table {} cols {:?} {:?}",
+                        t.rows.len(),
+                        t.grid.iter().map(|w| (w / total * 100.0).round()).collect::<Vec<_>>(),
+                        t.props.caption
+                    ));
                     for row in &t.rows {
                         for cell in &row.cells {
                             out.push(format!("cell span {}", cell.span()));
@@ -76,20 +89,20 @@ fn summary(doc: &Document) -> Vec<String> {
     out
 }
 
-fn entry(bytes: &[u8], name: &str) -> Vec<u8> {
+pub(crate) fn entry(bytes: &[u8], name: &str) -> Vec<u8> {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let mut out = Vec::new();
     z.by_name(name).unwrap().read_to_end(&mut out).unwrap();
     out
 }
 
-fn names(bytes: &[u8]) -> Vec<String> {
+pub(crate) fn names(bytes: &[u8]) -> Vec<String> {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     (0..z.len()).map(|i| z.by_index_raw(i).unwrap().name().to_string()).collect()
 }
 
 /// `content.xml` is well-formed XML (every element closed, names matching).
-fn assert_valid_xml(bytes: &[u8]) {
+pub(crate) fn assert_valid_xml(bytes: &[u8]) {
     let xml = std::str::from_utf8(bytes).expect("UTF-8");
     let mut r = quick_xml::Reader::from_str(xml);
     let mut depth = 0i32;
@@ -120,7 +133,7 @@ fn udf_file(xml: &str) -> Vec<u8> {
 
 /// Writes `doc` as UDF, reads that back, and checks the person sees the same, the file is
 /// valid, and writing the read document again gives the same file. Returns the written file.
-fn round_trip(doc: &WordDoc) -> Vec<u8> {
+pub(crate) fn round_trip(doc: &WordDoc) -> Vec<u8> {
     let first = doc.export("karar.udf").unwrap();
     assert_valid_xml(&entry(&first, "content.xml"));
     let again = WordDoc::open("karar.udf", &first, None).unwrap();

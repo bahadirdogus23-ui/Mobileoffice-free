@@ -1,4 +1,7 @@
 [
+  {"at": "2026-12-17T05:44:21Z", "kind": "iyileştirme",
+   "tr": "UDF belgelerindeki madde işaretli ve numaralı listeler, sekme durakları ve tablo adları artık korunuyor; bu belgeleri doğrudan üzerine kaydedebilirsiniz. Hiçbir paragrafta görünmeyen metin varsa kaydetmeden önce size söyleniyor ve emojiler bölünmeden açılıyor.",
+   "en": "Bulleted and numbered lists, tab stops and table names in UDF documents are now kept, so you can save these documents over the original. Text that appears in no paragraph is reported before saving, and emoji open unbroken."},
   {"at": "2026-12-14T05:37:41Z", "kind": "yeni",
    "tr": "Açık bir belgeyi (Word, Excel, PDF, sunu, çizim, e-Fatura, resim, metin, arşiv) doğrudan paylaşabilirsiniz; kaydedilmemiş değişiklik varsa önce kaydedip paylaşmayı ya da son kaydedileni paylaşmayı seçersiniz.",
    "en": "You can share an open document (Word, Excel, PDF, slides, drawing, e-invoice, image, text, archive) directly; with unsaved changes you choose to save and share, or to share the last saved version."},

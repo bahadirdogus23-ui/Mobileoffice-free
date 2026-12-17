@@ -335,7 +335,7 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
 
     /**
      * Writes the document into the new file [dest] named [name] (its extension picks the format).
-     * When that format cannot keep everything (a UDF: lists, links, its e-signature…), nothing is
+     * When that format cannot keep everything (a UDF: some lists, links, its e-signature…), nothing is
      * written until the person answers [saveWarning]; [confirmed] is that answer.
      */
     fun save(dest: Uri, name: String, then: () -> Unit = {}, confirmed: Boolean = false) {
