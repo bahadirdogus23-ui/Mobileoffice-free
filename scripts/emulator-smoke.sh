@@ -172,8 +172,8 @@
 # are removed afterwards.
 #
 # After it, "Yeni özellikler" (new features; non-fatal: each step is OK, WARN or SKIP with a reason
-# and diagnostics, FAIL only when the app crashed or its process died; SMOKE_FEATURES_PASS=0 leaves
-# it out). The earlier passes' files are deleted first (as before the screenshots), then the files
+# and diagnostics, FAIL only when the app crashed or its process died, or for the sharing
+# regressions below; SMOKE_FEATURES_PASS=0 leaves it out). The earlier passes' files are deleted first (as before the screenshots), then the files
 # of SAMPLES_DIR/features (scripts/make_smoke_samples.py) are pushed to Documents:
 #   - search: mo-feat-search.docx holds the made-up "ŞİRKETLÜK". On a cold home screen the search
 #     field gets "sirketluk" (its folded form), "Search inside files" is turned on if it is off
@@ -190,6 +190,24 @@
 #   - xlsx-export: on from there, "Measurements" → "Export to Excel (.xlsx)" → "Save as"; the app
 #     must say "Excel file saved" and mo-feat-plan-*.xlsx, pulled, must start with "PK" and list
 #     xl/workbook.xml (`unzip -l` on the host).
+#   Sharing (Share.files; run right after search, before template). Each tap on "Share" must bring
+#   up the system's chooser within 20-30 s (FAIL otherwise). While it is in front, the chooser's
+#   intent in `dumpsys activity activities` (else its "START … CHOOSER" line in logcat) shows the
+#   ClipData's type: a wildcard for one file FAILs, another concrete type than the file's is a
+#   WARN. `dumpsys activity permissions` must list a new read grant (to the chooser's package) on
+#   content://org.mobileofficefree.app.files/share/<ms>-<n>/<name>, the copy the app made: a grant
+#   on another address for the file (the original went out) FAILs, none at all is a WARN. Back
+#   (only Back) must close the chooser and leave the app in front.
+#   - share-home: a cold home screen, mo-feat-search.docx's row ⋮ → "Share" (.docx type).
+#   - share-word: mo-feat-search.docx opened, "Edit", a word typed ("Save" in the top bar), ⋮ →
+#     "Share": "Share with your changes?" must offer "Save and share", "Share last saved" and
+#     "Cancel" (FAIL without the last two; without "Save and share" "Share last saved" is taken,
+#     a WARN); "Save and share", then the chooser, and the file must be written (its hash changes
+#     and holds, its word/document.xml has the word; FAIL if unchanged within 15 s). A chooser
+#     without the question FAILs.
+#   - share-sheet: mo-feat-share.xlsx (a copy of the save pass's mo-save-xlsx.xlsx) opened
+#     unchanged; its ⋮ menu must have "Share" (FAIL when the menu opened without it) and no
+#     question may come up (WARN); then the chooser checks (.xlsx type).
 # Upward drags and sideways swipes only (a downward swipe from the top opens the shade); the
 # keyboard is closed only with hide_keyboard. A step that does not happen prints the labels on
 # screen, the window in front, the keyboard and `logcat -d` for the app's tags into the job log
@@ -3551,7 +3569,8 @@ files_pass() {
 }
 
 # --------------------------------------------------------------------------------------------
-# New features pass, "Yeni özellikler" (non-fatal: a step is OK, WARN or SKIP; FAIL only for a crash)
+# New features pass, "Yeni özellikler" (non-fatal: a step is OK, WARN or SKIP; FAIL only for a crash
+# or a sharing regression)
 
 FEAT_LOG="$OUT/new-features.tsv"
 # Device paths of the files the pass made (the template and the workbook), deleted afterwards.
@@ -3603,9 +3622,28 @@ CSV_TOOL_LABELS=("Share CSV" "CSV paylaş" "Save CSV" "CSV kaydet")
 XLSX_EXPORT_LABELS=("Export to Excel (.xlsx)" "Excel'e aktar (.xlsx)")
 XLSX_SAVED_TITLES=("Excel file saved" "Excel dosyası kaydedildi")
 CLOSE_LABELS=("Close" "Kapat")
+# Sharing (Share.files): the menus' "Share" (share), the question an editor with unsaved edits asks
+# (share_unsaved_title, share_save_and_share, share_last_saved, share_cancel) and the ⋮ menu's
+# "Save as…" (save_as, to tell an open menu without "Share" from a menu that never opened).
+SHARE_LABELS=("Share" "Paylaş")
+SHARE_UNSAVED_TITLES=("Share with your changes?" "Değişikliklerinizle mi paylaşılsın?")
+SHARE_SAVE_LABELS=("Save and share" "Kaydedip paylaş")
+SHARE_LAST_LABELS=("Share last saved" "Son kaydedileni paylaş")
+SHARE_CANCEL_LABELS=("Cancel" "Vazgeç")
+# The workbook shared from the spreadsheet screen: a copy of the save pass's clean .xlsx.
+SHARE_XLSX_FILE=mo-feat-share.xlsx
+SHARE_XLSX_SOURCE=mo-save-xlsx.xlsx
+DOCX_MIME=application/vnd.openxmlformats-officedocument.wordprocessingml.document
+XLSX_MIME=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+# A share copy's address: the app's provider (ArchiveFiles.authority) and the cache path "share"
+# (res/xml/file_paths.xml), one folder per share ("<ms>-<n>", ShareCopies.folderName).
+SHARE_URI_RE="content://$PKG_RE\.files/share/[0-9]+-[0-9]+/"
+# What a step found (share_mark): OK, WARN or FAIL and why.
+SH_RESULT=""
+SH_DETAIL=""
 # The app's own logcat tags (FILES_LOG_TAG, SAVE_LOG_TAG, …) and crashes, for a step's diagnostics.
 # Quoted for the device's shell, which would otherwise expand the "*".
-FEAT_LOG_FILTER="'BadoFiles:*' 'BadoSave:*' 'BadoText:*' 'BadoRecovery:*' 'AndroidRuntime:E'"
+FEAT_LOG_FILTER="'BadoFiles:*' 'BadoSave:*' 'BadoText:*' 'BadoRecovery:*' 'BadoShare:*' 'AndroidRuntime:E'"
 # What a step leaves: OK, WARN, SKIP or FAIL and why (feat_set); FEAT_STARTED 1 once it started the
 # app (only then can a dead process be a crash); FEAT_MEASURED 1 once pdf-measure placed a distance
 # (xlsx-export goes on from that screen).
@@ -4155,6 +4193,324 @@ feat_xlsx() {
     feat_set OK "measurements exported through \"Save as\" ($FEAT_PICKER) as $FEAT_FOUND ($FEAT_ZIP); \"${XLSX_SAVED_TITLES[0]}\" shown"
 }
 
+# --- Sharing (Share.files): the chooser's intent and the read grant it was given.
+
+# share_mark RESULT DETAIL: adds DETAIL to SH_DETAIL; RESULT (OK, WARN, FAIL) only makes SH_RESULT worse.
+share_mark() {
+    case "$1" in
+        FAIL) SH_RESULT=FAIL ;;
+        WARN) [ "$SH_RESULT" = FAIL ] || SH_RESULT=WARN ;;
+    esac
+    SH_DETAIL="${SH_DETAIL:+$SH_DETAIL; }$2"
+}
+
+# share_chooser_front: status 0 while the system's chooser (IntentResolver's ChooserActivity on
+# Android 14, the framework's ChooserActivity / ResolverActivity before) is the window in front.
+share_chooser_front() {
+    local focus
+    focus=$(share_focus)
+    [[ "$focus" =~ ChooserActivity|ResolverActivity|intentresolver ]]
+}
+
+# share_focus: the mCurrentFocus line of `dumpsys window` (the window in front).
+share_focus() {
+    local windows
+    windows=$(sh_adb dumpsys window 2> /dev/null || true)
+    grep -m1 'mCurrentFocus' <<< "$windows" || true
+}
+
+# share_wait_chooser SECONDS: polls until the chooser is in front; status 1 if it never was.
+share_wait_chooser() {
+    local deadline=$(($(date +%s) + $1))
+    until share_chooser_front; do
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 1
+    done
+}
+
+# share_grants FILE: the content:// addresses `dumpsys activity permissions` lists as granted
+# (one per line, sorted), into FILE.
+share_grants() {
+    { sh_adb dumpsys activity permissions 2> /dev/null || true; } | tr -d '\r' |
+        { grep -oE 'content://[^ }]*' || true; } | sort -u > "$1"
+}
+
+# share_check STEP NAME MIME BEFORE MARK: with the chooser in front, what it was handed for NAME.
+# Its intent (`dumpsys activity activities`, else the "START … CHOOSER" line in logcat since MARK)
+# shows the ClipData's type: a wildcard for a single file is a FAIL, another concrete type than MIME
+# a WARN. `dumpsys activity permissions` must list a new read grant (not in the BEFORE list) on a
+# copy of NAME under the app's provider's share/ path: that grant is what lets the chooser and the
+# app picked in it read the file. A new grant for NAME elsewhere (the original address went out) is
+# a FAIL; none at all a WARN (the dump's format varies). The chooser showing NAME (its file
+# preview reads the name through the grant) is noted.
+share_check() {
+    local step=$1 name=$2 want=$3 before=$4 mark=$5 acts="$OUT/$1.activities.txt" after="$OUT/$1.grants-after.txt"
+    local mime="" from="dumpsys activity activities" new uri uid holder=""
+    sh_adb dumpsys activity activities 2> /dev/null | tr -d '\r' > "$acts" || true
+    mime=$(grep -F 'act=android.intent.action.CHOOSER' "$acts" | { grep -oE 'clip=\{[^ {}]+' || true; } | head -n 1 | sed 's/^clip={//' || true)
+    if [ -z "$mime" ]; then
+        from=logcat
+        mime=$(tail -n +"$((mark + 1))" "$LOGCAT" 2> /dev/null | grep -F 'act=android.intent.action.CHOOSER' |
+            { grep -oE 'clip=\{[^ {}]+' || true; } | tail -n 1 | sed 's/^clip={//' || true)
+    fi
+    if [ -z "$mime" ]; then
+        share_mark WARN "the chooser's intent shows no ClipData type (neither in dumpsys activity activities nor in logcat)"
+    elif [[ "$mime" == *'*'* ]]; then
+        share_mark FAIL "a single $name went out as \"$mime\" (a wildcard type; $from)"
+    elif [ "$mime" != "$want" ]; then
+        share_mark WARN "shared as \"$mime\", expected \"$want\" ($from)"
+    else
+        share_mark OK "the chooser's ClipData type is $mime ($from)"
+    fi
+    share_grants "$after"
+    new=$(comm -13 "$before" "$after" | grep -F "/$name" || true)
+    uri=$(grep -E "^$SHARE_URI_RE" <<< "$new" | head -n 1 || true)
+    if [ -n "$uri" ]; then
+        uid=$(sh_adb dumpsys activity permissions 2> /dev/null | tr -d '\r' |
+            awk -v u="$uri" '/UID [0-9]+ holds/ { id = $0; sub(/.*UID /, "", id); sub(/ .*/, "", id) } index($0, u) { print id; exit }' || true)
+        if [ -n "$uid" ]; then
+            holder=$(sh_adb pm list packages --uid "$uid" 2> /dev/null | tr -d '\r' | sed -n 's/^package:\([^ ]*\).*/\1/p' | head -n 1 || true)
+        fi
+        share_mark OK "read grant on $uri${uid:+ held by uid $uid${holder:+ ($holder)}}"
+    elif [ -n "$new" ]; then
+        share_mark FAIL "the read grant is on $(head -n 1 <<< "$new"), not on a copy under share/: the original address went out"
+    else
+        share_mark WARN "no new read grant for $name in dumpsys activity permissions ($(grep -c . "$after" || true) grants listed)"
+        echo "::group::sharing $step: dumpsys activity permissions, CHOOSER records"
+        sh_adb dumpsys activity permissions 2> /dev/null | tr -d '\r' | head -n 40 || true
+        grep -F 'act=android.intent.action.CHOOSER' "$acts" | head -n 3 || true
+        echo "::endgroup::"
+    fi
+    if ui_dump "$OUT/$step-chooser.window.xml" && ui_query "$OUT/$step-chooser.window.xml" contains "$name" "${name%.*}"; then
+        share_mark OK "the chooser shows $name"
+    fi
+}
+
+# share_back: closes the chooser with Back (a second Back only if it is still there after 4 s);
+# the app must be in front again.
+share_back() {
+    local try deadline focus
+    for try in 1 2; do
+        sh_adb input keyevent KEYCODE_BACK > /dev/null 2>&1 || true
+        deadline=$(($(date +%s) + 4))
+        while share_chooser_front && [ "$(date +%s)" -lt "$deadline" ]; do sleep 1; done
+        share_chooser_front || break
+    done
+    if share_chooser_front; then
+        share_mark WARN "the chooser was still in front after $try Backs"
+        return 1
+    fi
+    deadline=$(($(date +%s) + 3))
+    while :; do
+        focus=$(share_focus)
+        [[ "$focus" != *"$PKG"* ]] || break
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            share_mark WARN "after Back closed the chooser the app is not in front ($(focused_window))"
+            return 1
+        fi
+        sleep 1
+    done
+    share_mark OK "Back closed the chooser"
+}
+
+# share_verify STEP NAME MIME BEFORE MARK SECONDS: after "Share" was tapped, the chooser must come up
+# within SECONDS (a FAIL otherwise); then share_check and share_back.
+share_verify() {
+    local step=$1 name=$2 want=$3 before=$4 mark=$5 wait=$6 t0
+    t0=$(date +%s)
+    if ! share_wait_chooser "$wait"; then
+        share_mark FAIL "no chooser within $wait s of \"${SHARE_LABELS[0]}\" (in front: $(focused_window))"
+        return 1
+    fi
+    share_mark OK "the chooser came up after $(($(date +%s) - t0)) s"
+    screenshot "$step-chooser"
+    share_check "$step" "$name" "$want" "$before" "$mark"
+    share_back
+}
+
+# feat_open STEP NAME MIME: cold start with a VIEW intent for NAME in Documents (as pdf-measure
+# opens its plan) until its document screen is up; status 1 (and a SKIP or WARN) otherwise.
+feat_open() {
+    local step=$1 name=$2 mime=$3 xml="$OUT/$1.window.xml" uri deadline notes=0
+    uri="$FEAT_URI_BASE/$(uri_encode "$name")"
+    sh_adb am force-stop "$PKG" || true
+    sh_adb am start -W -a android.intent.action.VIEW -d "$uri" -t "$mime" -n "$ACTIVITY" --ez "$NO_UPDATE_CHECK" true > "$OUT/$step.am.txt" 2>&1 || true
+    FEAT_STARTED=1
+    deadline=$(($(date +%s) + 45))
+    while :; do
+        if ui_dump "$xml"; then
+            if ui_query "$xml" contains "${FAILURE_TEXTS[@]}"; then
+                feat_set WARN "the app reported a problem opening $name: $(ui_query "$xml" show "${FAILURE_TEXTS[@]}" | head -n 1)"
+                return 1
+            fi
+            if [ "$notes" = 0 ] && ui_query "$xml" exact "${IMPORT_NOTES[@]}"; then
+                sh_adb input keyevent KEYCODE_BACK || true
+                notes=1
+            elif ui_query "$xml" exact "${BACK_LABELS[@]}" && ui_query "$xml" title "${name%.*}" "$name"; then
+                sleep 1
+                return 0
+            fi
+        fi
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            feat_set SKIP "no document screen for $name within 45 s"
+            return 1
+        fi
+        sleep 1
+    done
+}
+
+# share_menu STEP: the top bar's ⋮ and its "Share"; status 1 (and a SKIP, or a FAIL when the menu
+# opened without "Share") when it cannot be tapped.
+share_menu() {
+    local step=$1
+    if ! tap_label "$step" center-exact "${MORE_LABELS[@]}"; then
+        feat_set SKIP "no \"${MORE_LABELS[0]}\" (⋮) in the top bar"
+        return 1
+    fi
+    if ! wait_label "$step-menu" 5 exact "${SHARE_LABELS[@]}"; then
+        if ui_query "$OUT/$step-menu.window.xml" exact "${SAVE_AS_LABELS[@]}"; then
+            feat_set FAIL "the ⋮ menu (with \"${SAVE_AS_LABELS[0]}\") has no \"${SHARE_LABELS[0]}\""
+        else
+            feat_set SKIP "the ⋮ menu did not open"
+        fi
+        return 1
+    fi
+    tap_label "$step-menu" center-exact "${SHARE_LABELS[@]}" || { feat_set SKIP "\"${SHARE_LABELS[0]}\" went away before it could be tapped"; return 1; }
+}
+
+# Step share-home: the home list's row menu (⋮ → "Share") for mo-feat-search.docx; the chooser
+# must come up for a copy under share/ typed as a .docx (share_verify).
+feat_share_home() {
+    local step=$1 xml="$OUT/$1-list.window.xml" at="" label before="$OUT/$1.grants-before.txt" mark
+    if [ ! -s "$FEAT_SAMPLES/$FEAT_SEARCH_FILE" ]; then
+        feat_set SKIP "no $FEAT_SEARCH_FILE in $FEAT_SAMPLES"
+        return 0
+    fi
+    feat_home "$step"
+    if ! wait_label "$step-list" 45 exact "${FEAT_SEARCH_FILE%.*}" "$FEAT_SEARCH_FILE"; then
+        feat_set SKIP "the home list did not show $FEAT_SEARCH_FILE within 45 s"
+        return 0
+    fi
+    for label in "${FEAT_SEARCH_FILE%.*}" "$FEAT_SEARCH_FILE"; do
+        at=$(files_more_near "$xml" "$label") && break
+    done
+    if [ -z "$at" ]; then
+        feat_set SKIP "no \"${MORE_LABELS[0]}\" button next to $FEAT_SEARCH_FILE"
+        return 0
+    fi
+    share_grants "$before"
+    mark=$(log_mark)
+    tap_at "$at"
+    if ! files_sheet_tap "$step-menu" "${SHARE_LABELS[@]}"; then
+        # The sheet opened (it has "Rename") without "Share": a regression; else the tap missed.
+        if ui_query "$OUT/$step-menu.diag.window.xml" exact "${RENAME_LABELS[@]}"; then
+            feat_set FAIL "the row's action sheet (with \"${RENAME_LABELS[0]}\") has no \"${SHARE_LABELS[0]}\""
+        else
+            feat_set SKIP "the row's action sheet did not open"
+        fi
+        return 0
+    fi
+    SH_RESULT=OK SH_DETAIL="⋮ → ${SHARE_LABELS[0]} on the home list"
+    share_verify "$step" "$FEAT_SEARCH_FILE" "$DOCX_MIME" "$before" "$mark" 20 || true
+    feat_set "$SH_RESULT" "$SH_DETAIL"
+}
+
+# Step share-word: mo-feat-search.docx opened, "Edit", a word typed (the top bar's "Save" shows the
+# document changed), then ⋮ → "Share": the question must offer "Save and share", "Share last
+# saved" and "Cancel"; "Save and share" must write the file (wait_written: its hash changes and
+# holds; the pulled copy's word/document.xml has the typed word) and open the chooser for the copy
+# (share_verify). Without "Save and share" (the file cannot be saved over) "Share last saved" is
+# taken and the step is a WARN.
+feat_share_word() {
+    local step=$1 name=$FEAT_SEARCH_FILE before="$OUT/$1.grants-before.txt" mark old saving=yes
+    local S_COPY="$OUT/$1.saved.docx"
+    if [ ! -s "$FEAT_SAMPLES/$name" ]; then
+        feat_set SKIP "no $name in $FEAT_SAMPLES"
+        return 0
+    fi
+    if ! timeout 60 adb pull "$FEAT_DEVICE_DIR/$name" "$S_COPY" > /dev/null 2>&1 < /dev/null; then
+        feat_set SKIP "could not pull $name before the edit"
+        return 0
+    fi
+    old=$(hash_of "$S_COPY")
+    feat_open "$step" "$name" "$DOCX_MIME" || return 0
+    tap_label "$step" center-exact "${EDIT_LABELS[@]}" || { feat_set SKIP "no \"${EDIT_LABELS[0]}\" on the document screen"; return 0; }
+    wait_label "$step" 15 exact "${KEYBOARD_LABELS[@]}" || { feat_set SKIP "the editing tool bar did not come up after \"${EDIT_LABELS[0]}\""; return 0; }
+    sleep 1
+    sh_adb input text "$TYPED_WORD"
+    sleep 2
+    hide_keyboard
+    if ! wait_label "$step-edited" 10 exact "${SAVE_LABELS[@]}"; then
+        feat_set SKIP "no \"${SAVE_LABELS[0]}\" in the top bar after typing: the edit did not register"
+        return 0
+    fi
+    share_grants "$before"
+    mark=$(log_mark)
+    share_menu "$step-edited" || return 0
+    SH_RESULT=OK SH_DETAIL="typed \"$TYPED_WORD\", ⋮ → ${SHARE_LABELS[0]}"
+    if ! wait_label "$step-ask" 10 contains "${SHARE_UNSAVED_TITLES[@]}"; then
+        if share_chooser_front; then
+            share_mark FAIL "the chooser opened without asking about the unsaved edit"
+            share_back || true
+        else
+            share_mark WARN "no \"${SHARE_UNSAVED_TITLES[0]}\" question within 10 s"
+        fi
+        feat_set "$SH_RESULT" "$SH_DETAIL"
+        return 0
+    fi
+    screenshot "$step-ask"
+    if ! ui_query "$OUT/$step-ask.window.xml" exact "${SHARE_LAST_LABELS[@]}" ||
+        ! ui_query "$OUT/$step-ask.window.xml" exact "${SHARE_CANCEL_LABELS[@]}"; then
+        share_mark FAIL "the question lacks \"${SHARE_LAST_LABELS[0]}\" or \"${SHARE_CANCEL_LABELS[0]}\""
+    fi
+    if ui_query "$OUT/$step-ask.window.xml" exact "${SHARE_SAVE_LABELS[@]}"; then
+        share_mark OK "the question offered \"${SHARE_SAVE_LABELS[0]}\", \"${SHARE_LAST_LABELS[0]}\", \"${SHARE_CANCEL_LABELS[0]}\""
+        tap_label "$step-ask" center-exact "${SHARE_SAVE_LABELS[@]}" || true
+    else
+        saving=no
+        share_mark WARN "no \"${SHARE_SAVE_LABELS[0]}\" (the file cannot be saved over?); took \"${SHARE_LAST_LABELS[0]}\""
+        if ! tap_label "$step-ask" center-exact "${SHARE_LAST_LABELS[@]}"; then
+            feat_set "$SH_RESULT" "$SH_DETAIL"
+            return 0
+        fi
+    fi
+    # Saving comes first, then the copy, then the chooser: a longer wait than from the home list.
+    share_verify "$step" "$name" "$DOCX_MIME" "$before" "$mark" 30 || true
+    if [ "$saving" = yes ]; then
+        if DEVICE_DIR=$FEAT_DEVICE_DIR wait_written "$name" "$old" 15; then
+            if python3 -c 'import sys, zipfile; sys.exit(0 if sys.argv[2] in zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode("utf-8", "replace") else 1)' "$S_COPY" "$TYPED_WORD" 2> /dev/null; then
+                share_mark OK "$name written before sharing (holds \"$TYPED_WORD\")"
+            else
+                share_mark WARN "$name changed, but its word/document.xml has no \"$TYPED_WORD\""
+            fi
+        else
+            share_mark FAIL "\"${SHARE_SAVE_LABELS[0]}\" did not write $name within 15 s"
+        fi
+    fi
+    feat_set "$SH_RESULT" "$SH_DETAIL"
+}
+
+# Step share-sheet: mo-feat-share.xlsx opened unchanged; its ⋮ menu must have "Share", which (no
+# question: nothing changed) opens the chooser for a copy under share/ typed as an .xlsx.
+feat_share_sheet() {
+    local step=$1 name=$SHARE_XLSX_FILE before="$OUT/$1.grants-before.txt" mark
+    if [ -z "$(sh_adb "ls $FEAT_DEVICE_DIR/$name" 2> /dev/null | tr -d '\r')" ]; then
+        feat_set SKIP "no $name in $FEAT_DEVICE_DIR (copied from $SHARE_XLSX_SOURCE)"
+        return 0
+    fi
+    feat_open "$step" "$name" "$XLSX_MIME" || return 0
+    share_grants "$before"
+    mark=$(log_mark)
+    share_menu "$step" || return 0
+    SH_RESULT=OK SH_DETAIL="⋮ → ${SHARE_LABELS[0]} on the unchanged workbook"
+    if wait_label "$step-ask" 3 contains "${SHARE_UNSAVED_TITLES[@]}"; then
+        share_mark WARN "the unchanged workbook asked \"${SHARE_UNSAVED_TITLES[0]}\"; took \"${SHARE_LAST_LABELS[0]}\""
+        tap_label "$step-ask" center-exact "${SHARE_LAST_LABELS[@]}" || true
+    fi
+    share_verify "$step" "$name" "$XLSX_MIME" "$before" "$mark" 20 || true
+    feat_set "$SH_RESULT" "$SH_DETAIL"
+}
+
 # Deletes what the pass put in shared storage (its samples, the petition and the workbook it made)
 # and MediaStore's rows for them, so the store screenshots' home list does not show them.
 features_cleanup() {
@@ -4187,8 +4543,17 @@ features_pass() {
                 log "new features: could not push $name"
         fi
     done
+    if [ -s "$SAMPLES/$SHARE_XLSX_SOURCE" ]; then
+        timeout 60 adb push "$SAMPLES/$SHARE_XLSX_SOURCE" "$FEAT_DEVICE_DIR/$SHARE_XLSX_FILE" > /dev/null 2>&1 < /dev/null ||
+            log "new features: could not push $SHARE_XLSX_FILE"
+    fi
     log "new features: $(sh_adb "ls $FEAT_DEVICE_DIR" 2> /dev/null | tr -d '\r' | grep -c mo-feat- || true) files in $FEAT_DEVICE_DIR"
     feat_step search feat_search
+    # Sharing right after the search (which reads mo-feat-search.docx as it was): share-word saves
+    # over that file.
+    feat_step share-home feat_share_home
+    feat_step share-word feat_share_word
+    feat_step share-sheet feat_share_sheet
     feat_step template feat_template
     feat_step pdf-measure feat_measure
     feat_step xlsx-export feat_xlsx
@@ -4286,7 +4651,12 @@ finish() {
                 "*template*: New → Templates… → the general petition, saved through \"Save as\", opened and pulled (a ZIP with word/document.xml)." \
                 "*pdf-measure*: Measure on a plan PDF, scale $SCALE_RATIO, two taps: a length with a unit in 1-100 m." \
                 "*xlsx-export*: those measurements exported through \"Save as\" and pulled (PK header, xl/workbook.xml in \`unzip -l\`)." \
-                "Non-fatal: problems are warnings (WARN/SKIP, diagnostics in the job log); only a crash fails the run." \
+                "*share-home*, *share-word*, *share-sheet*: \"Share\" from the home list's row menu, from a Word document with an" \
+                "unsaved edit (\"Save and share\" must write the file) and from a workbook's ⋮ menu; the system's chooser must come up" \
+                "with the file's own type and a read grant on the app's copy under share/ (\`dumpsys activity activities\` / \`permissions\`)," \
+                "and Back must close it." \
+                "Non-fatal: problems are warnings (WARN/SKIP, diagnostics in the job log); only a crash or a sharing regression" \
+                "(no chooser, a wildcard type, the original address shared, no question before sharing unsaved edits) fails the run." \
                 "Pass: $(((${FEATURES_ENDED:-$(date +%s)} - ${FEATURES_STARTED:-$(date +%s)}) / 60)) min."
         fi
         if [ -s "$SHOTS_LOG" ]; then

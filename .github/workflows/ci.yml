@@ -201,8 +201,10 @@ jobs:
   # the file itself must keep its bytes. Its cases stop at SMOKE_RECOVERY_TIME_LIMIT minutes.
   # A non-fatal pass (summary section "Yeni özellikler") tries the newer features: search inside
   # files ("sirketluk" finds a DOCX holding "ŞİRKETLÜK"), a petition from the template gallery saved
-  # through "Save as", measuring on a PDF at 1:100 and exporting the measurements to .xlsx (pulled,
-  # checked with unzip -l). Problems are warnings; only a crash fails the job. Its steps stop at
+  # through "Save as", measuring on a PDF at 1:100, exporting the measurements to .xlsx (pulled,
+  # checked with unzip -l) and sharing (home list, a Word document with an unsaved edit, a
+  # workbook: the chooser must get the file's type and a read grant on the app's share/ copy).
+  # Problems are warnings; only a crash or a sharing regression fails the job. Its steps stop at
   # SMOKE_FEATURES_TIME_LIMIT minutes.
   # A last, cosmetic pass (summary section "Mağaza ekran görüntüleri") takes the Google Play phone
   # screenshots in tr-TR and en-US (1080x1920, light theme, demo status bar) from the documents of
