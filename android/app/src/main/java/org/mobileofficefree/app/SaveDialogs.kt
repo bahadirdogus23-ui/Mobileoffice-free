@@ -128,7 +128,7 @@ internal fun SaveFormatDialog(
 
 /**
  * Before a file is written in a format that cannot keep everything the document holds (a UDF:
- * lists, links, comments, its e-signature…): says what the saved file will not have ([lost],
+ * some lists, links, comments, its e-signature…): says what the saved file will not have ([lost],
  * one line each), and offers "Save anyway" and "Cancel" (also a tap outside or Back). AGENTS.md
  * invariant 4: what is not kept is shown before it is lost.
  */

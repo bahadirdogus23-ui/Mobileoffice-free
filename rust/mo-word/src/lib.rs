@@ -387,6 +387,8 @@ mod tests;
 #[cfg(test)]
 mod turkish_tests;
 #[cfg(test)]
+mod udf_corpus_tests;
+#[cfg(test)]
 mod udf_tests;
 
 #[cfg(test)]

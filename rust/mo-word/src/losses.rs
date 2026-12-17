@@ -32,7 +32,7 @@ pub enum Loss {
     Forms,
     /// A web page's scripts, style sheets, frames, media and pictures from other files.
     WebContent,
-    /// Formatting the format has no place for (a UDF's lists, tab stops, links, borders…): the
+    /// Formatting the format has no place for (a UDF's links, borders, some list styles…): the
     /// text is kept, that formatting is not.
     Formatting,
     /// An e-signature (a UDF's `sign.sgn`): it signs the text as it was, so saving leaves it out.
@@ -378,15 +378,55 @@ fn udf(bytes: &[u8]) -> Vec<Loss> {
     let mut out = Vec::new();
     if let Some(elements) = parsed.template.kid("elements") {
         udf_elements(&elements.kids, &mut out, 0);
+        // Text no element points at is not read, so saving would delete it.
+        let mut covered = vec![false; parsed.text.len()];
+        udf_cover(&elements.kids, &mut covered, 0);
+        let lost = parsed.text.iter().zip(&covered).any(|(&u, &c)| !c && !char::from_u32(u32::from(u)).is_some_and(char::is_whitespace));
+        if lost {
+            out.push(Loss::Other);
+        }
+    } else if parsed.text.iter().any(|&u| !char::from_u32(u32::from(u)).is_some_and(char::is_whitespace)) {
+        out.push(Loss::Other);
     }
     out
+}
+
+/// Marks the text the elements point at (`startOffset`/`length`, UTF-16 units).
+fn udf_cover(els: &[crate::udf::El], covered: &mut [bool], depth: usize) {
+    if depth > 64 {
+        return;
+    }
+    for el in els {
+        if let (Some(start), Some(len)) = (el.num("startOffset"), el.num("length")) {
+            let start = (start.max(0.0) as usize).min(covered.len());
+            let end = start.saturating_add(len.max(0.0) as usize).min(covered.len());
+            covered[start..end].iter_mut().for_each(|c| *c = true);
+        }
+        udf_cover(&el.kids, covered, depth + 1);
+    }
 }
 
 /// Swing's character attributes the reader takes (udf.rs `apply_char`).
 const UDF_CHAR: &[&str] = &["family", "size", "bold", "italic", "underline", "strikethrough", "superscript", "subscript", "foreground", "background"];
 /// Paragraph attributes the reader takes (udf.rs `apply_para`), and the style a paragraph
 /// resolves to (its font is given to its runs).
-const UDF_PARA: &[&str] = &["Alignment", "LeftIndent", "RightIndent", "FirstLineIndent", "SpaceAbove", "SpaceBelow", "LineSpacing", "resolver"];
+const UDF_PARA: &[&str] = &[
+    "Alignment",
+    "LeftIndent",
+    "RightIndent",
+    "FirstLineIndent",
+    "SpaceAbove",
+    "SpaceBelow",
+    "LineSpacing",
+    "resolver",
+    "TabSet",
+    "Bulleted",
+    "BulletType",
+    "Numbered",
+    "NumberType",
+    "ListId",
+    "ListLevel",
+];
 
 fn udf_elements(els: &[crate::udf::El], out: &mut Vec<Loss>, depth: usize) {
     if depth > 64 {
@@ -397,7 +437,8 @@ fn udf_elements(els: &[crate::udf::El], out: &mut Vec<Loss>, depth: usize) {
     for el in els {
         match el.name.as_str() {
             "paragraph" => {
-                if !known(el, UDF_PARA) {
+                // Tab stops in a form the reader does not take (udf.rs `tab_set`) are not read.
+                if !known(el, UDF_PARA) || el.attr("TabSet").is_some_and(|t| crate::udf::tab_set(t).is_none()) {
                     out.push(Loss::Formatting);
                 }
                 for run in &el.kids {
@@ -424,13 +465,19 @@ fn udf_elements(els: &[crate::udf::El], out: &mut Vec<Loss>, depth: usize) {
                 }
             }
             "table" => {
-                if !el.attrs.iter().all(|(k, _)| matches!(k.as_str(), "columnCount" | "columnSpans" | "border" | "tableName")) {
+                // The writer knows two borders: around every cell, or none.
+                let border = el.attr("border").is_none_or(|b| matches!(b.trim(), "borderCell" | "borderNone"));
+                if !border || !el.attrs.iter().all(|(k, _)| matches!(k.as_str(), "columnCount" | "columnSpans" | "border" | "tableName")) {
                     out.push(Loss::Formatting);
                 }
                 for row in &el.kids {
                     if row.name != "row" || !row.attrs.iter().all(|(k, _)| matches!(k.as_str(), "rowName" | "rowType")) {
                         out.push(Loss::Other);
                         continue;
+                    }
+                    // Rows are written as UYAP's data rows.
+                    if row.attr("rowType").is_some_and(|t| t.trim() != "dataRow") {
+                        out.push(Loss::Formatting);
                     }
                     for cell in &row.kids {
                         if cell.name != "cell" || !cell.attrs.iter().all(|(k, _)| k == "colspan") {

@@ -24,7 +24,8 @@
 //! `italic`, `underline`, `strikethrough`, `superscript`, `subscript`, `foreground`,
 //! `background`; colours are Java ARGB ints), paragraph attributes capitalised (`Alignment` 0 left,
 //! 1 centre, 2 right, 3 justified; `LeftIndent`, `RightIndent`, `FirstLineIndent`, `SpaceAbove`,
-//! `SpaceBelow` in points; `LineSpacing` the extra spacing as a fraction of a line). Elements
+//! `SpaceBelow` in points; `LineSpacing` the extra spacing as a fraction of a line; `TabSet` Swing
+//! tab stops; `Bulleted`/`BulletType`, `Numbered`/`NumberType`, `ListId`, `ListLevel` lists). Elements
 //! point into the CDATA text by `startOffset`/`length` in UTF-16 units (Java strings), and each
 //! paragraph's last run covers its `\n`.
 //!
@@ -38,9 +39,10 @@ use std::sync::Arc;
 
 use quick_xml::events::{BytesStart, Event};
 use wordcraft_doc::para::{Float, OBJ};
-use wordcraft_doc::props::{Border, BorderStyle, Borders, LineSpacing, Underline, VertAlign};
+use wordcraft_doc::props::{Border, BorderStyle, Borders, LineSpacing, NumRef, TabAlign, TabLeader, TabStop, Underline, VertAlign};
 use wordcraft_doc::{
-    Align, Block, Blocks, Cell, CharProps, Document, InlineObject, ParaProps, Paragraph, Rgb, Row, Run, SectionProps, Table, TextColor, para_block,
+    Align, Block, Blocks, Cell, CharProps, Document, InlineObject, ListKind, ParaProps, Paragraph, Rgb, Row, Run, SectionProps, Table, TextColor,
+    para_block,
 };
 
 mod write;
@@ -146,6 +148,7 @@ pub fn read(bytes: &[u8]) -> Result<Udf, String> {
         default: resolver.to_string(),
         doc: &mut doc,
         page_break: false,
+        lists: Vec::new(),
     };
     let body = match t.kid("elements") {
         Some(elements) => b.blocks(&elements.kids, text_width, 0),
@@ -363,6 +366,114 @@ fn apply_para(el: &El, p: &mut ParaProps) {
         // UYAP stores extra spacing as a fraction (0.5 = one and a half lines).
         p.line_spacing = Some(LineSpacing::Multiple(1.0 + ls.clamp(0.0, 10.0)));
     }
+    if let Some(tabs) = el.attr("TabSet").and_then(tab_set) {
+        p.tabs = Some(tabs);
+    }
+}
+
+/// Swing's `TabStop` alignments and leaders as UYAP writes them in `TabSet`.
+pub(crate) const TAB_ALIGNS: [(u8, TabAlign); 5] =
+    [(0, TabAlign::Left), (1, TabAlign::Right), (2, TabAlign::Center), (4, TabAlign::Decimal), (5, TabAlign::Bar)];
+pub(crate) const TAB_LEADERS: [(u8, TabLeader); 4] = [(0, TabLeader::None), (1, TabLeader::Dot), (2, TabLeader::Hyphen), (3, TabLeader::Underscore)];
+
+/// A paragraph's `TabSet` ("36.0:0:0,72.0:1:1"): Swing tab stops, each position (points),
+/// alignment and leader. `None` when any stop is not in that form, so that the losses check
+/// (losses.rs) reports what would be lost instead of the reader guessing.
+pub(crate) fn tab_set(v: &str) -> Option<Vec<TabStop>> {
+    let v = v.trim();
+    if v.is_empty() {
+        return Some(Vec::new());
+    }
+    v.split(',')
+        .take(64)
+        .map(|stop| {
+            let mut parts = stop.trim().split(':');
+            let pos = parts.next()?.trim().parse::<f32>().ok().filter(|p| p.is_finite() && (0.0..=MAX_LENGTH).contains(p))?;
+            let code = |s: Option<&str>| s.map_or(Some(0), |s| s.trim().parse::<u8>().ok());
+            let align = code(parts.next())?;
+            let leader = code(parts.next())?;
+            if parts.next().is_some() {
+                return None;
+            }
+            let align = TAB_ALIGNS.iter().find(|(c, _)| *c == align)?.1;
+            let leader = TAB_LEADERS.iter().find(|(c, _)| *c == leader)?.1;
+            Some(TabStop { pos, align, leader })
+        })
+        .collect()
+}
+
+/// A UYAP list as a paragraph names it: `Bulleted="true" BulletType=…` or `Numbered="true"
+/// NumberType=…`, and `ListId`. Kept as the WordCraft list's name ([`UdfList::name`]), so that
+/// saving writes the same attributes back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct UdfList {
+    pub numbered: bool,
+    /// `BulletType` / `NumberType` as the file has it.
+    pub kind: String,
+    /// `ListId` as the file has it (empty when absent).
+    pub id: String,
+}
+
+/// The bullet and number types UYAP's editor offers that the app also writes for lists made in
+/// the app; other types are read (shown as the nearest list) and written back as the file has them.
+pub(crate) const BULLET_ELLIPSE: &str = "BULLET_TYPE_ELLIPSE";
+pub(crate) const NUMBER_DOT: &str = "NUMBER_TYPE_NUMBER_DOT";
+
+impl UdfList {
+    const PREFIX: &'static str = "udf-list:";
+
+    /// The list a paragraph is in, if any.
+    pub fn of(el: &El) -> Option<UdfList> {
+        let on = |k: &str| el.attr(k).is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
+        let numbered = on("Numbered");
+        if !numbered && !on("Bulleted") {
+            return None;
+        }
+        let kind = el.attr(if numbered { "NumberType" } else { "BulletType" }).map(str::trim).unwrap_or("");
+        let kind = if kind.is_empty() { if numbered { NUMBER_DOT } else { BULLET_ELLIPSE } } else { kind };
+        let id = el.attr("ListId").map(str::trim).unwrap_or("");
+        Some(UdfList { numbered, kind: kind.chars().take(64).collect(), id: id.chars().take(32).collect() })
+    }
+
+    /// The level a paragraph's `ListLevel` names (1 is the first; 0-based levels are not seen).
+    pub fn level(el: &El) -> u8 {
+        el.num("ListLevel").map_or(0, |l| l.clamp(1.0, 9.0) as u8 - 1)
+    }
+
+    pub fn name(&self) -> String {
+        format!("{}{}:{}:{}", Self::PREFIX, if self.numbered { "n" } else { "b" }, self.kind, self.id)
+    }
+
+    pub fn from_name(name: &str) -> Option<UdfList> {
+        let rest = name.strip_prefix(Self::PREFIX)?;
+        let (n, rest) = rest.split_once(':')?;
+        let (kind, id) = rest.rsplit_once(':')?;
+        Some(UdfList { numbered: n == "n", kind: kind.to_string(), id: id.to_string() })
+    }
+
+    /// The nearest WordCraft list for showing it.
+    fn list_kind(&self) -> ListKind {
+        let k = self.kind.to_ascii_uppercase();
+        if !self.numbered {
+            if k.contains("RECT") || k.contains("SQUARE") {
+                ListKind::BulletChar('▪')
+            } else if k.contains("DASH") {
+                ListKind::BulletChar('–')
+            } else {
+                ListKind::Bullet
+            }
+        } else if k.contains("ROMAN") {
+            ListKind::LowerRoman
+        } else if k.contains("LETTER") && k.contains("PAR") {
+            ListKind::LowerLetter
+        } else if k.contains("LETTER") {
+            ListKind::LowerLetterDot
+        } else if k.contains("PAR") {
+            ListKind::NumberedParen
+        } else {
+            ListKind::Numbered
+        }
+    }
 }
 
 /// The largest length (points) taken: indents, picture sizes. Values from a damaged file
@@ -389,6 +500,8 @@ struct Builder<'a> {
     doc: &'a mut Document,
     /// A page break came before the next paragraph.
     page_break: bool,
+    /// The lists made so far: each UDF list (see [`UdfList`]) and its WordCraft `num` id.
+    lists: Vec<(UdfList, u32)>,
 }
 
 impl Builder<'_> {
@@ -417,6 +530,11 @@ impl Builder<'_> {
         if std::mem::take(&mut self.page_break) {
             para.props.page_break_before = Some(true);
         }
+        if let Some(list) = UdfList::of(p)
+            && let Some(num) = self.list(list)
+        {
+            para.props.numbering = Some(NumRef { num, level: UdfList::level(p) });
+        }
         // The paragraph's own style (when it names one other than the document's) and its
         // character attributes are the base of its runs.
         let mut base = CharProps::default();
@@ -441,6 +559,9 @@ impl Builder<'_> {
             let (Some(start), Some(len)) = (r.num("startOffset"), r.num("length")) else { continue };
             let (start, len) = (start.max(0.0) as usize, len.max(0.0) as usize);
             let end = start.saturating_add(len).min(self.text.len());
+            // A boundary inside a character outside the BMP (an emoji is two UTF-16 units)
+            // would cut it into two replacement marks: the run that holds its first half takes it.
+            let (start, end) = (whole_char(self.text, start), whole_char(self.text, end));
             if start >= end || end - start > self.left {
                 continue;
             }
@@ -458,6 +579,20 @@ impl Builder<'_> {
         }
         para.mark = mark.unwrap_or(base);
         para
+    }
+
+    /// The WordCraft list for a UDF list, made the first time it is seen.
+    fn list(&mut self, list: UdfList) -> Option<u32> {
+        if let Some((_, num)) = self.lists.iter().find(|(l, _)| *l == list) {
+            return Some(*num);
+        }
+        if self.lists.len() >= 1024 {
+            return None;
+        }
+        let levels = wordcraft_doc::numbering::levels_for(list.list_kind());
+        let num = self.doc.numbering.try_add_levels(Some(list.name()), levels).ok()?;
+        self.lists.push((list, num));
+        Some(num)
     }
 
     /// A picture: base64 PNG/JPEG/GIF bytes, `width`×`height` points (its own size when absent).
@@ -501,6 +636,8 @@ impl Builder<'_> {
             if spans.len() == cols && sum > 0.0 { spans.iter().map(|s| s / sum * width).collect() } else { vec![width / cols as f32; cols] };
         let mut table = Table::new(1, cols, width);
         table.grid = grid.clone();
+        // UYAP's table name, kept for writing back.
+        table.props.caption = t.attr("tableName").map(|n| n.chars().take(256).collect());
         if !bordered {
             table.props.style = None;
             table.props.borders = Some(Borders::all(Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0 }));
@@ -543,6 +680,13 @@ impl Builder<'_> {
 fn colspan(c: &El) -> usize {
     // A colspan of 1e30 would have the engine make that many cells.
     c.num("colspan").filter(|c| *c > 1.0).map_or(1, |c| c.min(MAX_COLSPAN) as usize)
+}
+
+/// `at`, moved past a low surrogate whose high one is just before it.
+pub(crate) fn whole_char(text: &[u16], at: usize) -> usize {
+    let low = |u: u16| (0xDC00..0xE000).contains(&u);
+    let high = |u: u16| (0xD800..0xDC00).contains(&u);
+    if at > 0 && at < text.len() && low(text[at]) && high(text[at - 1]) { at + 1 } else { at }
 }
 
 /// Appends `s` to the paragraph's text in a run with `props`.

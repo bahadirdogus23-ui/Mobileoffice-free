@@ -59,7 +59,7 @@
     <string name="save_loss_objects">Embedded objects (charts, formulas…)</string>
     <string name="save_loss_pictures">Some pictures</string>
     <string name="save_loss_forms">Form fields and controls</string>
-    <string name="save_loss_formatting">Formatting the format has no place for: lists, tab stops, links, borders, paper other than A4…</string>
+    <string name="save_loss_formatting">Formatting the format has no place for: some list styles, links, borders, paper other than A4…</string>
     <string name="save_loss_signature">The e-signature: it signs the old text, so the saved file will not have it. Sign the document again in UYAP if needed.</string>
     <string name="save_loss_other">Some content (headers and footers, tracked changes…)</string>
     <string name="save_loss_unknown">Could not check what this format keeps: some content may not be saved</string>

@@ -1,11 +1,12 @@
 //! Writes a WordCraft document as a UDF file, the way UYAP's editor writes one (see `udf.rs`).
 //!
 //! The text goes into the CDATA, one `\n` closing each paragraph; each paragraph is a
-//! `<paragraph>` with its alignment, indents and spacing, and each run of text a `<content>`
+//! `<paragraph>` with its alignment, indents, spacing, tab stops and list, and each run of text a `<content>`
 //! (tabs a `<tab>`, pictures an `<image>` over one space) with the run's resolved font, size,
 //! bold, italic, underline, strike-through, raised/lowered position and colours. Offsets and
 //! lengths count UTF-16 units, as the reader reads them. Tables become `<table>` with their
-//! column proportions in `columnSpans`.
+//! column proportions in `columnSpans` and their name in `tableName`. A list read from the file
+//! is written with its own type and `ListId`.
 //!
 //! When the document was opened from a UDF file, that file is the template: every ZIP entry is
 //! copied as it was, in its order, except `content.xml` (written anew in its place) and the
@@ -20,18 +21,27 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 
 use wordcraft_doc::para::{COLUMN_BREAK, LINE_BREAK, OBJ, PAGE_BREAK, Wrap};
-use wordcraft_doc::props::{LineSpacing, Underline, VMerge, VertAlign};
+use wordcraft_doc::props::{LineSpacing, NumRef, TabAlign, Underline, VMerge, VertAlign};
 use wordcraft_doc::resolve::ResolvedChar;
-use wordcraft_doc::{Align, Block, Document, InlineObject, Paragraph, Rgb, StyleSheet, Table, TextColor};
+use wordcraft_doc::section::NumFormat;
+use wordcraft_doc::{Align, Block, Document, InlineObject, Numbering, Paragraph, Rgb, StyleSheet, Table, TextColor};
 
-use super::{A4, CONTENT, El, SIGNATURE, parse_file};
+use super::{A4, BULLET_ELLIPSE, CONTENT, El, NUMBER_DOT, SIGNATURE, TAB_ALIGNS, TAB_LEADERS, UdfList, parse_file};
 use crate::Loss;
 
 /// The document as UDF bytes. `original` is the UDF file it was opened from, if any: its other
 /// entries, page headers and footers, styles and properties are kept (see the module notes).
 pub fn write(doc: &Document, original: Option<&[u8]>) -> Result<Vec<u8>, String> {
     let parsed = original.map(parse_file).transpose()?.map(|(p, _)| p);
-    let mut w = Writer { styles: &doc.styles, media: &doc.media, text: String::new(), units: 0, xml: String::new() };
+    let mut w = Writer {
+        styles: &doc.styles,
+        media: &doc.media,
+        numbering: &doc.numbering,
+        fresh_ids: fresh_list_ids(&doc.numbering),
+        text: String::new(),
+        units: 0,
+        xml: String::new(),
+    };
     w.blocks(&doc.body, 0);
     let body = std::mem::take(&mut w.xml);
 
@@ -190,6 +200,9 @@ fn default_styles(doc: &Document) -> String {
 struct Writer<'a> {
     styles: &'a StyleSheet,
     media: &'a std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>,
+    numbering: &'a Numbering,
+    /// Lists made in the app get `ListId`s from here on, past the ids of the file's own lists.
+    fresh_ids: u64,
     /// The CDATA text so far, and its length in UTF-16 units.
     text: String,
     units: usize,
@@ -318,6 +331,19 @@ impl Writer<'_> {
             {
                 let _ = write!(a, " LineSpacing=\"{}\"", num(m - 1.0));
             }
+            if let Some(tabs) = tab_set(&rp.tabs) {
+                let _ = write!(a, " TabSet=\"{tabs}\"");
+            }
+            if n == 0
+                && let Some(list) = rp.numbering.and_then(|r| list_of(self.numbering, r, self.fresh_ids))
+            {
+                let (on, kind) = if list.numbered { ("Numbered", "NumberType") } else { ("Bulleted", "BulletType") };
+                let _ = write!(a, " {on}=\"true\" {kind}=\"{}\"", esc(&list.kind));
+                if !list.id.is_empty() {
+                    let _ = write!(a, " ListId=\"{}\"", esc(&list.id));
+                }
+                let _ = write!(a, " ListLevel=\"{}\"", rp.numbering.map_or(0, |r| r.level.min(8)) + 1);
+            }
             let _ = write!(a, " family=\"{}\" size=\"{}\"", esc(&mark.font), num(mark.size));
             let mut pieces: Vec<Piece> = Vec::new();
             for item in line.pieces {
@@ -364,14 +390,19 @@ impl Writer<'_> {
         let mut grid = t.grid.clone();
         grid.resize(cols, grid.iter().sum::<f32>() / cols as f32);
         let bordered = !t.props.borders.as_ref().is_some_and(|b| !b.any_visible()) && (t.props.style.is_some() || t.props.borders.is_some());
+        self.xml.push_str("<table");
+        if let Some(name) = &t.props.caption {
+            let _ = write!(self.xml, " tableName=\"{}\"", esc(name));
+        }
         let _ = writeln!(
             self.xml,
-            "<table columnCount=\"{cols}\" columnSpans=\"{}\" border=\"{}\" >",
+            " columnCount=\"{cols}\" columnSpans=\"{}\" border=\"{}\" >",
             spans(&grid).iter().map(u32::to_string).collect::<Vec<_>>().join(","),
             if bordered { "borderCell" } else { "borderNone" }
         );
-        for row in &t.rows {
-            self.xml.push_str("<row>");
+        for (n, row) in t.rows.iter().enumerate() {
+            // As UYAP's editor names its rows.
+            let _ = write!(self.xml, "<row rowName=\"row{}\" rowType=\"dataRow\" >", n + 1);
             for cell in &row.cells {
                 if cell.span() > 1 {
                     let _ = write!(self.xml, "<cell colspan=\"{}\" >", cell.span());
@@ -407,6 +438,44 @@ impl Writer<'_> {
             out.kids = el.kids.iter().map(|k| self.moved(k, original, depth + 1)).collect();
         }
         out
+    }
+}
+
+/// The tab stops as a UDF `TabSet`, or `None` when there are none (or none UDF can hold).
+fn tab_set(tabs: &[wordcraft_doc::props::TabStop]) -> Option<String> {
+    let out: Vec<String> = tabs
+        .iter()
+        .filter(|t| t.align != TabAlign::Clear)
+        .map(|t| {
+            let align = TAB_ALIGNS.iter().find(|(_, a)| *a == t.align).map_or(0, |(c, _)| *c);
+            let leader = TAB_LEADERS.iter().find(|(_, l)| *l == t.leader).map_or(0, |(c, _)| *c);
+            format!("{}:{align}:{leader}", num(t.pos.clamp(0.0, super::MAX_LENGTH)))
+        })
+        .collect();
+    (!out.is_empty()).then(|| out.join(","))
+}
+
+/// The first `ListId` for lists made in the app: past every numeric id of the file's lists.
+fn fresh_list_ids(numbering: &Numbering) -> u64 {
+    numbering.abstracts.iter().filter_map(|a| UdfList::from_name(a.name.as_deref()?)).filter_map(|l| l.id.parse::<u64>().ok()).max().unwrap_or(0)
+}
+
+/// The UDF list a paragraph in list `r` is written in: the file's own list as it was, or for a
+/// list made in the app, a bulleted or "1." numbered one. `None` for no list, and for a list
+/// UDF has no type for (reported by [`unsupported`]).
+fn list_of(numbering: &Numbering, r: NumRef, fresh_ids: u64) -> Option<UdfList> {
+    if r.num == 0 || !numbering.shows_label(r.num, r.level) {
+        return None;
+    }
+    if let Some(list) = numbering.abstract_of(r.num).and_then(|a| UdfList::from_name(a.name.as_deref()?)) {
+        return Some(list);
+    }
+    let level = numbering.level(r.num, r.level.min(8))?;
+    let id = (fresh_ids + u64::from(r.num)).to_string();
+    match level.format {
+        NumFormat::Bullet => Some(UdfList { numbered: false, kind: BULLET_ELLIPSE.into(), id }),
+        NumFormat::Decimal if level.text == format!("%{}.", r.level.min(8) + 1) => Some(UdfList { numbered: true, kind: NUMBER_DOT.into(), id }),
+        _ => None,
     }
 }
 
@@ -542,7 +611,7 @@ fn serialize(el: &El, out: &mut String) {
 /// What the document holds that a UDF file cannot: saving it as UDF leaves these out.
 pub fn unsupported(doc: &Document) -> Vec<Loss> {
     let mut out = Vec::new();
-    let mut walk = Walk { styles: &doc.styles, out: &mut out };
+    let mut walk = Walk { styles: &doc.styles, numbering: &doc.numbering, out: &mut out };
     walk.blocks(&doc.body, 0);
     if !doc.comments.is_empty() {
         out.push(Loss::Comments);
@@ -576,6 +645,7 @@ pub fn unsupported(doc: &Document) -> Vec<Loss> {
 
 struct Walk<'a> {
     styles: &'a StyleSheet,
+    numbering: &'a Numbering,
     out: &'a mut Vec<Loss>,
 }
 
@@ -604,12 +674,16 @@ impl Walk<'_> {
 
     fn paragraph(&mut self, p: &Paragraph) {
         let rp = self.styles.resolve_para(&p.props);
-        // Lists, tab stops, borders and shading, and spacing in points have no UDF attribute.
+        // Borders and shading, and spacing in points have no UDF attribute.
         let spacing = match rp.line_spacing {
             LineSpacing::Multiple(m) => m < 0.995,
             LineSpacing::AtLeast(_) | LineSpacing::Exactly(_) => true,
         };
-        if rp.numbering.is_some() || !rp.tabs.is_empty() || rp.borders.is_some() || rp.shading.is_some() || spacing {
+        // A list UDF has a type for is written (`list_of`); tab stops are, all but a
+        // middle-dot leader.
+        let list = rp.numbering.is_some_and(|r| r.num != 0 && self.numbering.shows_label(r.num, r.level) && list_of(self.numbering, r, 0).is_none());
+        let tabs = rp.tabs.iter().any(|t| t.align != TabAlign::Clear && !TAB_LEADERS.iter().any(|(_, l)| *l == t.leader));
+        if list || tabs || rp.borders.is_some() || rp.shading.is_some() || spacing {
             self.out.push(Loss::Formatting);
         }
         for (_, c) in p.run_ranges() {

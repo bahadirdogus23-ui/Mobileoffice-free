@@ -633,7 +633,7 @@ pub enum WordLoss {
     Forms,
     /// A web page's scripts, style sheets, media and pictures from other files.
     WebContent,
-    /// Formatting the format has no place for (a UDF's lists, tab stops, links…); the text stays.
+    /// Formatting the format has no place for (a UDF's links, borders, some list styles…); the text stays.
     Formatting,
     /// An e-signature (a UDF's): it signs the old text, so saving leaves it out.
     Signature,
@@ -700,7 +700,7 @@ impl WordDocument {
         self.doc().opened_incomplete()
     }
 
-    /// What saving as `file_name` would leave out of the file (for a UDF: lists, links, comments,
+    /// What saving as `file_name` would leave out of the file (for a UDF: some lists, links, comments,
     /// its e-signature…), to tell the person before writing it. Empty for the other formats.
     pub fn save_losses(&self, file_name: String) -> Vec<WordLoss> {
         self.doc().save_losses(&file_name).iter().map(|&l| l.into()).collect()

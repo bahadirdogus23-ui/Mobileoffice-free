@@ -74,16 +74,25 @@ UDF'in parçaları ve e-imza bilgisi yeni belgeye geçer.
   `family`, `size`, `bold`, `italic`, `underline`, `strikethrough`, `superscript`, `subscript`, `foreground`, `background`
   (Java ARGB), `Alignment` (0 sol, 1 orta, 2 sağ, 3 iki yana), `LeftIndent`, `RightIndent`, `FirstLineIndent`,
   `SpaceAbove`, `SpaceBelow` (punto), `LineSpacing` (ek satır oranı); paragrafın `resolver` stili yazı tipini verir.
-  Tablolar (`columnSpans` oranları, `colspan`, `borderNone`), base64 resimler (PNG/JPEG/GIF…), `page-break`, sayfa
-  (`pageFormat` kenar boşlukları, yön, üst/alt bilgi uzaklığı).
+  Sekme durakları (`TabSet="72.0:0:0,283.5:1:1"`: konum, Swing `TabStop` hizası 0 sol/1 sağ/2 orta/4 ondalık/5 çubuk ve
+  dolgusu 0 yok/1 nokta/2 tire/3 alt çizgi; bu biçimde olmayan `TabSet` `Formatting` olarak bildirilir). Listeler
+  (`Bulleted`/`BulletType`, `Numbered`/`NumberType`, `ListId`, `ListLevel` 1'den başlar): her (tür, `ListId`) bir
+  WordCraft listesi olur, adı (`udf-list:b|n:<tür>:<ListId>`) yazarken aynı öznitelikleri geri verir; tanınmayan türler
+  en yakın listeyle gösterilir ama dosyadaki adıyla yazılır. Tablolar (`columnSpans` oranları, `colspan`, `borderNone`,
+  `tableName` tablo başlığında saklanır), base64 resimler (PNG/JPEG/GIF…), `page-break`, sayfa (`pageFormat` kenar
+  boşlukları, yön, üst/alt bilgi uzaklığı). Bir parçanın sınırı bir emojinin (iki UTF-16 birimi) ortasına düşerse emoji
+  bölünmez, ilk parçaya gider.
 - **Yazma** (`udf/write.rs`): her parça çözümlenmiş yazı tipi/boyut/biçimiyle `<content>`, sekme `<tab>`, resim bir
-  boşluk üzerinde `<image>`; satır/sütun/sayfa sonu paragrafı böler (sayfa sonu `<page-break/>`). Asıl dosyanın zip
+  boşluk üzerinde `<image>`; sekme durakları `TabSet`, listeler (dosyanın kendi türü ve `ListId`'si; uygulamada
+  yapılan madde işaretli liste `BULLET_TYPE_ELLIPSE`, "1." numaralı liste `NUMBER_TYPE_NUMBER_DOT`, `ListId` dosyanın
+  listelerininkinden büyük); satırlar `rowName="rowN" rowType="dataRow"`; satır/sütun/sayfa sonu paragrafı böler (sayfa sonu `<page-break/>`). Asıl dosyanın zip
   girdileri aynı sırayla ham kopyalanır, `content.xml` yerinde yeniden yazılır; `sign.sgn` (e-imza) eski metni
   imzaladığı için **bırakılır** ve bu kaydetmeden önce söylenir. `<template>` öznitelikleri, `<properties>` (kenar
   boşlukları güncellenerek), `<styles>` korunur; üst/alt bilgi öğeleri metinleri gövdeden sonra eklenip ofsetleri
   taşınarak aynen yazılır. CDATA içindeki `]]>` bölünür; geçersiz öznitelik adları yazılmaz.
 - **Kaydetmeden önce uyarı**: `WordDocument.saveLosses(name)` (UDF için; diğer biçimlerde boş) belgede UDF'in
-  tutamayacaklarını verir: listeler, sekme durakları, bağlantılar, paragraf kenarlığı/gölgesi, punto cinsinden satır
+  tutamayacaklarını verir: UDF türü olmayan listeler (Romen rakamı, harf, çok düzeyli…), orta nokta dolgulu sekme,
+  bağlantılar, paragraf kenarlığı/gölgesi, punto cinsinden satır
   aralığı, A4 dışı kâğıt, birden çok sayfa düzeni, yüzen resim (`Formatting`); açıklama, dipnot, şekil, nesne, form;
   belgede oluşturulan üst/alt bilgi ve izlenen değişiklikler (`Other`); açılışta okunamayanlar; e-imza (`Signature`).
   Doluysa `WordViewModel.save` yazmadan önce `SaveLossDialog` gösterir ("Yine de kaydet" / "İptal").
@@ -91,11 +100,21 @@ UDF'in parçaları ve e-imza bilgisi yeni belgeye geçer.
   bayt bayt aynı; geçerli XML; aynı zip girdileri ve sıra; UTF-16 ofsetleri (😀); paragraf/karakter biçimi, tablo,
   resim, sayfa, üst bilgi korunması; satır/sayfa sonu; e-imza; liste/bağlantı uyarısı; kurtarma; bozuk UDF'ler açılıyorsa
   kaydedilip yeniden açılır. JVM: `WordDocumentTest.savesAnEditedUdfAsUdf`.
+  `mo-word/src/udf_corpus_tests.rs`: testte üretilen sentetik UDF derlemi (dilekçe: bütün karakter/paragraf biçimleri,
+  sekme durakları, sayfa sonu, üst/alt bilgi; liste: madde işaretli iki düzey, `ListId` ile ayrılan numaralı listeler,
+  bilinmeyen numara türü; tablo: `tableName`, sütun oranları, birleşik hücre, hücre içinde kenarlıksız tablo; resim:
+  PNG/GIF; unicode: emoji, bayrak, birleşik nokta, `]]>`, XML karakterleri; imzalı). Her biri kayıpsız açılır,
+  değiştirilmeden yaz → oku aynı görünür (metin, parçalar, paragraf, liste, sekme, tablo, resim, sayfa), diğer zip
+  girdileri ve üst/alt bilgi metni aynı kalır; ortaya yazı ekleme, kalın aç/kapat ve sona paragraf ekleme sonrası
+  dokunulmayan her paragraf aynı kalır. Hiçbir öğenin göstermediği metin (`Other`) ve okunamayan `TabSet`
+  (`Formatting`) bildirilir.
 - **Kalan / doğrulanmamış**: gerçek UYAP örneği depoda yok; biçim okuyucu ve kamuya açık bilgiyle sentetik örneklerden
   çıkarıldı. UYAP Doküman Editörü'nün yazılan dosyayı açtığı cihazda denenmedi. `page-break` öğe adı, `columnSpans`
   biriminin punto sayılması ve resim genişliğinin punto sayılması okuyucunun varsayımlarıdır. Tablo sütun oranları tam
-  sayıya yuvarlanır (ilk yazımda ±1 punto). Okuyucunun bilmediği öznitelikler (ör. `TabSet`) "üzerine kaydetme"yi kapatır,
-  "Farklı kaydet" ile UDF yine yazılabilir (o biçimler olmadan, uyarıyla).
+  sayıya yuvarlanır (ilk yazımda ±1 punto). `TabSet` biçimi, liste öznitelik adları ve `ListLevel`'in 1'den başlaması da
+  varsayımdır (`ListLevel="0"` ilk düzey okunur, `1` yazılır). `borderCell`/`borderNone` dışındaki kenarlık değerleri ve
+  `dataRow` dışındaki satır türleri `Formatting` olarak bildirilir. Okuyucunun bilmediği öznitelikler "üzerine
+  kaydetme"yi kapatır, "Farklı kaydet" ile UDF yine yazılabilir (o biçimler olmadan, uyarıyla).
 
 ## Hesap tablosu (`SheetViewModel`, yalnızca `.xlsx` ve `.xlsm` üzerine kaydedilir)
 
