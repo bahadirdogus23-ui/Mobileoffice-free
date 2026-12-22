@@ -147,4 +147,43 @@ class SheetDocumentTest {
             assertTrue(pdf.size > 100)
         }
     }
+
+    @Test
+    fun cellLooksLinksAndSheetTabsCrossTheBoundary() {
+        SheetDocument.blank().use { doc ->
+            doc.setInput(0u, 0u, "Fiyat")
+            doc.execute("home.fontSize", """{"range":"A1","size":16}""")
+            doc.execute("home.fontName", """{"range":"A1","name":"Courier New"}""")
+            doc.execute("home.strikethrough", """{"range":"A1","on":true}""")
+            doc.execute("home.orientation", """{"range":"A1","angle":-90}""")
+            doc.execute("home.increaseIndent", """{"range":"A1"}""")
+            doc.execute("home.borders", """{"range":"A1","preset":"bottom","style":"double","color":"#FF0000"}""")
+            val look = doc.cellLooks(0u, 0u, 0u, 1u, 1u)[0]
+            assertEquals(16f, look.fontSize)
+            assertEquals("Courier New", look.fontName)
+            assertTrue(look.strike)
+            assertEquals((-90).toShort(), look.rotation)
+            assertEquals(1.toUByte(), look.indent)
+            assertEquals(6u, look.borderStyles shr 24)
+            assertEquals(0xFFFF0000u, look.bottomColor)
+
+            doc.execute("home.insertSheet", """{"name":"Özet"}""")
+            doc.execute("sheet.tabColor", """{"sheet":1,"color":"#0070C0"}""")
+            doc.execute("sheet.hide", """{"sheet":0}""")
+            val tabs = doc.sheetInfos()
+            assertEquals(listOf("Sheet1", "Özet"), tabs.map { it.name })
+            assertEquals(listOf(true, false), tabs.map { it.hidden })
+            assertEquals(0xFF0070C0u, tabs[1].tabColor)
+            doc.execute("sheet.unhide", """{"sheet":0}""")
+
+            doc.execute("insert.link", """{"sheet":0,"cell":"B2","target":"https://example.org"}""")
+            doc.execute("insert.link", """{"sheet":0,"cell":"B3","target":"'Özet'!C4"}""")
+            val links = doc.links(0u)
+            assertEquals(listOf(1.toUByte(), 0.toUByte()), links.map { it.kind })
+            assertTrue(doc.cellLooks(0u, 1u, 1u, 1u, 1u)[0].link)
+            val place = doc.followLink(links[1].target)
+            assertEquals(listOf(1u, 3u, 2u), listOf(place.sheet, place.row, place.col))
+            assertFailsWith<MoException.Command> { doc.followLink("https://example.org") }
+        }
+    }
 }

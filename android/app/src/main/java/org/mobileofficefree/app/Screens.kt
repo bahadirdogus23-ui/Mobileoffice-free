@@ -86,6 +86,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.material3.OutlinedButton
 import org.json.JSONObject
 import org.mobileofficefree.engine.CellLook
@@ -245,6 +248,10 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
     }
     var sheetMenu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
+    var unhiding by remember { mutableStateOf(false) }
+    var tabColoring by remember { mutableStateOf(false) }
+    // A web or e-mail address the person asked to open: shown first, opened only on "Open".
+    var confirmLink by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val savePdf = rememberLauncherForActivityResult(CreateFile()) { uri -> if (uri != null) vm.exportPdfTo(uri, pdfSetup) }
     val saveTurkishCsv = rememberLauncherForActivityResult(CreateFile()) { uri -> if (uri != null) vm.saveTurkishCsvTo(uri) }
@@ -524,6 +531,23 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
+                // The selected cell has a link: one tap goes there (a place in the workbook) or asks
+                // to open the address (web or e-mail); nothing opens without it.
+                val link = state.links.firstOrNull { it.row.toInt() == state.selectedRow && it.col.toInt() == state.selectedCol }
+                if (link != null && !cellEditing && !formulaFocused) {
+                    BadoButton(
+                        stringResource(R.string.link_open),
+                        onClick = {
+                            when {
+                                link.kind.toInt() == 0 -> vm.followLink(link.target)
+                                link.kind.toInt() == 1 && linkOpensOutside(link.target) -> confirmLink = link.target.trim()
+                                else -> vm.linkNotOpened(noApp = false)
+                            }
+                        },
+                        icon = BadoIcons.OpenWith,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+                    )
+                }
                 // Full screen: the one way back besides Back, over the grid's corner.
                 if (fullScreen) {
                     BadoIconButton(
@@ -560,7 +584,13 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             itemsIndexed(state.sheetNames) { i, name ->
-                                SheetTab(name, selected = i == state.sheet, hidden = state.hiddenSheets.getOrElse(i) { false }, onClick = { vm.selectSheet(i) })
+                                SheetTab(
+                                    name,
+                                    selected = i == state.sheet,
+                                    hidden = state.hiddenSheets.getOrElse(i) { false },
+                                    tabColor = state.tabColors.getOrElse(i) { 0 },
+                                    onClick = { vm.selectSheet(i) },
+                                )
                             }
                         }
                         vm.selectionStats?.takeIf { it.worthShowing() }?.let { stats ->
@@ -594,6 +624,46 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.sheet_rename)) }, onClick = {
                                     sheetMenu = false
                                     renaming = state.sheetNames.getOrElse(state.sheet) { "" }
+                                })
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.sheet_move_left)) },
+                                    enabled = sheetMoveTarget(state.sheet, state.sheetNames.size, left = true) != null,
+                                    onClick = {
+                                        sheetMenu = false
+                                        vm.moveSheet(left = true)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.sheet_move_right)) },
+                                    enabled = sheetMoveTarget(state.sheet, state.sheetNames.size, left = false) != null,
+                                    onClick = {
+                                        sheetMenu = false
+                                        vm.moveSheet(left = false)
+                                    },
+                                )
+                                DropdownMenuItem(text = { Text(stringResource(R.string.sheet_duplicate)) }, onClick = {
+                                    sheetMenu = false
+                                    vm.duplicateSheet()
+                                })
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.sheet_hide)) },
+                                    enabled = canHideSheet(state.sheet, state.hiddenSheets),
+                                    onClick = {
+                                        sheetMenu = false
+                                        vm.hideSheet()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.sheet_unhide)) },
+                                    enabled = state.hiddenSheets.any { it },
+                                    onClick = {
+                                        sheetMenu = false
+                                        unhiding = true
+                                    },
+                                )
+                                DropdownMenuItem(text = { Text(stringResource(R.string.sheet_tab_color)) }, onClick = {
+                                    sheetMenu = false
+                                    tabColoring = true
                                 })
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.sheet_delete)) },
@@ -676,6 +746,82 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
             dismissButton = { TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+    if (unhiding) {
+        AlertDialog(
+            onDismissRequest = { unhiding = false },
+            title = { Text(stringResource(R.string.sheet_unhide_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    state.sheetNames.forEachIndexed { i, name ->
+                        if (state.hiddenSheets.getOrElse(i) { false }) {
+                            ListItem(
+                                headlineContent = { Text(name) },
+                                modifier = Modifier.clickable(role = Role.Button) {
+                                    unhiding = false
+                                    vm.unhideSheet(i)
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { unhiding = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    if (tabColoring) {
+        AlertDialog(
+            onDismissRequest = { tabColoring = false },
+            title = { Text(stringResource(R.string.sheet_tab_color)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (line in TAB_COLORS.chunked(5)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            for (hex in line) {
+                                Box(
+                                    Modifier.size(36.dp).clip(CircleShape).background(Color(android.graphics.Color.parseColor(hex)))
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                        .clickable(role = Role.Button) {
+                                            tabColoring = false
+                                            vm.setTabColor(hex)
+                                        }
+                                        .described(stringResource(R.string.a11y_color_n, TAB_COLORS.indexOf(hex) + 1)),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    tabColoring = false
+                    vm.setTabColor("none")
+                }) { Text(stringResource(R.string.sheet_tab_color_none)) }
+            },
+            dismissButton = { TextButton(onClick = { tabColoring = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    confirmLink?.let { address ->
+        AlertDialog(
+            onDismissRequest = { confirmLink = null },
+            title = { Text(stringResource(R.string.link_open_confirm_title)) },
+            text = { Text(stringResource(R.string.link_open_confirm_body, address)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLink = null
+                    // Only http, https and mailto get here; the phone's browser or mail app opens it.
+                    if (linkOpensOutside(address)) {
+                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(address))
+                        try {
+                            context.startActivity(intent)
+                        } catch (e: android.content.ActivityNotFoundException) {
+                            vm.linkNotOpened(noApp = true)
+                        }
+                    }
+                }) { Text(stringResource(R.string.link_open_go)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmLink = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -713,6 +859,9 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
     if (formatSheet) CellFormatSheet(vm, look, onDismiss = { formatSheet = false })
     var fillMenu by remember { mutableStateOf(false) }
     var borderMenu by remember { mutableStateOf(false) }
+    // The border line and colour last picked (GridCraft's home.borders `style` and `color`).
+    var borderStyle by rememberSaveable { mutableStateOf("thin") }
+    var borderColor by rememberSaveable { mutableStateOf("auto") }
     // The tools in groups, as Office's phone app shows them, now in one strip: the group's name
     // (a menu of the five) stays at the start, undo, redo and the group's tools scroll beside it.
     val groups = listOf(R.string.sheet_tab_format, R.string.sheet_tab_insert, R.string.sheet_tab_edit, R.string.sheet_tab_data, R.string.sheet_tab_lines)
@@ -749,6 +898,42 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                     Tool(stringResource(R.string.glyph_bold), R.string.tool_bold, on = look?.bold == true, weight = FontWeight.Bold) { vm.format("home.bold", JSONObject().put("on", look?.bold != true)) }
                     Tool(stringResource(R.string.glyph_italic), R.string.tool_italic, on = look?.italic == true, style = FontStyle.Italic) { vm.format("home.italic", JSONObject().put("on", look?.italic != true)) }
                     Tool(stringResource(R.string.glyph_underline), R.string.tool_underline, on = look?.underline == true, decoration = TextDecoration.Underline) { vm.format("home.underline", JSONObject().put("on", look?.underline != true)) }
+                    Tool("ab", R.string.tool_strike, on = look?.strike == true, glyphSize = 16, decoration = TextDecoration.LineThrough) { vm.format("home.strikethrough", JSONObject().put("on", look?.strike != true)) }
+                    // The font and its size, as the file names them, each from a short list.
+                    Box {
+                        var faceMenu by remember { mutableStateOf(false) }
+                        val face = look?.fontName?.takeIf { it.isNotBlank() } ?: "Calibri"
+                        TextButton(
+                            onClick = { faceMenu = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.described(stringResource(R.string.a11y_font_face_now, face)),
+                        ) { Text(face, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 96.dp)) }
+                        DropdownMenu(expanded = faceMenu, onDismissRequest = { faceMenu = false }) {
+                            for (name in FONT_FACES) {
+                                BadoMenuItem(name, checked = name.equals(face, ignoreCase = true), onClick = {
+                                    faceMenu = false
+                                    vm.format("home.fontName", JSONObject().put("name", name))
+                                })
+                            }
+                        }
+                    }
+                    Box {
+                        var sizeMenu by remember { mutableStateOf(false) }
+                        val sizeText = fontSizeLabel(look?.fontSize ?: 11f, vm.turkish)
+                        TextButton(
+                            onClick = { sizeMenu = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.described(stringResource(R.string.a11y_font_size_now, sizeText)),
+                        ) { Text(sizeText) }
+                        DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
+                            for (pt in FONT_SIZES) {
+                                BadoMenuItem(pt.toString(), checked = look?.fontSize == pt.toFloat(), onClick = {
+                                    sizeMenu = false
+                                    vm.format("home.fontSize", JSONObject().put("size", pt))
+                                })
+                            }
+                        }
+                    }
                     Box {
                         Tool("🎨", R.string.tool_fill, glyphSize = 18) { fillMenu = true }
                         DropdownMenu(expanded = fillMenu, onDismissRequest = { fillMenu = false }) {
@@ -766,8 +951,36 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                             for ((label, preset) in BORDERS) {
                                 DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
                                     borderMenu = false
-                                    vm.format("home.borders", JSONObject().put("preset", preset))
+                                    vm.format("home.borders", JSONObject().put("preset", preset).put("style", borderStyle).put("color", borderColor))
                                 })
+                            }
+                            // The line and colour the borders above are drawn with; picking one keeps the menu open.
+                            HorizontalDivider()
+                            Text(
+                                stringResource(R.string.border_line_style),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                            for ((label, style) in BORDER_STYLES) {
+                                BadoMenuItem(stringResource(label), checked = borderStyle == style, onClick = { borderStyle = style })
+                            }
+                            HorizontalDivider()
+                            Text(
+                                stringResource(R.string.border_line_color),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for ((i, hex) in BORDER_COLORS.withIndex()) {
+                                    val picked = borderColor == hex
+                                    Box(
+                                        Modifier.size(28.dp).clip(CircleShape)
+                                            .background(if (hex == "auto") Color.Black else Color(android.graphics.Color.parseColor(hex)))
+                                            .border(if (picked) 3.dp else 1.dp, if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
+                                            .selectable(selected = picked, role = Role.RadioButton) { borderColor = hex }
+                                            .described(if (hex == "auto") stringResource(R.string.border_color_automatic) else stringResource(R.string.a11y_color_n, i)),
+                                    )
+                                }
                             }
                         }
                     }
@@ -779,6 +992,8 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                     Tool("⇤", R.string.tool_left, on = look?.align?.toInt() == 1) { vm.format("home.alignLeft") }
                     Tool("≡", R.string.tool_center, on = look?.align?.toInt() == 2) { vm.format("home.alignCenter") }
                     Tool("⇥", R.string.tool_right, on = look?.align?.toInt() == 3) { vm.format("home.alignRight") }
+                    Tool("←≡", R.string.tool_indent_less, glyphSize = 15) { vm.format("home.decreaseIndent") }
+                    Tool("≡→", R.string.tool_indent_more, glyphSize = 15) { vm.format("home.increaseIndent") }
                     Tool("₺", R.string.tool_currency) { vm.format("home.accounting", JSONObject().put("symbol", "₺")) }
                     Tool("%", R.string.tool_percent) { vm.format("home.percent") }
                     Tool(",0→", R.string.tool_more_decimals, glyphSize = 15) { vm.format("home.increaseDecimal") }
@@ -896,6 +1111,51 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                         }
                     }
                     Box {
+                        var linkDialog by remember { mutableStateOf(false) }
+                        BadoToolButton(stringResource(R.string.link_insert), onClick = { linkDialog = true }, icon = BadoIcons.Attach)
+                        if (linkDialog) {
+                            val existing = vm.selectedLink()
+                            var target by remember { mutableStateOf(existing?.target.orEmpty()) }
+                            var shown by remember { mutableStateOf("") }
+                            AlertDialog(
+                                onDismissRequest = { linkDialog = false },
+                                title = { Text(stringResource(R.string.link_insert)) },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = target,
+                                            onValueChange = { target = it },
+                                            singleLine = true,
+                                            label = { Text(stringResource(R.string.link_address)) },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        OutlinedTextField(
+                                            value = shown,
+                                            onValueChange = { shown = it },
+                                            singleLine = true,
+                                            label = { Text(stringResource(R.string.link_text)) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        if (existing != null) {
+                                            TextButton(onClick = {
+                                                linkDialog = false
+                                                vm.removeLink()
+                                            }) { Text(stringResource(R.string.link_remove)) }
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(enabled = target.isNotBlank(), onClick = {
+                                        linkDialog = false
+                                        vm.saveLink(target, shown)
+                                    }) { Text(stringResource(R.string.apply)) }
+                                },
+                                dismissButton = { TextButton(onClick = { linkDialog = false }) { Text(stringResource(R.string.cancel)) } },
+                            )
+                        }
+                    }
+                    Box {
                         var listDialog by remember { mutableStateOf(false) }
                         BadoToolButton(stringResource(R.string.dropdown_list), onClick = { listDialog = true }, icon = BadoIcons.List)
                         if (listDialog) {
@@ -981,6 +1241,38 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
         }
     }
 }
+
+/** Fonts offered: Office's common ones (the first four are drawn by shipped look-alikes). */
+private val FONT_FACES = listOf("Calibri", "Cambria", "Arial", "Times New Roman", "Verdana", "Georgia", "Courier New")
+
+/** Font sizes offered, in points. */
+private val FONT_SIZES = listOf(8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72)
+
+/** Border lines offered (GridCraft's home.borders `style`). */
+private val BORDER_STYLES = listOf(
+    R.string.border_style_thin to "thin",
+    R.string.border_style_medium to "medium",
+    R.string.border_style_thick to "thick",
+    R.string.border_style_dashed to "dashed",
+    R.string.border_style_dotted to "dotted",
+    R.string.border_style_double to "double",
+)
+
+/** Border colours offered: automatic (black), then a few of Office's standard colours. */
+private val BORDER_COLORS = listOf("auto", "#C00000", "#0070C0", "#00B050", "#7F7F7F")
+
+/** Tab colours offered: Office's standard colours. */
+private val TAB_COLORS = listOf("#C00000", "#FF0000", "#FFC000", "#FFFF00", "#92D050", "#00B050", "#00B0F0", "#0070C0", "#002060", "#7030A0")
+
+/** Text directions offered: a label, GridCraft's home.orientation `angle`, and the rotation it gives. */
+private val TEXT_DIRECTIONS: List<Triple<Int, Any, Int>> = listOf(
+    Triple(R.string.text_dir_horizontal, 0, 0),
+    Triple(R.string.text_dir_up_45, 45, 45),
+    Triple(R.string.text_dir_down_45, -45, -45),
+    Triple(R.string.text_dir_up, 90, 90),
+    Triple(R.string.text_dir_down, -90, -90),
+    Triple(R.string.text_dir_vertical, "vertical", 255),
+)
 
 /** Border presets offered (GridCraft's home.borders). */
 private val BORDERS = listOf(
@@ -1230,7 +1522,7 @@ private fun FormulaAssist(value: TextFieldValue, onValue: (TextFieldValue) -> Un
 
 /** A sheet's tab in the bottom row: a soft tile when it is the one shown. */
 @Composable
-private fun SheetTab(name: String, selected: Boolean, hidden: Boolean, onClick: () -> Unit) {
+private fun SheetTab(name: String, selected: Boolean, hidden: Boolean, tabColor: Int, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     // A hidden sheet (Excel shows it only under "Unhide"): its tab is pale, in italics, with a crossed eye.
     val hiddenLabel = stringResource(R.string.sheet_hidden_tab, name)
@@ -1241,6 +1533,17 @@ private fun SheetTab(name: String, selected: Boolean, hidden: Boolean, onClick: 
             .background(if (selected) colors.secondaryContainer else Color.Transparent)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .then(if (hidden) Modifier.described(hiddenLabel) else Modifier)
+            // The tab's own colour (Excel's Tab Color), as a band along its foot.
+            .then(
+                if (tabColor != 0) {
+                    Modifier.drawBehind {
+                        val band = 3.dp.toPx()
+                        drawRect(Color(tabColor), topLeft = Offset(0f, size.height - band), size = Size(size.width, band))
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1583,6 +1886,16 @@ private fun CellFormatSheet(vm: SheetViewModel, look: CellLook?, onDismiss: () -
                             .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                             .clickable(role = Role.Button) { vm.format("home.fontColor", JSONObject().put("color", hex)) }
                             .described(stringResource(R.string.a11y_color_n, FONT_COLORS.indexOf(hex) + 1)),
+                    )
+                }
+            }
+            Text(stringResource(R.string.text_direction), style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((label, angle, rotation) in TEXT_DIRECTIONS) {
+                    FilterChip(
+                        selected = (look?.rotation?.toInt() ?: 0) == rotation,
+                        onClick = { vm.format("home.orientation", JSONObject().put("angle", angle)) },
+                        label = { Text(stringResource(label)) },
                     )
                 }
             }

@@ -104,7 +104,7 @@ fn formats_cells_and_inserts_rows_through_commands() {
     assert!(doc.execute("cell.get", r#"{"cell":"A3"}"#).unwrap().contains("SUM(A2,10.5)"));
     assert!(looks[0].bold && looks[0].align == 2);
     assert_eq!(looks[0].fill, 0xFFFF_FF00);
-    assert_eq!(looks[1], CellLook { align: 3, ..CellLook::default() });
+    assert_eq!(looks[1], CellLook { align: 3, font_size: 11.0, font_name: "Calibri".into(), ..CellLook::default() });
     // A row inserted above the number moves it down a row.
     doc.execute("home.insertRows", r#"{"rows":"2:2"}"#).unwrap();
     assert_eq!(doc.cell_texts(0, 1, 0, 2, 1).unwrap()[0], "");
