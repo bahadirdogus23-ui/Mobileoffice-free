@@ -78,6 +78,28 @@ data class SheetUiState(
     val charts: List<org.mobileofficefree.engine.SheetChartBox> = emptyList(),
     /** Notes and comments on this sheet's cells. */
     val notes: List<org.mobileofficefree.engine.SheetNote> = emptyList(),
+    /** Which sheets are hidden, in tab order (their tabs are marked). */
+    val hiddenSheets: List<Boolean> = emptyList(),
+    /** The selected cell's validation input message (Data Validation › Input Message), if any. */
+    val inputTitle: String = "",
+    val inputMessage: String = "",
+    /** The error the selected cell shows, as the engine names it ("#DIV/0!"); null for none. */
+    val cellError: String? = null,
+)
+
+/** The sort dialog's subject: the cells ([block]) and the texts of their first two rows. */
+internal class SortTarget(val block: SheetBlock, val firstRow: List<String>, val secondRow: List<String>)
+
+/** The validation dialog's subject: the selected cells and the rule of the first one (null: none). */
+internal class ValidationTarget(val range: String, val rule: org.mobileofficefree.engine.SheetValidationRule?)
+
+/** What the formula bar shows about one cell, read together on the engine thread. */
+private class CellDetails(
+    val editText: String,
+    val choices: List<String>,
+    val inputTitle: String,
+    val inputMessage: String,
+    val cellError: String?,
 )
 
 sealed interface Screen {
@@ -213,6 +235,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The notes and figures of the workbook being left (another opens, or none). */
     private fun forgetWorkbookNotes() {
+        forgetDataTools()
         fileNotes = emptyList()
         statsJob?.cancel()
         selectionStats = null
@@ -584,17 +607,24 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     fun selectCell(row: Int, col: Int) {
         val current = (screen as? Screen.Sheet)?.state ?: return
         val owner = doc ?: return
-        screen = Screen.Sheet(current.copy(selectedRow = row, selectedCol = col, endRow = row, endCol = col, choices = emptyList(), wholeLine = false))
+        screen = Screen.Sheet(current.copy(selectedRow = row, selectedCol = col, endRow = row, endCol = col, choices = emptyList(), wholeLine = false, inputTitle = "", inputMessage = "", cellError = null))
         refreshSelectionStats()
         viewModelScope.launch {
-            val (edit, choices) = withContext(engine) {
+            val details = withContext(engine) {
                 if (doc !== owner) return@withContext null
-                val d = owner
-                d.editText(current.sheet.toUInt(), row.toUInt(), col.toUInt()) to runCatching { d.listChoices(row.toUInt(), col.toUInt()) }.getOrDefault(emptyList())
+                cellDetails(owner, current.sheet, row, col)
             } ?: return@launch
             val now = (screen as? Screen.Sheet)?.state ?: return@launch
             if (doc === owner && now.sheet == current.sheet && now.selectedRow == row && now.selectedCol == col) {
-                screen = Screen.Sheet(now.copy(editText = edit, choices = choices))
+                screen = Screen.Sheet(
+                    now.copy(
+                        editText = details.editText,
+                        choices = details.choices,
+                        inputTitle = details.inputTitle,
+                        inputMessage = details.inputMessage,
+                        cellError = details.cellError,
+                    ),
+                )
             }
         }
     }
@@ -636,7 +666,27 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     /** Enters [input] (a value or =formula) in the selected cell through GridCraft's `cell.set`. */
     fun commitCell(input: String) {
         val current = (screen as? Screen.Sheet)?.state ?: return
-        edit { d -> d.setInput(current.selectedRow.toUInt(), current.selectedCol.toUInt(), input) }
+        val owner = doc ?: return
+        val row = current.selectedRow.toUInt()
+        val col = current.selectedCol.toUInt()
+        if (input.isEmpty()) {
+            edit { d -> d.setInput(row, col, input) }
+            return
+        }
+        viewModelScope.launch {
+            // The cell's validation rule (Data Validation): Stop refuses the value, as in Excel;
+            // a warning or a note enters it and says why it does not fit.
+            val refusal = withContext(engine) {
+                if (doc !== owner) null else runCatching { owner.validateInput(row, col, input) }.getOrNull()
+            }
+            if (doc !== owner) return@launch
+            if (refusal != null) {
+                val why = refusal.message.ifBlank { text(R.string.validation_default_error) }
+                message = text(if (refusal.stop) R.string.validation_refused else R.string.validation_warned, why)
+                if (refusal.stop) return@launch
+            }
+            edit { d -> d.setInput(row, col, input) }
+        }
     }
 
     /**
@@ -889,10 +939,13 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         edit { d -> d.execute(id, JSONObject().put(if (rows) "rows" else "cols", range).toString()) }
     }
 
-    /** Sorts the table by the selected column. */
+    /** Sorts the table around the selected cell (its current region) by the selected column. */
     fun sort(ascending: Boolean) {
         val current = (screen as? Screen.Sheet)?.state ?: return
-        edit { d -> d.sortColumn(current.selectedCol.toUInt(), ascending) }
+        val none = text(R.string.sort_nothing)
+        edit { d ->
+            if (!d.sortColumn(current.selectedRow.toUInt(), current.selectedCol.toUInt(), ascending)) viewModelScope.launch { message = none }
+        }
     }
 
     /** Find: the cells found, which one is shown, and a counter the grid scrolls on. */
@@ -903,10 +956,14 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     var reveal by mutableStateOf(0)
         private set
 
+    /** How Find and Replace look (case, whole cell, formulas, every sheet). */
+    var findOptions by mutableStateOf(org.mobileofficefree.engine.SheetFindOptions(matchCase = false, wholeCell = false, formulas = false, workbook = true))
+
     fun find(query: String) {
         val d = doc ?: return
+        val options = findOptions
         viewModelScope.launch {
-            val hits = withContext(engine) { runCatching { d.findCells(query) }.getOrDefault(emptyList()) }
+            val hits = withContext(engine) { runCatching { d.findCellsWith(query, options) }.getOrDefault(emptyList()) }
             findHits = hits
             findIndex = -1
             if (hits.isNotEmpty()) showHit(0)
@@ -958,8 +1015,9 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Replaces [find] with [with] in every typed cell and tells how many changed. */
     fun replaceAll(find: String, with: String) {
+        val options = findOptions
         edit { d ->
-            val n = d.replaceAll(find, with).toInt()
+            val n = d.replaceAllWith(find, with, options).toInt()
             val text = getApplication<Application>().resources.getQuantityString(R.plurals.replaced, n, n)
             viewModelScope.launch {
                 message = text
@@ -1006,12 +1064,357 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Shows only the rows whose filtered column meets a condition ([ruleJson]: see [filterRuleJson]). */
+    fun applyFilterRule(ruleJson: String) {
+        val col = filterColumn
+        filterValues = null
+        edit { d ->
+            d.filterRule(col.toUInt(), ruleJson)
+            val on = d.hasFilter()
+            viewModelScope.launch { hasFilter = on }
+        }
+    }
+
     fun removeFilter() {
         filterValues = null
         edit { d ->
             d.removeFilter()
             viewModelScope.launch { hasFilter = false }
         }
+    }
+
+    // ---------------------------------------------------------------- data tools (SheetDataSheets.kt)
+
+    /** The sort dialog's subject while it is open: the cells and the texts of their first two rows. */
+    internal var sortTarget by mutableStateOf<SortTarget?>(null)
+        private set
+
+    /** Opens the sort dialog for the selected block, or the table around the selected cell. */
+    fun openSort() {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val owner = doc ?: return
+        val b = selectionBounds(current)
+        val selection = SheetBlock(b[0], b[1], b[2], b[3])
+        viewModelScope.launch {
+            val target = withContext(engine) {
+                if (doc !== owner) return@withContext null
+                runCatching {
+                    val region = SheetBlock.of(owner.currentRegion(current.selectedRow.toUInt(), current.selectedCol.toUInt()).map { it.toInt() }) ?: selection
+                    val block = sortBlock(selection, region)
+                    val width = (block.right - block.left + 1).coerceAtMost(200)
+                    val rows = owner.cellTexts(current.sheet.toUInt(), block.top.toUInt(), block.left.toUInt(), minOf(2, block.rows).toUInt(), width.toUInt())
+                    SortTarget(block, rows.take(width), rows.drop(width).take(width))
+                }.getOrNull()
+            } ?: return@launch
+            if (doc !== owner) return@launch
+            if (target.block.rows < 2) {
+                message = text(R.string.sort_nothing)
+                return@launch
+            }
+            sortTarget = target
+        }
+    }
+
+    fun closeSort() {
+        sortTarget = null
+    }
+
+    /** Sorts the dialog's cells by [levels]; [header] keeps their first row on top. */
+    internal fun applySort(levels: List<SortLevel>, header: Boolean) {
+        val target = sortTarget ?: return
+        sortTarget = null
+        val keys = usableLevels(levels, target.block).map { org.mobileofficefree.engine.SheetSortKey(it.col.toUInt(), it.descending) }
+        if (keys.isEmpty()) return
+        edit { d -> d.sortRange(target.block.a1, header, keys) }
+    }
+
+    /** Whether Paste Special has something: cells copied from this workbook. */
+    private val canPasteSpecial: Boolean get() = copiedText != null && copiedFrom != null && copiedFrom === doc
+
+    /** True when Paste Special can open; otherwise says to copy cells of this workbook first. */
+    fun pasteSpecialReady(): Boolean {
+        if (!canPasteSpecial) message = text(R.string.paste_special_copy_first)
+        return canPasteSpecial
+    }
+
+    /** Pastes what was copied in this workbook into the selection, as [paramsJson] says (see [pasteSpecialJson]). */
+    fun pasteSpecial(paramsJson: String) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        if (!canPasteSpecial) return
+        val range = formatRange(current)
+        edit { d ->
+            // The engine pastes at its own selection: the cells chosen here (no undo step).
+            d.execute("selection.set", JSONObject().put("range", range).toString())
+            d.execute("edit.pasteSpecial", paramsJson)
+        }
+    }
+
+    /** True after the format painter picked up the selection's look: the next cell tapped gets it. */
+    var painting by mutableStateOf(false)
+        private set
+
+    /** Excel's Format Painter: picks up how the selection looks. */
+    fun pickFormat() {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val owner = doc ?: return
+        val range = formatRange(current)
+        viewModelScope.launch {
+            val picked = withContext(engine) {
+                if (doc !== owner) return@withContext false
+                runCatching {
+                    owner.execute("selection.set", JSONObject().put("range", range).toString())
+                    owner.execute("edit.formatPainter", "{}")
+                }.isSuccess
+            }
+            if (picked && doc === owner) {
+                painting = true
+                message = text(R.string.painter_hint)
+            }
+        }
+    }
+
+    fun cancelPainting() {
+        painting = false
+    }
+
+    /** Gives cell (`row`, `col`) (and the cells after it, as large as the source) the picked-up look. Returns true when one was waiting. */
+    fun paintAt(row: Int, col: Int): Boolean {
+        if (!painting) return false
+        painting = false
+        val at = cellName(row, col)
+        edit { d -> d.execute("edit.formatPainter", JSONObject().put("apply", at).toString()) }
+        return true
+    }
+
+    /** Excel's Series: fills the selection (or, from one cell, up to the stop value) with a series. */
+    internal fun fillSeries(form: SeriesForm) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val b = selectionBounds(current)
+        val block = seriesBlock(SheetBlock(b[0], b[1], b[2], b[3]), form)
+        if (block == null) {
+            message = text(R.string.series_need_stop)
+            return
+        }
+        val badStep = text(R.string.series_bad_step)
+        edit { d ->
+            val step = d.engineValue(form.step).toDoubleOrNull()
+            val stop = form.stop.takeIf { it.isNotBlank() }?.let { d.engineValue(it).toDoubleOrNull() ?: error(badStep) }
+            d.execute("edit.fillSeries", fillSeriesJson(block.a1, form, step, stop) ?: error(badStep))
+        }
+    }
+
+    /** The selected cell's validation rule while its dialog is open (null: the cell has none yet). */
+    internal var validationDialog by mutableStateOf<ValidationTarget?>(null)
+        private set
+
+    fun openValidation() {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val owner = doc ?: return
+        val range = formatRange(current)
+        viewModelScope.launch {
+            val rule = withContext(engine) {
+                if (doc !== owner) return@withContext null
+                runCatching { owner.validationAt(current.selectedRow.toUInt(), current.selectedCol.toUInt()) }.getOrNull()
+            }
+            if (doc !== owner) return@launch
+            validationDialog = ValidationTarget(range, rule)
+        }
+    }
+
+    fun closeValidation() {
+        validationDialog = null
+    }
+
+    /** Gives the selected cells the rule [form] (replacing any they have). */
+    internal fun applyValidation(form: ValidationForm) {
+        val dialog = validationDialog ?: return
+        validationDialog = null
+        edit { d -> d.execute("data.validation", validationJson(dialog.range, form) { d.engineValue(it) }) }
+    }
+
+    /** Takes the validation rule off the selected cells. */
+    fun clearValidation() {
+        val dialog = validationDialog ?: return
+        validationDialog = null
+        edit { d -> d.execute("data.validation", JSONObject().put("range", dialog.range).put("clear", true).toString()) }
+    }
+
+    /** The shown sheet's conditional formatting rules while their list is open. */
+    internal var cfRules by mutableStateOf<List<CfRuleInfo>?>(null)
+        private set
+
+    fun openCfRules() {
+        val owner = doc ?: return
+        viewModelScope.launch {
+            val rules = withContext(engine) { if (doc === owner) readCfRules(owner) else null } ?: return@launch
+            if (doc === owner) cfRules = rules
+        }
+    }
+
+    fun closeCfRules() {
+        cfRules = null
+    }
+
+    /** Runs on the engine thread: the active sheet's rules from `home.manageRules` (a read). */
+    private fun readCfRules(d: SheetDocument): List<CfRuleInfo> = runCatching {
+        val list = JSONObject(d.execute("home.manageRules", "{}")).optJSONArray("rules") ?: return@runCatching emptyList()
+        (0 until list.length()).mapNotNull { i -> list.optJSONObject(i)?.let { cfRuleInfo(i, it) } }
+    }.getOrDefault(emptyList())
+
+    /** One rule of `home.manageRules`' list: its ranges and the engine's rule ({"CellIs": {...}}). */
+    private fun cfRuleInfo(index: Int, o: JSONObject): CfRuleInfo? {
+        val ranges = o.optJSONArray("ranges")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        val rule = o.optJSONObject("rule") ?: return null
+        val kind = rule.keys().asSequence().firstOrNull() ?: return null
+        val body = rule.optJSONObject(kind) ?: JSONObject()
+        val values = when (kind) {
+            "CellIs" -> listOfNotNull(body.optString("a").takeIf { it.isNotEmpty() }, body.optString("b").takeIf { it.isNotEmpty() && !body.isNull("b") })
+            "ContainsText", "NotContainsText", "BeginsWith", "EndsWith" -> listOf(body.optString("text"))
+            "Expression" -> listOf("=" + body.optString("formula"))
+            "Top10" -> listOf(if (body.optBoolean("bottom")) "bottom" else "top", body.optInt("rank", 10).toString())
+            "AboveAverage" -> listOf(if (body.optBoolean("below")) "below" else "above")
+            else -> emptyList()
+        }
+        return CfRuleInfo(index, kind, ranges, operator = body.optString("op").takeIf { kind == "CellIs" && it.isNotEmpty() }, values = values)
+    }
+
+    /** Runs [op] on the rules, then reads the list again. */
+    private fun cfEdit(op: (SheetDocument) -> Unit) = edit { d ->
+        op(d)
+        val rules = readCfRules(d)
+        viewModelScope.launch { if (doc === d && cfRules != null) cfRules = rules }
+    }
+
+    fun deleteCfRule(index: Int) = cfEdit { d -> d.execute("home.manageRules", JSONObject().put("delete", index).toString()) }
+
+    /** Moves rule [index] up the list (it then goes before the one above it), or down. */
+    fun moveCfRule(index: Int, up: Boolean) = cfEdit { d -> d.execute("home.manageRules", JSONObject().put(if (up) "moveUp" else "moveDown", index).toString()) }
+
+    /**
+     * Adds a rule of [kind] on the selection, or, with [replacing], puts it in that rule's place
+     * on that rule's cells. Typed values are read the person's way (see `engineValue`).
+     */
+    internal fun saveCfRule(kind: CfKind, value: String, value2: String, count: Int, preset: String, replacing: CfRuleInfo?) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val range = replacing?.ranges?.joinToString(",") ?: formatRange(current)
+        cfEdit { d ->
+            val compare = kind.operator != null
+            val rule = cfRuleJson(
+                kind,
+                if (compare) d.engineValue(value) else value,
+                if (compare && value2.isNotBlank()) d.engineValue(value2) else value2,
+                count,
+                preset,
+            ) ?: return@cfEdit
+            if (replacing != null) d.execute("home.manageRules", JSONObject().put("delete", replacing.index).toString())
+            d.execute("home.conditionalFormat", JSONObject().put("range", range).put("rule", JSONObject(rule)).toString())
+            // New rules go first; the edited one goes back to its place.
+            if (replacing != null) for (k in cfMoveBack(replacing.index)) d.execute("home.manageRules", JSONObject().put("moveDown", k).toString())
+        }
+    }
+
+    /** The workbook's defined names while their list is open. */
+    internal var names by mutableStateOf<List<DefinedName>?>(null)
+        private set
+
+    fun openNames() {
+        val owner = doc ?: return
+        viewModelScope.launch {
+            val list = withContext(engine) { if (doc === owner) readNames(owner) else null } ?: return@launch
+            if (doc === owner) names = list
+        }
+    }
+
+    fun closeNames() {
+        names = null
+    }
+
+    /** Runs on the engine thread: `formulas.nameManager` (a read). */
+    private fun readNames(d: SheetDocument): List<DefinedName> = runCatching {
+        val a = org.json.JSONArray(d.execute("formulas.nameManager", "{}"))
+        (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            val value = o.opt("value")
+            DefinedName(
+                name = o.optString("name"),
+                refersTo = o.optString("refersTo"),
+                scope = o.optString("scope", "Workbook"),
+                value = when (value) {
+                    null, JSONObject.NULL -> ""
+                    is JSONObject, is org.json.JSONArray -> ""
+                    else -> value.toString()
+                },
+            )
+        }.sortedBy { it.name.lowercase(Locale.ROOT) }
+    }.getOrDefault(emptyList())
+
+    /** Names the selection [name] (for the shown sheet only with [sheetOnly]). */
+    fun defineName(name: String, sheetOnly: Boolean) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val range = formatRange(current)
+        val scope = if (sheetOnly) current.sheetNames.getOrNull(current.sheet) else null
+        edit { d ->
+            d.execute("selection.set", JSONObject().put("range", range).toString())
+            val p = JSONObject().put("name", name)
+            if (scope != null) p.put("scope", scope)
+            d.execute("formulas.defineName", p.toString())
+            val list = readNames(d)
+            viewModelScope.launch { if (doc === d) names = list }
+        }
+    }
+
+    internal fun deleteName(name: DefinedName) = edit { d ->
+        d.execute("formulas.deleteName", JSONObject().put("name", name.name).put("scope", name.scope).toString())
+        val list = readNames(d)
+        viewModelScope.launch { if (doc === d && names != null) names = list }
+    }
+
+    /** Selects the cells [name] points to (on its sheet). False when it points to no cells. */
+    internal fun goToName(name: DefinedName): Boolean {
+        val current = (screen as? Screen.Sheet)?.state ?: return false
+        val target = nameTarget(name.refersTo) ?: return false
+        val sheet = target.sheetName?.let { n -> current.sheetNames.indexOfFirst { it.equals(n, ignoreCase = true) } } ?: current.sheet
+        if (sheet < 0) return false
+        goToCell(sheet, target.row, target.col)
+        if (target.isRange && sheet == current.sheet) extendSelection(target.endRow, target.endCol)
+        return true
+    }
+
+    /**
+     * Writes the shown sheet as CSV for Turkish Excel (`;` between fields, decimal comma) into the
+     * new file [uri]; the workbook stays as it is, and so does where "Save" writes.
+     */
+    fun saveTurkishCsvTo(uri: Uri) {
+        val app = getApplication<Application>()
+        val owner = doc ?: return
+        val opened = source
+        viewModelScope.launch {
+            // A CSV holds one sheet's values: never over the workbook it came from.
+            if (opened != null && (uri == opened || withContext(Dispatchers.IO) { FileOps.sameFile(app, uri, opened) })) {
+                message = text(R.string.csv_not_over_workbook)
+                return@launch
+            }
+            val result = withContext(engine) {
+                if (doc !== owner) return@withContext null
+                runCatching {
+                    val bytes = owner.saveTurkishCsv()
+                    SafeSave.write(app, uri, displayName(app.contentResolver, uri), bytes)
+                }
+            } ?: return@launch
+            message = result.fold(
+                onSuccess = { text(R.string.saved_turkish_csv) },
+                onFailure = { SafeSave.failedText(app, it) },
+            )
+        }
+    }
+
+    /** The data tools' dialogs and the format painter end with the workbook. */
+    private fun forgetDataTools() {
+        sortTarget = null
+        painting = false
+        validationDialog = null
+        cfRules = null
+        names = null
     }
 
     /** Adds a sheet and shows it. */
@@ -1096,8 +1499,20 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                     // The selection may have moved while the engine worked (Enter in a cell).
                     val now = (screen as? Screen.Sheet)?.state
                     if (now?.sheet == current.sheet) {
+                        // What was read is about the cell selected when the edit began.
+                        val same = now.selectedRow == current.selectedRow && now.selectedCol == current.selectedCol
                         screen = Screen.Sheet(
-                            it.copy(selectedRow = now.selectedRow, selectedCol = now.selectedCol, endRow = now.endRow, endCol = now.endCol, editText = if (now.selectedRow == current.selectedRow && now.selectedCol == current.selectedCol) it.editText else now.editText),
+                            it.copy(
+                                selectedRow = now.selectedRow,
+                                selectedCol = now.selectedCol,
+                                endRow = now.endRow,
+                                endCol = now.endCol,
+                                editText = if (same) it.editText else now.editText,
+                                choices = if (same) it.choices else now.choices,
+                                inputTitle = if (same) it.inputTitle else now.inputTitle,
+                                inputMessage = if (same) it.inputMessage else now.inputMessage,
+                                cellError = if (same) it.cellError else now.cellError,
+                            ),
                         )
                     }
                     // A formula, a new row or a format can change any cell: fetch the loaded ones again.
@@ -1191,8 +1606,9 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Writes the workbook as a PDF into the new file [uri]. [setup] goes into the sheets' Page
-     * Setup through GridCraft's own commands (so a later "Save as" keeps it, as in Excel).
+     * Writes the workbook as a PDF into the new file [uri]. [setup] goes into the Page Setup of a
+     * copy of the workbook through GridCraft's own commands: the workbook itself is not changed,
+     * so saving afterwards writes what it would have written before.
      */
     fun exportPdfTo(uri: Uri, setup: PdfSetup) {
         val resolver = getApplication<Application>().contentResolver
@@ -1212,31 +1628,28 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Runs on the engine thread: [setup] put into the sheets' Page Setup, then the PDF. */
+    /** Runs on the engine thread: the PDF of a copy of the workbook with [setup] in its sheets' Page Setup. */
     private fun pdfWith(d: SheetDocument, setup: PdfSetup, current: SheetUiState): ByteArray {
-        val sheets = if (setup.allSheets) current.sheetNames.indices else listOf(current.sheet)
+        val sheets = if (setup.allSheets) current.sheetNames.indices.toList() else listOf(current.sheet)
         val footer = "&C" + getApplication<Application>().getString(R.string.page_word) + " &P / &N"
-        for (i in sheets) {
-            d.setActiveSheet(i.toUInt())
-            val page = JSONObject()
-                .put("orientation", if (setup.landscape) "landscape" else "portrait")
-                .put("paper", setup.paper)
-                .put("gridlines", setup.gridlines)
-                .put("headings", setup.headings)
-                .put("centerH", setup.centerH)
-                .put("titleRows", if (setup.repeatHeader) "1:1" else "")
-            when (setup.fit) {
-                "columns" -> page.put("fitWidth", 1).put("fitHeight", 0)
-                "page" -> page.put("fitToPage", true)
-                else -> page.put("fitToPage", false)
-            }
-            if (setup.pageNumbers) page.put("footer", footer)
-            d.execute("pageLayout.pageSetup", page.toString())
-            d.execute("pageLayout.margins", JSONObject().put("preset", setup.margins).toString())
+        val page = JSONObject()
+            .put("orientation", if (setup.landscape) "landscape" else "portrait")
+            .put("paper", setup.paper)
+            .put("gridlines", setup.gridlines)
+            .put("headings", setup.headings)
+            .put("centerH", setup.centerH)
+            .put("titleRows", if (setup.repeatHeader) "1:1" else "")
+        when (setup.fit) {
+            "columns" -> page.put("fitWidth", 1).put("fitHeight", 0)
+            "page" -> page.put("fitToPage", true)
+            else -> page.put("fitToPage", false)
         }
+        if (setup.pageNumbers) page.put("footer", footer)
+        val margins = JSONObject().put("preset", setup.margins).toString()
+        // "This sheet" is the active one; the copy takes the active sheet with it.
         d.setActiveSheet(current.sheet.toUInt())
         val range = setup.range.trim().takeIf { it.isNotEmpty() && !setup.allSheets }
-        return d.exportPdf(setup.allSheets, range, setup.fit == "page")
+        return d.exportPdfWith(sheets.map { it.toUInt() }, page.toString(), margins, setup.allSheets, range, setup.fit == "page")
     }
 
     /** The PDF [setup] makes, its first pages drawn [widthPx] wide, for the Page Setup sheet. */
@@ -1350,7 +1763,22 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             notes = runCatching { d.notes(sheet.toUInt()) }.getOrDefault(emptyList()),
             charts = runCatching { d.charts(sheet.toUInt()) }.getOrDefault(emptyList()),
             pictures = runCatching { d.pictures(sheet.toUInt()) }.getOrDefault(emptyList()),
+            hiddenSheets = runCatching { d.hiddenSheets() }.getOrDefault(emptyList()),
+        ).let { state ->
+            val details = cellDetails(d, sheet, row, col)
+            state.copy(choices = details.choices, inputTitle = details.inputTitle, inputMessage = details.inputMessage, cellError = details.cellError)
+        }
+    }
+
+    /** Runs on the engine thread: what the formula bar shows about cell (`row`, `col`) of the active [sheet]. */
+    private fun cellDetails(d: SheetDocument, sheet: Int, row: Int, col: Int): CellDetails {
+        val rule = runCatching { d.validationAt(row.toUInt(), col.toUInt()) }.getOrNull()
+        return CellDetails(
+            editText = d.editText(sheet.toUInt(), row.toUInt(), col.toUInt()),
             choices = runCatching { d.listChoices(row.toUInt(), col.toUInt()) }.getOrDefault(emptyList()),
+            inputTitle = rule?.inputTitle.orEmpty(),
+            inputMessage = rule?.inputMessage.orEmpty(),
+            cellError = runCatching { d.cellError(sheet.toUInt(), row.toUInt(), col.toUInt()) }.getOrNull(),
         )
     }
 

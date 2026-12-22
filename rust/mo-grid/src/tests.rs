@@ -123,9 +123,9 @@ fn sorts_and_manages_sheets() {
         doc.set_input(r as u32, 0, name).unwrap();
         doc.set_input(r as u32, 1, n).unwrap();
     }
-    doc.sort_column(1, false).unwrap();
+    assert!(doc.sort_column(0, 1, false).unwrap());
     assert_eq!(doc.cell_texts(0, 0, 0, 4, 1).unwrap(), ["Zeynep", "Şule", "Çiğdem", "Ahmet"]);
-    doc.sort_column(0, true).unwrap();
+    assert!(doc.sort_column(2, 0, true).unwrap());
     // Turkish alphabet order: Ç after C, Ş after S, all before Z; numbers move with their names.
     assert_eq!(doc.cell_texts(0, 0, 0, 4, 1).unwrap(), ["Ahmet", "Çiğdem", "Şule", "Zeynep"]);
     assert_eq!(doc.cell_texts(0, 0, 1, 4, 1).unwrap(), ["1", "2", "3", "10"]);

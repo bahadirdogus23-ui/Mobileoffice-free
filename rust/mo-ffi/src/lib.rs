@@ -379,9 +379,96 @@ impl SheetDocument {
         self.doc().function_names()
     }
 
-    /// Sorts the active sheet's table by column `col` (Turkish alphabet when Turkish is on).
-    pub fn sort_column(&self, col: u32, ascending: bool) -> Result<(), MoError> {
-        Ok(self.doc().sort_column(col, ascending)?)
+    /// Sorts the table around (`row`, `col`) of the active sheet (its current region) by column
+    /// `col`, Turkish alphabet when Turkish is on. False when there is nothing to sort there.
+    pub fn sort_column(&self, row: u32, col: u32, ascending: bool) -> Result<bool, MoError> {
+        Ok(self.doc().sort_column(row, col, ascending)?)
+    }
+
+    /// Which sheets are hidden, in tab order (the tabs mark them).
+    pub fn hidden_sheets(&self) -> Vec<bool> {
+        self.doc().hidden_sheets()
+    }
+
+    /// The block of filled cells around (`row`, `col`) of the active sheet (Excel's current
+    /// region) as [first row, first column, last row, last column].
+    pub fn current_region(&self, row: u32, col: u32) -> Vec<u32> {
+        self.doc().current_region(row, col).to_vec()
+    }
+
+    /// Sorts `range` of the active sheet by `keys` (GridCraft's `data.sort`); `header` keeps the
+    /// first row on top (null: guessed).
+    pub fn sort_range(&self, range: String, header: Option<bool>, keys: Vec<SheetSortKey>) -> Result<(), MoError> {
+        let keys: Vec<mo_grid::SortKey> = keys.into_iter().map(|k| mo_grid::SortKey { col: k.col, descending: k.descending }).collect();
+        Ok(self.doc().sort_range(&range, header, &keys)?)
+    }
+
+    /// What the person typed (a Turkish number, a date, a formula) as the engine reads it in a
+    /// rule, a condition or a filter.
+    pub fn engine_value(&self, text: String) -> String {
+        self.doc().engine_value(&text)
+    }
+
+    /// The validation rule of cell (`row`, `col`) on the active sheet, if it has one.
+    pub fn validation_at(&self, row: u32, col: u32) -> Option<SheetValidationRule> {
+        self.doc().validation_at(row, col).map(|v| SheetValidationRule {
+            ranges: v.ranges,
+            kind: v.kind,
+            operator: v.operator,
+            formula1: v.formula1,
+            formula2: v.formula2,
+            ignore_blank: v.ignore_blank,
+            input_title: v.input_title,
+            input_message: v.input_message,
+            error_style: v.error_style,
+            error_title: v.error_title,
+            error_message: v.error_message,
+        })
+    }
+
+    /// Why `input` typed into (`row`, `col`) breaks the cell's validation rule (null: it passes).
+    pub fn validate_input(&self, row: u32, col: u32, input: String) -> Option<SheetInputRefusal> {
+        self.doc().validate_input(row, col, &input).map(|r| SheetInputRefusal { title: r.title, message: r.message, stop: r.stop })
+    }
+
+    /// The error cell (`row`, `col`) of `sheet` holds ("#DIV/0!", "#N/A"…), null for none.
+    pub fn cell_error(&self, sheet: u32, row: u32, col: u32) -> Result<Option<String>, MoError> {
+        Ok(self.doc().cell_error(sheet, row, col)?)
+    }
+
+    /// Filters column `col` of the active sheet by a condition (`data.filterBy` without `column`:
+    /// `custom`, `top` or `aboveAverage`), compared values typed the person's way.
+    pub fn filter_rule(&self, col: u32, rule_json: String) -> Result<(), MoError> {
+        Ok(self.doc().filter_rule(col, &rule_json)?)
+    }
+
+    /// Cells whose text matches `query` as `options` say.
+    pub fn find_cells_with(&self, query: String, options: SheetFindOptions) -> Result<Vec<SheetCellHit>, MoError> {
+        Ok(self
+            .doc()
+            .find_cells_with(&query, &options.into())?
+            .into_iter()
+            .map(|h| SheetCellHit { sheet: h.sheet, row: h.row, col: h.col })
+            .collect())
+    }
+
+    /// Replaces `find` with `with` as `options` say; returns how many cells changed.
+    pub fn replace_all_with(&self, find: String, with: String, options: SheetFindOptions) -> Result<u32, MoError> {
+        Ok(self.doc().replace_all_with(&find, &with, &options.into())?)
+    }
+
+    /// The workbook as a PDF with `page_setup` and `margins` (`pageLayout.pageSetup` and
+    /// `pageLayout.margins` parameters) on `sheets`, made from a copy: the workbook is not changed.
+    pub fn export_pdf_with(
+        &self,
+        sheets: Vec<u32>,
+        page_setup: String,
+        margins: String,
+        all_sheets: bool,
+        range: Option<String>,
+        fit_to_page: bool,
+    ) -> Result<Vec<u8>, MoError> {
+        Ok(self.doc().export_pdf_with(&sheets, &page_setup, &margins, all_sheets, range.as_deref(), fit_to_page)?)
     }
 
     /// Enters what the person typed in (`row`, `col`) of the active sheet.
@@ -958,6 +1045,53 @@ pub struct SheetCellHit {
     pub sheet: u32,
     pub row: u32,
     pub col: u32,
+}
+
+/// One level of a sort: a column (0-based) and its order.
+#[derive(uniffi::Record)]
+pub struct SheetSortKey {
+    pub col: u32,
+    pub descending: bool,
+}
+
+/// How Find and Replace look: case as typed, the whole cell only, in formulas (else the values
+/// shown), in every sheet (else the active one).
+#[derive(uniffi::Record)]
+pub struct SheetFindOptions {
+    pub match_case: bool,
+    pub whole_cell: bool,
+    pub formulas: bool,
+    pub workbook: bool,
+}
+
+impl From<SheetFindOptions> for mo_grid::FindOptions {
+    fn from(o: SheetFindOptions) -> Self {
+        mo_grid::FindOptions { match_case: o.match_case, whole_cell: o.whole_cell, formulas: o.formulas, workbook: o.workbook }
+    }
+}
+
+/// A cell's data validation rule as the rule dialog shows it (see `mo_grid::ValidationRule`).
+#[derive(uniffi::Record)]
+pub struct SheetValidationRule {
+    pub ranges: String,
+    pub kind: String,
+    pub operator: String,
+    pub formula1: String,
+    pub formula2: String,
+    pub ignore_blank: bool,
+    pub input_title: String,
+    pub input_message: String,
+    pub error_style: String,
+    pub error_title: String,
+    pub error_message: String,
+}
+
+/// Why a typed value breaks a cell's rule; `stop` refuses it, otherwise it is a warning.
+#[derive(uniffi::Record)]
+pub struct SheetInputRefusal {
+    pub title: String,
+    pub message: String,
+    pub stop: bool,
 }
 
 /// One value a column filter can show: as matched (`value`, "" for blank cells), as shown,

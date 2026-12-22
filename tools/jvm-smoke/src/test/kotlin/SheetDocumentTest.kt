@@ -10,6 +10,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import org.mobileofficefree.engine.MoException
 import org.mobileofficefree.engine.SheetDocument
+import org.mobileofficefree.engine.SheetFindOptions
+import org.mobileofficefree.engine.SheetSortKey
 import org.mobileofficefree.engine.SheetLoss
 import org.mobileofficefree.engine.nativeVersion
 
@@ -116,6 +118,33 @@ class SheetDocumentTest {
             assertEquals("=TOPLA(A1;0,5)", doc.editText(0u, 1u, 0u))
             doc.execute("home.bold", """{"range":"A1"}""")
             assertEquals(true, doc.cellLooks(0u, 0u, 0u, 1u, 1u)[0].bold)
+        }
+    }
+
+    @Test
+    fun dataToolsCrossTheBoundary() {
+        SheetDocument.blank().use { doc ->
+            doc.setTurkish(true)
+            for ((r, pair) in listOf("Ad" to "Puan", "Şule" to "2,5", "Ahmet" to "7").withIndex()) {
+                doc.setInput(r.toUInt(), 0u, pair.first)
+                doc.setInput(r.toUInt(), 1u, pair.second)
+            }
+            assertEquals(listOf(false), doc.hiddenSheets())
+            assertEquals(listOf(0u, 0u, 2u, 1u), doc.currentRegion(1u, 1u))
+            doc.sortRange("A1:B3", true, listOf(SheetSortKey(1u, true)))
+            assertEquals(listOf("Ahmet", "Şule"), doc.cellTexts(0u, 1u, 0u, 2u, 1u))
+            assertTrue(doc.sortColumn(1u, 0u, false))
+            assertEquals(listOf("Şule", "Ahmet"), doc.cellTexts(0u, 1u, 0u, 2u, 1u))
+            assertEquals("2.5", doc.engineValue("2,5"))
+            val hits = doc.findCellsWith("şule", SheetFindOptions(matchCase = false, wholeCell = true, formulas = false, workbook = false))
+            assertEquals(1, hits.size)
+            doc.execute("data.validation", """{"range":"B2:B3","type":"whole","operator":"less","formula1":"10","errorMessage":"Az"}""")
+            assertEquals("whole", doc.validationAt(1u, 1u)?.kind)
+            assertEquals("Az", doc.validateInput(1u, 1u, "12")?.message)
+            doc.setInput(4u, 0u, "=1/0")
+            assertEquals("#DIV/0!", doc.cellError(0u, 4u, 0u))
+            val pdf = doc.exportPdfWith(listOf(0u), """{"orientation":"landscape"}""", """{"preset":"wide"}""", true, null, false)
+            assertTrue(pdf.size > 100)
         }
     }
 }

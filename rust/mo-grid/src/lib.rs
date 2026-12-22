@@ -11,10 +11,12 @@ use gridcraft_engine::io::{self, FileKind};
 use gridcraft_engine::model::Workbook;
 use gridcraft_engine::{DocState, Session, Trust, display};
 
+mod data_tools;
 mod encoding;
 pub mod export;
 mod losses;
 
+pub use data_tools::{FindOptions, InputRefusal, SortKey, ValidationRule};
 pub use encoding::{decode_turkish_legacy, looks_like_windows_1254};
 pub use losses::Loss;
 
@@ -652,42 +654,6 @@ impl GridDoc {
         function_names(self.turkish).into_iter().map(str::to_string).collect()
     }
 
-    /// Sorts the active sheet's table (A1 to the last used cell; a header row stays on top) by
-    /// column `col`. Turkish text follows the Turkish alphabet when Turkish is on.
-    pub fn sort_column(&mut self, col: u32, ascending: bool) -> Result<(), GridError> {
-        let sheet = self.active_sheet();
-        let used = self.used_size(sheet)?;
-        if used.rows < 2 || used.cols == 0 {
-            return Ok(());
-        }
-        let last = gridcraft_engine::cell(used.rows - 1, used.cols - 1).a1();
-        let column = gridcraft_engine::cell(0, col).a1().trim_end_matches(|c: char| c.is_ascii_digit()).to_string();
-        let order = if ascending { "asc" } else { "desc" };
-        let mut texts: Vec<String> = {
-            let wb = self.wb();
-            let sh = wb.sheets.get(sheet as usize).ok_or(GridError::NoSheet(sheet))?;
-            (0..used.rows)
-                .filter_map(|r| match sh.value(gridcraft_engine::cell(r, col)) {
-                    gridcraft_engine::core::Value::Text(t) => Some(t.to_string()),
-                    _ => None,
-                })
-                .collect()
-        };
-        let params = if self.turkish && !texts.is_empty() {
-            // The engine orders text by code point (Ç and Ş after Z); a list in Turkish order
-            // sorts the text, and a plain key after it sorts numbers among themselves.
-            texts.sort_by_key(|t| collation_key(t));
-            texts.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
-            serde_json::json!({ "range": format!("A1:{last}"), "keys": [
-                { "column": column, "order": order, "customList": texts },
-                { "column": column, "order": order },
-            ] })
-        } else {
-            serde_json::json!({ "range": format!("A1:{last}"), "keys": [{ "column": column, "order": order }] })
-        };
-        self.execute("data.sort", &params.to_string()).map(|_| ())
-    }
-
     /// The different values in column `col` of the active sheet's filter range (or of the used
     /// area under row 1 when it has none), sorted, each with how many rows hold it and whether
     /// the column's filter shows it now. An empty `value` stands for blank cells.
@@ -740,15 +706,8 @@ impl GridDoc {
     /// Shows only the rows whose column `col` holds one of `values` (empty for blank cells),
     /// putting a filter on the used area first when the sheet has none.
     pub fn filter_column(&mut self, col: u32, values: &[String]) -> Result<(), GridError> {
-        let sheet = self.active_sheet();
-        let has_filter = self.wb().sheets.get(sheet as usize).ok_or(GridError::NoSheet(sheet))?.autofilter.is_some();
-        if !has_filter {
-            let used = self.used_size(sheet)?;
-            if used.rows < 2 || used.cols == 0 {
-                return Ok(());
-            }
-            let last = gridcraft_engine::cell(used.rows - 1, used.cols - 1).a1();
-            self.execute("data.filter", &serde_json::json!({ "range": format!("A1:{last}") }).to_string())?;
+        if !self.ensure_filter()? {
+            return Ok(());
         }
         let letter = gridcraft_engine::cell(0, col).a1().trim_end_matches(|c: char| c.is_ascii_digit()).to_string();
         let blanks = values.iter().any(String::is_empty);
@@ -932,58 +891,13 @@ impl GridDoc {
     /// The cells of every sheet whose shown text contains `query`, ignoring case, accents and
     /// the dotted/dotless i ([`search_fold`]), sheet by sheet and row by row.
     pub fn find_cells(&self, query: &str) -> Result<Vec<CellHit>, GridError> {
-        let needle = search_fold(query.trim());
-        if needle.is_empty() {
-            return Ok(Vec::new());
-        }
-        let wb = self.wb();
-        let mut hits = Vec::new();
-        for (si, sh) in wb.sheets.iter().enumerate() {
-            let used = self.used_size(si as u32)?;
-            for r in 0..used.rows {
-                for c in 0..used.cols {
-                    let cell = gridcraft_engine::cell(r, c);
-                    let text = display::cell_text(wb, sh, cell);
-                    let shown = if self.turkish { locale::shown(wb, sh, cell, text) } else { text };
-                    if !shown.is_empty() && find_folded(&search_fold(&shown), &needle).is_some() {
-                        hits.push(CellHit { sheet: si as u32, row: r, col: c });
-                    }
-                }
-            }
-        }
-        Ok(hits)
+        self.find_cells_with(query, &FindOptions { workbook: true, ..FindOptions::default() })
     }
 
     /// Replaces `find` with `with` (ignoring case the Turkish way) in every cell of every sheet
     /// that holds typed text or a number; formulas are left alone. Returns how many cells changed.
     pub fn replace_all(&mut self, find: &str, with: &str) -> Result<u32, GridError> {
-        let needle = fold_chars(find);
-        if needle.is_empty() {
-            return Ok(0);
-        }
-        let active = self.active_sheet();
-        let mut changes: Vec<(u32, u32, u32, String)> = Vec::new();
-        for si in 0..self.wb().sheets.len() as u32 {
-            let used = self.used_size(si)?;
-            for r in 0..used.rows {
-                for c in 0..used.cols {
-                    let typed = self.edit_text(si, r, c)?;
-                    if typed.is_empty() || typed.starts_with('=') {
-                        continue;
-                    }
-                    let replaced = replace_folded(&typed, &needle, with);
-                    if replaced != typed {
-                        changes.push((si, r, c, replaced));
-                    }
-                }
-            }
-        }
-        for (si, r, c, text) in &changes {
-            self.set_active_sheet(*si)?;
-            self.set_input(*r, *c, text)?;
-        }
-        self.set_active_sheet(active)?;
-        Ok(changes.len() as u32)
+        self.replace_all_with(find, with, &FindOptions { workbook: true, ..FindOptions::default() })
     }
 
     /// What the formula bar shows for a cell: the formula, or the value as typed.
@@ -1096,6 +1010,8 @@ fn shows_number(wb: &Workbook, sh: &gridcraft_engine::model::Sheet, c: gridcraft
     let fmt = gridcraft_engine::numfmt::NumberFormat::parse_cached(wb.styles.get(sh.style_id(c)).num_fmt.as_str());
     !fmt.is_date() && !fmt.is_text()
 }
+#[cfg(test)]
+mod data_tools_tests;
 #[cfg(test)]
 mod turkish_locale_tests;
 #[cfg(test)]

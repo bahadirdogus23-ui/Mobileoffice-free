@@ -6,7 +6,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -248,6 +247,7 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
     var renaming by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val savePdf = rememberLauncherForActivityResult(CreateFile()) { uri -> if (uri != null) vm.exportPdfTo(uri, pdfSetup) }
+    val saveTurkishCsv = rememberLauncherForActivityResult(CreateFile()) { uri -> if (uri != null) vm.saveTurkishCsvTo(uri) }
     // The formula bar's text, kept here so that a tap on a cell can go into a formula being typed.
     var formula by remember(state.sheet, state.selectedRow, state.selectedCol, state.editText) {
         mutableStateOf(TextFieldValue(state.editText, TextRange(state.editText.length)))
@@ -318,6 +318,10 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
     // The formula bar on several lines, while the person asks for it (a long formula).
     var formulaLines by remember(state.sheet, state.selectedRow, state.selectedCol) { mutableStateOf(false) }
     vm.filterValues?.let { values -> FilterSheet(vm, values) }
+    vm.sortTarget?.let { SortDialog(vm, it) }
+    vm.validationDialog?.let { ValidationDialog(vm, it) }
+    vm.cfRules?.let { CfRulesDialog(vm, it) }
+    vm.names?.let { NamesDialog(vm, it) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // A tablet, or a phone on its side: the formula bar sits in the top bar beside the name.
@@ -343,6 +347,7 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                     onAllFormulas = { showFormulas = true },
                     onCommit = vm::commitCell,
                     onChoice = { vm.commitCell(it) },
+                    turkish = vm.turkish,
                     modifier = m,
                 )
             }
@@ -373,6 +378,11 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                                 BadoMenuItem(stringResource(R.string.save_as), icon = BadoIcons.Save, onClick = {
                                     more = false
                                     saveAs(saveName(state.fileName))
+                                })
+                                // The shown sheet for Turkish Excel (";" between fields, decimal comma); the workbook stays as it is.
+                                BadoMenuItem(stringResource(R.string.save_turkish_csv), icon = BadoIcons.Download, onClick = {
+                                    more = false
+                                    saveTurkishCsv.launch(CreateFile.Request(convertedName(state.fileName, "csv"), "text/csv", near = vm.openedUri))
                                 })
                                 BadoMenuItem("PDF", icon = BadoIcons.Download, onClick = {
                                     more = false
@@ -454,6 +464,9 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                         followSelection = true
                         if (vm.placeChart(row, col)) {
                             // The tap put the picked chart there.
+                        } else if (!cellEditing && !formulaFocused && vm.paintAt(row, col)) {
+                            // The format painter gave the tapped cells the picked-up look.
+                            vm.selectCell(row, col)
                         } else if ((formulaFocused || cellEditing) && formula.text.startsWith("=")) {
                             // A tap inside a quoted formula must neither insert an address nor leave
                             // the editor and attempt to save an unfinished string or sheet name.
@@ -547,7 +560,7 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             itemsIndexed(state.sheetNames) { i, name ->
-                                SheetTab(name, selected = i == state.sheet, onClick = { vm.selectSheet(i) })
+                                SheetTab(name, selected = i == state.sheet, hidden = state.hiddenSheets.getOrElse(i) { false }, onClick = { vm.selectSheet(i) })
                             }
                         }
                         vm.selectionStats?.takeIf { it.worthShowing() }?.let { stats ->
@@ -604,6 +617,10 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
             sheet = state.sheet,
             sheetNames = state.sheetNames,
             onDismiss = { goTo = false },
+            onNames = {
+                goTo = false
+                vm.openNames()
+            },
             onGo = { sheet, target ->
                 goTo = false
                 chrome = chrome.tapped()
@@ -791,6 +808,10 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                                 cfMenu = false
                                 vm.conditionalFormat(JSONObject().put("type", "duplicate").put("preset", "lightRedFillDarkRedText"))
                             })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.cf_rules_manage)) }, onClick = {
+                                cfMenu = false
+                                vm.openCfRules()
+                            })
                             DropdownMenuItem(text = { Text(stringResource(R.string.cf_clear)) }, onClick = {
                                 cfMenu = false
                                 vm.clearConditionalFormats()
@@ -820,6 +841,8 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                             )
                         }
                     }
+                    // Excel's Format Painter: pick up the selection's look, then tap where it goes.
+                    Tool("🖌", R.string.tool_format_painter, on = vm.painting, glyphSize = 18) { if (vm.painting) vm.cancelPainting() else vm.pickFormat() }
                     Tool("Aa", R.string.tool_format_more, glyphSize = 16) { formatSheet = true }
                 }
                 1 -> {
@@ -915,8 +938,14 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                     BadoToolButton(stringResource(R.string.paste), onClick = {
                         vm.paste(clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(clipboardContext)?.toString())
                     }, icon = BadoIcons.Paste)
+                    var pasteSpecial by remember { mutableStateOf(false) }
+                    TextButton(onClick = { if (vm.pasteSpecialReady()) pasteSpecial = true }) { Text(stringResource(R.string.paste_special)) }
+                    if (pasteSpecial) PasteSpecialDialog(vm, onDismiss = { pasteSpecial = false })
                     TextButton(onClick = vm::clearSelection) { Text(stringResource(R.string.sheet_clear)) }
                     TextButton(onClick = vm::fillDown) { Text(stringResource(R.string.sheet_fill_down)) }
+                    var series by remember { mutableStateOf(false) }
+                    TextButton(onClick = { series = true }) { Text(stringResource(R.string.series_title)) }
+                    if (series) SeriesDialog(vm, onDismiss = { series = false })
                 }
                 3 -> {
                     Box {
@@ -933,7 +962,9 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                     }
                     BadoToolButton("A→Z", onClick = { vm.sort(true) }, icon = BadoIcons.Sort)
                     BadoToolButton("Z→A", onClick = { vm.sort(false) }, icon = BadoIcons.Sort)
+                    TextButton(onClick = vm::openSort) { Text(stringResource(R.string.sort_custom)) }
                     BadoToolButton(stringResource(R.string.filter), onClick = vm::openFilter, icon = BadoIcons.Filter, selected = vm.hasFilter)
+                    TextButton(onClick = vm::openValidation) { Text(stringResource(R.string.validation_title)) }
                     TextButton(onClick = { vm.format("data.removeDuplicates") }) { Text(stringResource(R.string.remove_duplicates)) }
                 }
                 else -> {
@@ -1020,6 +1051,7 @@ private fun FormulaRow(
     onAllFormulas: () -> Unit,
     onCommit: (String) -> Unit,
     onChoice: (String) -> Unit,
+    turkish: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1063,6 +1095,9 @@ private fun FormulaRow(
                 }
             }
         }
+        // What an error in the cell means, and the cell's input message (Data Validation).
+        state.cellError?.let { CellErrorButton(it, turkish) }
+        InputMessageButton(state.inputTitle, state.inputMessage)
         // The selected cell's note, as Excel shows it on hover: a tap shows it whole.
         state.notes.firstOrNull { it.row.toInt() == state.selectedRow && it.col.toInt() == state.selectedCol }?.let { note ->
             val text = (if (note.author.isNotBlank()) note.author + ": " else "") + note.text
@@ -1195,22 +1230,30 @@ private fun FormulaAssist(value: TextFieldValue, onValue: (TextFieldValue) -> Un
 
 /** A sheet's tab in the bottom row: a soft tile when it is the one shown. */
 @Composable
-private fun SheetTab(name: String, selected: Boolean, onClick: () -> Unit) {
+private fun SheetTab(name: String, selected: Boolean, hidden: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Box(
+    // A hidden sheet (Excel shows it only under "Unhide"): its tab is pale, in italics, with a crossed eye.
+    val hiddenLabel = stringResource(R.string.sheet_hidden_tab, name)
+    Row(
         Modifier
             .minimumInteractiveComponentSize()
             .clip(Bado.shapes.control)
             .background(if (selected) colors.secondaryContainer else Color.Transparent)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .then(if (hidden) Modifier.described(hiddenLabel) else Modifier)
             .padding(horizontal = 14.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (hidden) {
+            BadoIcon(BadoIcons.EyeOff, null, size = 16.dp, tint = colors.onSurfaceVariant)
+            Spacer(Modifier.width(4.dp))
+        }
         Text(
             name,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.SemiBold else null,
-            color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            fontStyle = if (hidden) FontStyle.Italic else null,
+            color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant.copy(alpha = if (hidden) 0.7f else 1f),
             maxLines = 1,
         )
     }
@@ -1280,7 +1323,7 @@ private fun SelectionSummary(stats: SelectionStats, wide: Boolean, turkish: Bool
 
 /** Excel's "Go to" (the name box): a cell, a range or a place on another sheet. */
 @Composable
-private fun GoToDialog(current: String, sheet: Int, sheetNames: List<String>, onDismiss: () -> Unit, onGo: (sheet: Int, target: CellTarget) -> Unit) {
+private fun GoToDialog(current: String, sheet: Int, sheetNames: List<String>, onDismiss: () -> Unit, onNames: () -> Unit, onGo: (sheet: Int, target: CellTarget) -> Unit) {
     var text by remember { mutableStateOf(TextFieldValue(current, TextRange(0, current.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -1299,16 +1342,20 @@ private fun GoToDialog(current: String, sheet: Int, sheetNames: List<String>, on
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.sheet_go_to_title)) },
         text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                singleLine = true,
-                isError = text.text.isNotBlank() && !valid,
-                supportingText = { Text(stringResource(if (text.text.isNotBlank() && !valid) R.string.sheet_go_to_invalid else R.string.sheet_go_to_hint)) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, keyboardType = KeyboardType.Ascii),
-                keyboardActions = KeyboardActions(onGo = { go() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            )
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    isError = text.text.isNotBlank() && !valid,
+                    supportingText = { Text(stringResource(if (text.text.isNotBlank() && !valid) R.string.sheet_go_to_invalid else R.string.sheet_go_to_hint)) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, keyboardType = KeyboardType.Ascii),
+                    keyboardActions = KeyboardActions(onGo = { go() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+                // Defined names: name the selection, or go to one.
+                TextButton(onClick = onNames) { Text(stringResource(R.string.names_open)) }
+            }
         },
         confirmButton = { TextButton(onClick = go, enabled = valid) { Text(stringResource(R.string.sheet_go)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
@@ -1579,48 +1626,47 @@ private fun CellFormatSheet(vm: SheetViewModel, look: CellLook?, onDismiss: () -
 private fun FilterSheet(vm: SheetViewModel, values: List<org.mobileofficefree.engine.SheetFilterValue>) {
     val ticked = remember(values) { mutableStateMapOf<String, Boolean>().apply { values.forEach { put(it.value, it.selected) } } }
     var query by remember { mutableStateOf("") }
-    val shown = values.filter { query.isBlank() || it.label.contains(query, ignoreCase = true) }
+    var condition by remember(values) { mutableStateOf(false) }
+    val shown = values.filter { filterLabelMatches(it.label, query) }
     ModalBottomSheet(onDismissRequest = vm::closeFilter) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(stringResource(R.string.filter_title, columnName(vm.filterColumn)), style = MaterialTheme.typography.titleLarge)
-            if (values.isEmpty()) {
-                Text(stringResource(R.string.filter_nothing), modifier = Modifier.padding(vertical = 16.dp))
+            FilterModeChips(condition) { condition = it }
+            if (condition) {
+                FilterConditionPane(vm)
             } else {
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text(stringResource(R.string.search)) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                )
-                Row {
-                    TextButton(onClick = { shown.forEach { ticked[it.value] = true } }) { Text(stringResource(R.string.filter_all)) }
-                    TextButton(onClick = { shown.forEach { ticked[it.value] = false } }) { Text(stringResource(R.string.filter_none)) }
-                }
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(shown, key = { it.value }) { v ->
-                        Row(
-                            Modifier.fillMaxWidth().toggleable(value = ticked[v.value] == true, role = Role.Checkbox) { ticked[v.value] = it },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = ticked[v.value] == true, onCheckedChange = null)
-                            Text(v.label.ifEmpty { stringResource(R.string.filter_blanks) }, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${v.count}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (values.isEmpty()) {
+                    Text(stringResource(R.string.filter_nothing), modifier = Modifier.padding(vertical = 16.dp))
+                } else {
+                    OutlinedTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true,
+                        placeholder = { Text(stringResource(R.string.search)) },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    )
+                    Row {
+                        TextButton(onClick = { shown.forEach { ticked[it.value] = true } }) { Text(stringResource(R.string.filter_all)) }
+                        TextButton(onClick = { shown.forEach { ticked[it.value] = false } }) { Text(stringResource(R.string.filter_none)) }
+                    }
+                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        items(shown, key = { it.value }) { v ->
+                            TickRow(v.label.ifEmpty { stringResource(R.string.filter_blanks) }, ticked[v.value] == true, onTick = { ticked[v.value] = it }, trailing = "${v.count}")
                         }
                     }
                 }
-            }
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (vm.hasFilter) OutlinedButton(onClick = vm::removeFilter) { Text(stringResource(R.string.filter_remove)) }
-                Spacer(Modifier.weight(1f))
-                Button(
-                    onClick = { vm.applyFilter(values.filter { ticked[it.value] == true }.map { it.value }) },
-                    enabled = values.isNotEmpty() && ticked.values.any { it },
-                ) { Text(stringResource(R.string.apply)) }
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (vm.hasFilter) OutlinedButton(onClick = vm::removeFilter) { Text(stringResource(R.string.filter_remove)) }
+                    Spacer(Modifier.weight(1f))
+                    Button(
+                        onClick = { vm.applyFilter(values.filter { ticked[it.value] == true }.map { it.value }) },
+                        enabled = values.isNotEmpty() && ticked.values.any { it },
+                    ) { Text(stringResource(R.string.apply)) }
+                }
             }
         }
     }
 }
 
-/** Find and replace across the workbook's sheets, ignoring case the Turkish way. */
+/** Find and replace in the sheet or the workbook; without "match case" ignoring case the Turkish way. */
 @Composable
 private fun FindBar(vm: SheetViewModel, initial: String, onClose: () -> Unit) {
     var query by remember(initial) { mutableStateOf(initial) }
@@ -1649,6 +1695,7 @@ private fun FindBar(vm: SheetViewModel, initial: String, onClose: () -> Unit) {
             BadoIconButton(BadoIcons.ChevronDown, stringResource(R.string.a11y_next_match), onClick = { if (vm.findHits.isEmpty()) vm.find(query) else vm.nextHit(1) }, enabled = query.isNotBlank())
             BadoIconButton(BadoIcons.Close, stringResource(R.string.close), onClick = onClose)
         }
+        FindOptionsRow(vm, onChanged = vm::endFind)
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (replacing) {
                 OutlinedTextField(
