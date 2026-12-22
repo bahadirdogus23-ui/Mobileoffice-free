@@ -1229,4 +1229,27 @@
     <string name="hakedis_rate_invalid">0 ile 100 arasında bir sayı girin.</string>
     <string name="hakedis_rates_reset">Varsayılana dön</string>
     <string name="hakedis_rates_reset_hint">KDV 20, tevkifat 40, stopaj 5, teminat 5</string>
+    <string name="sheet_go_to">Hücreye git…</string>
+    <string name="sheet_go_to_title">Hücreye git</string>
+    <string name="sheet_go_to_hint">Bir hücre ya da aralık: B12, A1:C5 veya Sayfa2!A1</string>
+    <string name="sheet_go_to_invalid">Bu, bu çalışma kitabında bir hücre değil</string>
+    <string name="sheet_go">Git</string>
+    <string name="sheet_tool_strip">Araç çubuğu</string>
+    <string name="sheet_tool_group">Araç grubu: %1$s</string>
+    <string name="sheet_full_screen">Tam ekran</string>
+    <string name="sheet_full_screen_exit">Tam ekrandan çık</string>
+    <string name="sheet_file_notes">Bu dosyayla ilgili notlar</string>
+    <string name="a11y_formula_bar">Formül çubuğu</string>
+    <string name="a11y_formula_lines">Birkaç satırda göster</string>
+    <string name="a11y_formula_one_line">Tek satırda göster</string>
+    <string name="a11y_cell_choices">Hücrenin listesinden seçin</string>
+    <string name="a11y_cell_note">Not: %1$s</string>
+    <string name="a11y_selection_summary">Seçim: %1$s</string>
+    <string name="sheet_stats_copy_hint">Kopyalamak için bir değere dokunun</string>
+    <string name="sheet_stat_sum">Toplam: %1$s</string>
+    <string name="sheet_stat_average">Ortalama: %1$s</string>
+    <string name="sheet_stat_count">Sayı: %1$s</string>
+    <string name="sheet_stat_numeric">Sayısal sayı: %1$s</string>
+    <string name="sheet_stat_min">En küçük: %1$s</string>
+    <string name="sheet_stat_max">En büyük: %1$s</string>
 </resources>

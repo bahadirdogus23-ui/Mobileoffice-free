@@ -34,7 +34,7 @@ class MobileOfficeApp : Application() {
         // first one made on the main thread (the home list's dates, the measurements' times)
         // otherwise read it there.
         Thread({
-            for (name in listOf("privacy", "theme", "reading", "recent_files", "folders", "home", "reports", "profile", "content_search", "updates", "hakedis")) {
+            for (name in listOf("privacy", "theme", "reading", "recent_files", "folders", "home", "reports", "profile", "content_search", "updates", "hakedis", SheetViewPrefs.NAME)) {
                 runCatching { getSharedPreferences(name, Context.MODE_PRIVATE).all }
             }
             runCatching {

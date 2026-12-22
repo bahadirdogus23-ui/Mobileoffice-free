@@ -191,6 +191,73 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         importNotes = emptyList()
     }
 
+    /**
+     * What opening said (a sheet cut, parts not read, what saving would lose), kept while the
+     * workbook is open: after its dialog is closed it can be read again from the ⋮ menu.
+     */
+    var fileNotes by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    /** Shows [fileNotes] again, with why "Save" cannot write over the file (if it cannot). */
+    fun showFileNotes() {
+        importNotes = (fileNotes + listOfNotNull(inPlaceBlock)).distinct()
+    }
+
+    /**
+     * Count, sum, average… of the selected cells for the bottom row, from the engine's
+     * `selection.stats` (null for one cell, or until the engine has answered).
+     */
+    internal var selectionStats by mutableStateOf<SelectionStats?>(null)
+        private set
+    private var statsJob: kotlinx.coroutines.Job? = null
+
+    /** The notes and figures of the workbook being left (another opens, or none). */
+    private fun forgetWorkbookNotes() {
+        fileNotes = emptyList()
+        statsJob?.cancel()
+        selectionStats = null
+    }
+
+    /** Reads [selectionStats] for the selection as it is now, a moment after it stops changing. */
+    private fun refreshSelectionStats() {
+        statsJob?.cancel()
+        val current = (screen as? Screen.Sheet)?.state
+        val owner = doc
+        if (current == null || owner == null) {
+            selectionStats = null
+            return
+        }
+        val b = selectionBounds(current)
+        if (b[0] == b[2] && b[1] == b[3]) {
+            selectionStats = null
+            return
+        }
+        val range = formatRange(current)
+        val sheet = current.sheet
+        statsJob = viewModelScope.launch {
+            // Dragging a selection changes it many times a second: only where it stops is read.
+            kotlinx.coroutines.delay(STATS_DELAY_MS)
+            val stats = withContext(engine) {
+                if (doc !== owner || owner.activeSheet().toInt() != sheet) return@withContext null
+                runCatching {
+                    // The engine's own selection (no undo step, nothing changed in the workbook).
+                    owner.execute("selection.set", JSONObject().put("range", range).toString())
+                    val o = JSONObject(owner.execute("selection.stats", "{}"))
+                    SelectionStats(
+                        count = o.optLong("count"),
+                        numeric = o.optLong("numeric"),
+                        sum = o.optDouble("sum", 0.0),
+                        average = if (o.isNull("average")) null else o.optDouble("average"),
+                        min = o.optDouble("min", 0.0),
+                        max = o.optDouble("max", 0.0),
+                    )
+                }.getOrNull()
+            }
+            val now = (screen as? Screen.Sheet)?.state
+            if (doc === owner && now != null && now.sheet == sheet && formatRange(now) == range) selectionStats = stats
+        }
+    }
+
     /** Edits since the workbook was opened or last saved; closing asks first while true. */
     private var unsaved = false
         set(value) {
@@ -306,6 +373,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         lastCopyAt = 0L
         unsaved = false
         recoveryOffer = null
+        forgetWorkbookNotes()
         screen = Screen.Loading
         viewModelScope.launch {
             val state = withContext(engine) {
@@ -390,6 +458,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         lastCopyAt = 0L
         unsaved = false
         newKey = null
+        forgetWorkbookNotes()
         val resolver = getApplication<Application>().contentResolver
         screen = Screen.Loading
         val started = SystemClock.elapsedRealtime()
@@ -438,6 +507,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                         val lost = if (kept.isEmpty() || !writesInPlace(name)) kept else kept + text(R.string.save_in_place_off)
                         cuts + strings + unread + parts + lost + d?.warnings().orEmpty()
                     }
+                    fileNotes = importNotes
                     recoveryOffer = recovery.find(uri)
                 },
                 onFailure = {
@@ -451,6 +521,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     fun newBlank() {
         closeAfterSave = false
         unsaved = false
+        forgetWorkbookNotes()
         screen = Screen.Loading
         val started = SystemClock.elapsedRealtime()
         viewModelScope.launch {
@@ -482,6 +553,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         forgetPictures()
         looks.clear()
         blockAt.clear()
+        forgetWorkbookNotes()
         screen = Screen.Home
         viewModelScope.launch(engine) { old?.close() }
     }
@@ -505,6 +577,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             blockAt.clear()
             pending.clear()
             screen = Screen.Sheet(state)
+            refreshSelectionStats()
         }
     }
 
@@ -512,6 +585,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         val current = (screen as? Screen.Sheet)?.state ?: return
         val owner = doc ?: return
         screen = Screen.Sheet(current.copy(selectedRow = row, selectedCol = col, endRow = row, endCol = col, choices = emptyList(), wholeLine = false))
+        refreshSelectionStats()
         viewModelScope.launch {
             val (edit, choices) = withContext(engine) {
                 if (doc !== owner) return@withContext null
@@ -530,6 +604,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         val current = (screen as? Screen.Sheet)?.state ?: return
         if (current.endRow == row && current.endCol == col) return
         screen = Screen.Sheet(current.copy(endRow = row, endCol = col))
+        refreshSelectionStats()
     }
 
     /** Whether the selection is exactly one merged cell (so Merge would split it). */
@@ -555,6 +630,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         (screen as? Screen.Sheet)?.state?.let { screen = Screen.Sheet(it.copy(wholeLine = true)) }
+        refreshSelectionStats()
     }
 
     /** Enters [input] (a value or =formula) in the selected cell through GridCraft's `cell.set`. */
@@ -870,6 +946,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             blockAt.clear()
             pending.clear()
             screen = Screen.Sheet(state)
+            refreshSelectionStats()
             reveal++
         }
     }
@@ -975,6 +1052,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                     blockAt.clear()
                     pending.clear()
                     screen = Screen.Sheet(it)
+                    refreshSelectionStats()
                 },
                 onFailure = { message = text(R.string.cell_update_failed, it.message ?: "") },
             )
@@ -1025,6 +1103,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                     // A formula, a new row or a format can change any cell: fetch the loaded ones again.
                     for ((key, at) in blockAt.toMap()) requestBlock(at.first, at.second, at.third, key)
                     forgetCharts()
+                    refreshSelectionStats()
                 },
                 onFailure = { message = text(R.string.cell_update_failed, it.message ?: "") },
             )
@@ -1285,6 +1364,8 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        /** How long a selection must stay put before its figures are read (ms). */
+        private const val STATS_DELAY_MS = 180L
         const val BLOCK_ROWS = 64
         const val BLOCK_COLS = 16
 

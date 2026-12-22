@@ -1230,4 +1230,27 @@
     <string name="hakedis_rate_invalid">Enter a number from 0 to 100.</string>
     <string name="hakedis_rates_reset">Reset to defaults</string>
     <string name="hakedis_rates_reset_hint">VAT 20, withholding 40, income tax 5, guarantee 5</string>
+    <string name="sheet_go_to">Go to cell…</string>
+    <string name="sheet_go_to_title">Go to cell</string>
+    <string name="sheet_go_to_hint">A cell or a range: B12, A1:C5 or Sheet2!A1</string>
+    <string name="sheet_go_to_invalid">This is not a cell of this workbook</string>
+    <string name="sheet_go">Go</string>
+    <string name="sheet_tool_strip">Toolbar</string>
+    <string name="sheet_tool_group">Tool group: %1$s</string>
+    <string name="sheet_full_screen">Full screen</string>
+    <string name="sheet_full_screen_exit">Exit full screen</string>
+    <string name="sheet_file_notes">Notes about this file</string>
+    <string name="a11y_formula_bar">Formula bar</string>
+    <string name="a11y_formula_lines">Show on several lines</string>
+    <string name="a11y_formula_one_line">Show on one line</string>
+    <string name="a11y_cell_choices">Choose from the cell\'s list</string>
+    <string name="a11y_cell_note">Note: %1$s</string>
+    <string name="a11y_selection_summary">Selection: %1$s</string>
+    <string name="sheet_stats_copy_hint">Tap a figure to copy it</string>
+    <string name="sheet_stat_sum">Sum: %1$s</string>
+    <string name="sheet_stat_average">Average: %1$s</string>
+    <string name="sheet_stat_count">Count: %1$s</string>
+    <string name="sheet_stat_numeric">Numerical count: %1$s</string>
+    <string name="sheet_stat_min">Min: %1$s</string>
+    <string name="sheet_stat_max">Max: %1$s</string>
 </resources>

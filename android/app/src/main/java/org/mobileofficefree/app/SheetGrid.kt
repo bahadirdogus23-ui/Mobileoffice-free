@@ -123,6 +123,13 @@ fun SheetGrid(
     wholeLine: Boolean = false,
     /** The ranges a formula being typed refers to ([first row, first column, last row, last column]), framed in colour as Excel does. */
     formulaRefs: List<IntArray> = emptyList(),
+    /**
+     * Keeps the selected cell in view when the grid gets smaller (the keyboard coming up while a
+     * cell or the formula is typed in, bars coming back).
+     */
+    keepSelectionInView: Boolean = false,
+    /** The finger moved the sheet up or down by this many pixels (one finger, no zoom): the screen's bars slide away or back. */
+    onPan: (dy: Float) -> Unit = {},
 ) {
     // A column or row being dragged wider or narrower: (is a column, its index, its size in points).
     var resizing by remember(sheet) { mutableStateOf<Triple<Boolean, Int, Float>?>(null) }
@@ -136,9 +143,18 @@ fun SheetGrid(
     val density = LocalDensity.current
     // Pixels per point at zoom 1: the file's sizes, a little larger than on paper for fingers.
     val unit = with(density) { 1.7.dp.toPx() }
-    val rowHeader = with(density) { 48.dp.toPx() }
-    val colHeader = with(density) { 26.dp.toPx() }
     val measurer = rememberTextMeasurer(cacheSize = 512)
+    // Room to scroll a little past the data, as spreadsheets do.
+    val rows = min(MAX_ROWS, max(max(usedRows + 50, max(selectedRow, endRow) + 51), 100))
+    val cols = min(MAX_COLS, max(max(usedCols + 10, max(selectedCol, endCol) + 11), 26))
+    // Row numbers as wide as the longest one needs (it was a fixed 48 dp, for seven digits), and
+    // slimmer column letters: more of the sheet on a phone. Taps on them still select a line.
+    val rowDigits = rows.toString().length
+    val rowHeader = remember(rowDigits, density) {
+        val digits = measurer.measure("0".repeat(rowDigits), TextStyle(fontSize = 12.sp)).size.width.toFloat()
+        max(with(density) { 32.dp.toPx() }, digits + with(density) { 12.dp.toPx() })
+    }
+    val colHeader = with(density) { 24.dp.toPx() }
     val colors = MaterialTheme.colorScheme
     val select by rememberUpdatedState(onSelect)
     val screenReader = rememberScreenReaderOn()
@@ -148,9 +164,6 @@ fun SheetGrid(
     var offsetX by remember(sheet) { mutableFloatStateOf(0f) }
     var offsetY by remember(sheet) { mutableFloatStateOf(0f) }
 
-    // Room to scroll a little past the data, as spreadsheets do.
-    val rows = min(MAX_ROWS, max(max(usedRows + 50, max(selectedRow, endRow) + 51), 100))
-    val cols = min(MAX_COLS, max(max(usedCols + 10, max(selectedCol, endCol) + 11), 26))
     val rowsNow by rememberUpdatedState(rows)
     val colsNow by rememberUpdatedState(cols)
     val fr = frozenRows.coerceIn(0, rows - 1)
@@ -182,9 +195,10 @@ fun SheetGrid(
     }
 
     var viewSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    // Brings the selected cell into view, keeping a little margin around it.
-    LaunchedEffect(reveal) {
-        if (reveal == 0 || viewSize.width == 0) return@LaunchedEffect
+    val panned by rememberUpdatedState(onPan)
+    /** Brings the selected cell into view, keeping a little margin around it. */
+    fun showSelected() {
+        if (viewSize.width == 0) return
         val k = unit * scale
         val frozenW = columnAxis.start(fc) * k
         val frozenH = rowAxis.start(fr) * k
@@ -200,6 +214,13 @@ fun SheetGrid(
             val y1 = (rowAxis.start(selectedRow + 1) - rowAxis.start(fr)) * k
             if (y0 < offsetY || y1 > offsetY + roomH) offsetY = max(0f, y0 - roomH / 3)
         }
+    }
+    LaunchedEffect(reveal) {
+        if (reveal != 0) showSelected()
+    }
+    // The keyboard came up (or bars came back) while typing: the cell stays above it.
+    LaunchedEffect(keepSelectionInView, viewSize) {
+        if (keepSelectionInView) showSelected()
     }
 
     // Stretching a selection near an edge: the sheet scrolls on by itself, as in Excel, for as
@@ -240,7 +261,7 @@ fun SheetGrid(
         Modifier
             .fillMaxSize()
             .semantics { contentDescription = gridLabel }
-            .pointerInput(sheet, fr, fc) {
+            .pointerInput(sheet, fr, fc, rowHeader) {
                 // Dragging the edge between two column letters (or row numbers) sizes that column (row).
                 val edge = 14.dp.toPx()
                 awaitEachGesture {
@@ -283,8 +304,9 @@ fun SheetGrid(
                     if (size != target.third) resized(if (target.first) target.second else -1, if (target.first) -1 else target.second, size)
                 }
             }
-            .pointerInput(sheet, rows, cols, columnAxis, rowAxis, fr, fc) {
+            .pointerInput(sheet, rows, cols, columnAxis, rowAxis, fr, fc, rowHeader) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
+                    if (zoom == 1f && pan.y != 0f) panned(pan.y)
                     val newScale = (scale * zoom).coerceIn(0.4f, 3f)
                     // Keep the content under the fingers still while zooming.
                     val f = newScale / scale
@@ -300,7 +322,7 @@ fun SheetGrid(
                     offsetY = offsetY.coerceIn(0f, max(0f, (rowAxis.start(rows) - rowAxis.start(fr)) * k - (size.height - colHeader - frozenH)))
                 }
             }
-            .pointerInput(sheet, columnAxis, rowAxis, fr, fc) {
+            .pointerInput(sheet, columnAxis, rowAxis, fr, fc, rowHeader) {
                 detectTapGestures { p ->
                     // A chart under the finger (the topmost): picked rather than the cell beneath.
                     val k = unit * scale
@@ -331,7 +353,7 @@ fun SheetGrid(
                     }
                 }
             }
-            .pointerInput(sheet, columnAxis, rowAxis, fr, fc) {
+            .pointerInput(sheet, columnAxis, rowAxis, fr, fc, rowHeader) {
                 // Hold a cell, then drag: the selection stretches with the finger.
                 detectDragGesturesAfterLongPress(
                     onDragStart = { p ->

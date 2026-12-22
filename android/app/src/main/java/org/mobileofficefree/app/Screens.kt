@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -38,18 +37,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +90,47 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material3.OutlinedButton
 import org.json.JSONObject
 import org.mobileofficefree.engine.CellLook
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 /** Spreadsheet types the picker offers (the engine also sniffs content, so a wrong type still opens). */
 internal val SPREADSHEET_TYPES = arrayOf(
@@ -230,208 +265,353 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
         }
     }
 
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        TopAppBar(
-            title = { Text(state.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = {
-                IconButton(onClick = vm::requestClose) {
-                    Icon(BadoIcons.Back, contentDescription = stringResource(R.string.back))
-                }
-            },
-            actions = {
-                // After any change "Save" is here. When it cannot write over the opened file it
-                // says why and opens "Save as": another format (.xls, .csv…) in a short dialog
-                // first, not read whole or a cache copy in a snackbar, a new workbook straight away.
-                if (vm.hasUnsaved) {
-                    BadoButton(stringResource(R.string.save), onClick = save, icon = BadoIcons.Save)
-                }
-                BadoIconButton(BadoIcons.Search, stringResource(R.string.a11y_find), onClick = { finding = !finding }, selected = finding)
-                // PDF and "Save as" sit behind ⋮: with large text (and Turkish's longer words) they
-                // used to take the whole bar and squeeze the file name out of sight.
-                var more by remember { mutableStateOf(false) }
-                Box {
-                    BadoMoreButton(onClick = { more = true })
-                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        BadoMenuItem(stringResource(R.string.save_as), icon = BadoIcons.Save, onClick = {
-                            more = false
-                            saveAs(saveName(state.fileName))
-                        })
-                        BadoMenuItem("PDF", icon = BadoIcons.Download, onClick = {
-                            more = false
-                            showPdf = true
-                        })
-                        BadoMenuItem(stringResource(R.string.share), icon = BadoIcons.Share, onClick = {
-                            more = false
-                            startShare()
-                        })
-                    }
-                }
-            },
-        )
-        FormulaBar(
-            state = state,
-            value = formula,
-            onValue = { formula = it },
-            onFocus = { formulaFocused = it },
-            focused = formulaFocused,
-            docs = vm.functionDocs,
-            turkish = vm.turkish,
-            onAllFormulas = { showFormulas = true },
-            onCommit = vm::commitCell,
-        )
-        // The selected cell's drop-down list, as Excel's ▾ button opens it.
-        if (state.choices.isNotEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                androidx.compose.material3.Icon(BadoIcons.ChevronDown, null, tint = MaterialTheme.colorScheme.primary)
-                for (choice in state.choices.take(100)) {
-                    BadoChip(choice, selected = choice == state.editText, onClick = { vm.commitCell(choice) })
-                }
+    // The bars around the grid: full screen (the person's choice, kept), or slid away while the
+    // sheet is panned on and back with a tap or by panning back. Typing, find and a screen reader
+    // keep them in view.
+    val viewPrefs = remember(context) { SheetViewPrefs(context) }
+    var chrome by remember { mutableStateOf(SheetChrome(fullScreen = viewPrefs.fullScreen)) }
+    val screenReader = rememberScreenReaderOn()
+    val pinned = formulaFocused || cellEditing || finding || screenReader
+    // Read through derived values: panning changes [chrome] many times a second, the screen is
+    // drawn again only when a bar comes or goes.
+    val barsShown by remember(pinned) { derivedStateOf { chrome.barsShown(pinned) } }
+    val fullScreen by remember { derivedStateOf { chrome.fullScreen } }
+    val panThreshold = with(LocalDensity.current) { 56.dp.toPx() }
+    val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // Typing with the keyboard up: the tools and the sheet tabs make room for the cells.
+    val typing = imeShown && (formulaFocused || cellEditing || finding)
+    // After a tap the bars come back and the grid gets smaller: the tapped cell is kept in view
+    // until the sheet is panned again.
+    var followSelection by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val setFullScreen: (Boolean) -> Unit = { on ->
+        if (on && formulaFocused && !cellEditing) {
+            // The formula bar goes with the other bars: what was typed is entered, as on leaving the cell.
+            if (formula.text != state.editText) vm.commitCell(formula.text)
+            focusManager.clearFocus()
+            formulaFocused = false
+        }
+        viewPrefs.updateFullScreen(on)
+        chrome = chrome.withFullScreen(on)
+    }
+    // Full screen hides the status and navigation bars as well; a swipe from an edge shows them for a moment.
+    val window = activity?.window
+    val view = LocalView.current
+    DisposableEffect(fullScreen, window) {
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val behaviour = controller?.systemBarsBehavior
+        if (fullScreen && controller != null) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            // Leaving full screen, or the spreadsheet: the bars come back for every other screen.
+            if (fullScreen && controller != null) {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+                if (behaviour != null) controller.systemBarsBehavior = behaviour
             }
         }
-        // The selected cell's note, as Excel shows it on hover.
-        state.notes.firstOrNull { it.row.toInt() == state.selectedRow && it.col.toInt() == state.selectedCol }?.let { note ->
-            Surface(color = Color(0xFFFFF8C4), modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    (if (note.author.isNotBlank()) note.author + ": " else "") + note.text,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF3E3A1A),
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+    }
+    // The tool group shown (Format, Insert…), kept while the strip slides away and back.
+    var toolTab by rememberSaveable { mutableIntStateOf(0) }
+    var goTo by remember { mutableStateOf(false) }
+    // The formula bar on several lines, while the person asks for it (a long formula).
+    var formulaLines by remember(state.sheet, state.selectedRow, state.selectedCol) { mutableStateOf(false) }
+    vm.filterValues?.let { values -> FilterSheet(vm, values) }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // A tablet, or a phone on its side: the formula bar sits in the top bar beside the name.
+        val wide = maxWidth >= 600.dp
+        Column(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .imePadding(),
+        ) {
+            // Below the status bar (or, full screen, the camera cut-out), with the bars or without.
+            Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars.union(WindowInsets.displayCutout)))
+            val formulaRow: @Composable (Modifier) -> Unit = { m ->
+                FormulaRow(
+                    state = state,
+                    value = formula,
+                    onValue = { formula = it },
+                    focused = formulaFocused,
+                    onFocus = { formulaFocused = it },
+                    lines = formulaLines,
+                    onLines = { formulaLines = it },
+                    onGoTo = { goTo = true },
+                    onAllFormulas = { showFormulas = true },
+                    onCommit = vm::commitCell,
+                    onChoice = { vm.commitCell(it) },
+                    modifier = m,
                 )
             }
-        }
-        if (finding) {
-            FindBar(vm, initial = findPrefill, onClose = {
-                finding = false
-                findPrefill = ""
-                vm.endFind()
-            })
-        } else {
-            SheetToolBar(vm, vm.cellLook(state.sheet, state.selectedRow, state.selectedCol))
-        }
-        HorizontalDivider()
-        SheetGrid(
-            sheet = state.sheet,
-            usedRows = state.usedRows,
-            usedCols = state.usedCols,
-            selectedRow = state.selectedRow,
-            selectedCol = state.selectedCol,
-            endRow = state.endRow,
-            endCol = state.endCol,
-            cellText = vm::cellText,
-            cellLook = vm::cellLook,
-            columnAxis = state.columns,
-            rowAxis = state.rows,
-            frozenRows = state.frozenRows,
-            frozenCols = state.frozenCols,
-            merges = state.merges,
-            reveal = vm.reveal,
-            charts = state.pictures.map { it to vm.sheetPicture(state.sheet, it.index.toInt()) } +
-                state.charts.map { it to vm.chartPicture(state.sheet, it.index.toInt()) },
-            noteCells = remember(state.notes) { state.notes.map { it.row.toLong() * 16384 + it.col.toLong() }.toSet() },
-            onResize = vm::resizeLine,
-            wholeLine = state.wholeLine,
-            onChartTap = { vm.pickChart(it) },
-            pickedChart = vm.pickedChart,
-            formulaRefs = if (formulaFocused || cellEditing) remember(formula.text) { formulaReferences(formula.text) } else emptyList(),
-            onSelect = { row, col ->
-                if (vm.placeChart(row, col)) {
-                    // The tap put the picked chart there.
-                } else if ((formulaFocused || cellEditing) && formula.text.startsWith("=")) {
-                    // A tap inside a quoted formula must neither insert an address nor leave
-                    // the editor and attempt to save an unfinished string or sheet name.
-                    if (pointing(formula)) {
-                        val (v, r) = insertReference(formula, cellName(row, col), lastReference)
-                        formula = v
-                        lastReference = r
+            AnimatedVisibility(
+                visible = barsShown,
+                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    SheetTopBar(
+                        title = state.fileName,
+                        onBack = vm::requestClose,
+                        formula = if (wide) formulaRow else null,
+                    ) {
+                        // After any change "Save" is here. When it cannot write over the opened file it
+                        // says why and opens "Save as": another format (.xls, .csv…) in a short dialog
+                        // first, not read whole or a cache copy in a snackbar, a new workbook straight away.
+                        if (vm.hasUnsaved) {
+                            BadoButton(stringResource(R.string.save), onClick = save, icon = BadoIcons.Save)
+                        }
+                        BadoIconButton(BadoIcons.Search, stringResource(R.string.a11y_find), onClick = { finding = !finding }, selected = finding)
+                        // PDF, "Save as" and the view choices sit behind ⋮: with large text (and Turkish's
+                        // longer words) they used to take the whole bar and squeeze the file name out of sight.
+                        var more by remember { mutableStateOf(false) }
+                        Box {
+                            BadoMoreButton(onClick = { more = true })
+                            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                                BadoMenuItem(stringResource(R.string.save_as), icon = BadoIcons.Save, onClick = {
+                                    more = false
+                                    saveAs(saveName(state.fileName))
+                                })
+                                BadoMenuItem("PDF", icon = BadoIcons.Download, onClick = {
+                                    more = false
+                                    showPdf = true
+                                })
+                                BadoMenuItem(stringResource(R.string.share), icon = BadoIcons.Share, onClick = {
+                                    more = false
+                                    startShare()
+                                })
+                                HorizontalDivider()
+                                BadoMenuItem(stringResource(R.string.sheet_go_to), icon = BadoIcons.Select, onClick = {
+                                    more = false
+                                    goTo = true
+                                })
+                                BadoMenuItem(stringResource(R.string.sheet_tool_strip), icon = BadoIcons.Edit, checked = viewPrefs.tools, onClick = {
+                                    more = false
+                                    viewPrefs.updateTools(!viewPrefs.tools)
+                                })
+                                BadoMenuItem(stringResource(R.string.sheet_full_screen), icon = BadoIcons.Fit, onClick = {
+                                    more = false
+                                    setFullScreen(true)
+                                })
+                                // What opening said (a sheet cut, what saving would lose), to read again.
+                                if (vm.fileNotes.isNotEmpty() || vm.inPlaceBlock != null) {
+                                    BadoMenuItem(stringResource(R.string.sheet_file_notes), icon = BadoIcons.Info, onClick = {
+                                        more = false
+                                        vm.showFileNotes()
+                                    })
+                                }
+                            }
+                        }
                     }
-                } else {
-                    if (cellEditing) {
-                        // Leaving a cell being typed in keeps what was typed, as Excel does.
-                        if (formula.text != state.editText) vm.commitCell(formula.text)
-                        cellEditing = false
+                    if (!wide) formulaRow(Modifier.fillMaxWidth())
+                    if (formulaFocused) {
+                        FormulaAssist(value = formula, onValue = { formula = it }, docs = vm.functionDocs, turkish = vm.turkish)
                     }
-                    vm.selectCell(row, col)
-                }
-            },
-            onExtend = vm::extendSelection,
-            onLine = vm::selectLine,
-            onEditCell = { cellEditing = true },
-            cellEditor = if (cellEditing) {
-                { m ->
-                    CellEditor(
-                        value = formula,
-                        onValue = { formula = it },
-                        onFocus = { formulaFocused = it },
-                        onDone = {
-                            vm.commitCell(formula.text)
-                            cellEditing = false
-                            // Enter moves down, as in Excel.
-                            // Below a merged cell is the row after the whole merged range.
-                            val merged = state.merges.firstOrNull { it[0] == state.selectedRow && it[1] == state.selectedCol }
-                            val below = (merged?.get(2) ?: state.selectedRow) + 1
-                            val next = state.merges.firstOrNull { below in it[0]..it[2] && state.selectedCol in it[1]..it[3] }
-                            vm.selectCell(next?.get(0) ?: below, next?.get(1) ?: state.selectedCol)
-                        },
-                        modifier = m,
-                    )
-                }
-            } else {
-                null
-            },
-            modifier = Modifier.weight(1f),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PrimaryScrollableTabRow(selectedTabIndex = state.sheet, modifier = Modifier.weight(1f)) {
-                state.sheetNames.forEachIndexed { i, name ->
-                    Tab(selected = i == state.sheet, onClick = { vm.selectSheet(i) }, text = { Text(name) })
-                }
-            }
-            Box {
-                TextButton(onClick = { sheetMenu = true }) { Text(stringResource(R.string.sheet_menu)) }
-                DropdownMenu(expanded = sheetMenu, onDismissRequest = { sheetMenu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.sheet_add)) }, onClick = {
-                        sheetMenu = false
-                        vm.addSheet()
-                    })
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.freeze_at_cell, cellName(state.selectedRow, state.selectedCol))) },
-                        enabled = state.selectedRow > 0 || state.selectedCol > 0,
-                        onClick = {
-                            sheetMenu = false
-                            vm.freezeAtSelection()
-                        },
-                    )
-                    for ((label, id) in listOf(
-                        R.string.freeze_top_row to "view.freezeTopRow",
-                        R.string.freeze_first_col to "view.freezeFirstColumn",
-                        R.string.unfreeze to "view.unfreezePanes",
-                    )) {
-                        DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
-                            sheetMenu = false
-                            vm.freeze(id)
+                    if (finding) {
+                        FindBar(vm, initial = findPrefill, onClose = {
+                            finding = false
+                            findPrefill = ""
+                            vm.endFind()
                         })
+                    } else if (viewPrefs.tools && !typing) {
+                        SheetToolBar(vm, vm.cellLook(state.sheet, state.selectedRow, state.selectedCol), tab = toolTab, onTab = { toolTab = it })
                     }
-                    DropdownMenuItem(text = { Text(stringResource(R.string.sheet_rename)) }, onClick = {
-                        sheetMenu = false
-                        renaming = state.sheetNames.getOrElse(state.sheet) { "" }
-                    })
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.sheet_delete)) },
-                        enabled = state.sheetNames.size > 1,
-                        onClick = {
-                            sheetMenu = false
-                            confirmDelete = true
-                        },
+                    HorizontalDivider()
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                SheetGrid(
+                    sheet = state.sheet,
+                    usedRows = state.usedRows,
+                    usedCols = state.usedCols,
+                    selectedRow = state.selectedRow,
+                    selectedCol = state.selectedCol,
+                    endRow = state.endRow,
+                    endCol = state.endCol,
+                    cellText = vm::cellText,
+                    cellLook = vm::cellLook,
+                    columnAxis = state.columns,
+                    rowAxis = state.rows,
+                    frozenRows = state.frozenRows,
+                    frozenCols = state.frozenCols,
+                    merges = state.merges,
+                    reveal = vm.reveal,
+                    charts = state.pictures.map { it to vm.sheetPicture(state.sheet, it.index.toInt()) } +
+                        state.charts.map { it to vm.chartPicture(state.sheet, it.index.toInt()) },
+                    noteCells = remember(state.notes) { state.notes.map { it.row.toLong() * 16384 + it.col.toLong() }.toSet() },
+                    onResize = vm::resizeLine,
+                    wholeLine = state.wholeLine,
+                    onChartTap = {
+                        chrome = chrome.tapped()
+                        vm.pickChart(it)
+                    },
+                    pickedChart = vm.pickedChart,
+                    formulaRefs = if (formulaFocused || cellEditing) remember(formula.text) { formulaReferences(formula.text) } else emptyList(),
+                    onSelect = { row, col ->
+                        chrome = chrome.tapped()
+                        followSelection = true
+                        if (vm.placeChart(row, col)) {
+                            // The tap put the picked chart there.
+                        } else if ((formulaFocused || cellEditing) && formula.text.startsWith("=")) {
+                            // A tap inside a quoted formula must neither insert an address nor leave
+                            // the editor and attempt to save an unfinished string or sheet name.
+                            if (pointing(formula)) {
+                                val (v, r) = insertReference(formula, cellName(row, col), lastReference)
+                                formula = v
+                                lastReference = r
+                            }
+                        } else {
+                            if (cellEditing) {
+                                // Leaving a cell being typed in keeps what was typed, as Excel does.
+                                if (formula.text != state.editText) vm.commitCell(formula.text)
+                                cellEditing = false
+                            }
+                            vm.selectCell(row, col)
+                        }
+                    },
+                    onExtend = vm::extendSelection,
+                    onLine = { row, col ->
+                        chrome = chrome.tapped()
+                        vm.selectLine(row, col)
+                    },
+                    onEditCell = {
+                        chrome = chrome.tapped()
+                        followSelection = true
+                        cellEditing = true
+                    },
+                    cellEditor = if (cellEditing) {
+                        { m ->
+                            CellEditor(
+                                value = formula,
+                                onValue = { formula = it },
+                                onFocus = { formulaFocused = it },
+                                onDone = {
+                                    vm.commitCell(formula.text)
+                                    cellEditing = false
+                                    // Enter moves down, as in Excel.
+                                    // Below a merged cell is the row after the whole merged range.
+                                    val merged = state.merges.firstOrNull { it[0] == state.selectedRow && it[1] == state.selectedCol }
+                                    val below = (merged?.get(2) ?: state.selectedRow) + 1
+                                    val next = state.merges.firstOrNull { below in it[0]..it[2] && state.selectedCol in it[1]..it[3] }
+                                    vm.selectCell(next?.get(0) ?: below, next?.get(1) ?: state.selectedCol)
+                                },
+                                modifier = m,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    keepSelectionInView = formulaFocused || cellEditing || followSelection,
+                    onPan = { dy ->
+                        if (followSelection) followSelection = false
+                        val next = chrome.panned(dy, panThreshold, pinned)
+                        if (next != chrome) chrome = next
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // Full screen: the one way back besides Back, over the grid's corner.
+                if (fullScreen) {
+                    BadoIconButton(
+                        BadoIcons.Fit,
+                        stringResource(R.string.sheet_full_screen_exit),
+                        onClick = { setFullScreen(false) },
+                        tonal = true,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
                     )
                 }
             }
+            // The sheets, what the selection adds up to and the sheet menu, in one slim row.
+            AnimatedVisibility(
+                visible = barsShown && !typing,
+                enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
+                exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    HorizontalDivider()
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        val tabs = rememberLazyListState()
+                        LaunchedEffect(state.sheet, state.sheetNames.size) {
+                            val info = tabs.layoutInfo
+                            val seen = info.visibleItemsInfo.firstOrNull { it.index == state.sheet }
+                            if (seen == null || seen.offset < info.viewportStartOffset || seen.offset + seen.size > info.viewportEndOffset) {
+                                tabs.animateScrollToItem(state.sheet.coerceIn(0, (state.sheetNames.size - 1).coerceAtLeast(0)))
+                            }
+                        }
+                        LazyRow(
+                            state = tabs,
+                            modifier = Modifier.weight(1f).selectableGroup(),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            itemsIndexed(state.sheetNames) { i, name ->
+                                SheetTab(name, selected = i == state.sheet, onClick = { vm.selectSheet(i) })
+                            }
+                        }
+                        vm.selectionStats?.takeIf { it.worthShowing() }?.let { stats ->
+                            SelectionSummary(stats, wide = wide, turkish = vm.turkish)
+                        }
+                        Box {
+                            TextButton(onClick = { sheetMenu = true }) { Text(stringResource(R.string.sheet_menu)) }
+                            DropdownMenu(expanded = sheetMenu, onDismissRequest = { sheetMenu = false }) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.sheet_add)) }, onClick = {
+                                    sheetMenu = false
+                                    vm.addSheet()
+                                })
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.freeze_at_cell, cellName(state.selectedRow, state.selectedCol))) },
+                                    enabled = state.selectedRow > 0 || state.selectedCol > 0,
+                                    onClick = {
+                                        sheetMenu = false
+                                        vm.freezeAtSelection()
+                                    },
+                                )
+                                for ((label, id) in listOf(
+                                    R.string.freeze_top_row to "view.freezeTopRow",
+                                    R.string.freeze_first_col to "view.freezeFirstColumn",
+                                    R.string.unfreeze to "view.unfreezePanes",
+                                )) {
+                                    DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
+                                        sheetMenu = false
+                                        vm.freeze(id)
+                                    })
+                                }
+                                DropdownMenuItem(text = { Text(stringResource(R.string.sheet_rename)) }, onClick = {
+                                    sheetMenu = false
+                                    renaming = state.sheetNames.getOrElse(state.sheet) { "" }
+                                })
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.sheet_delete)) },
+                                    enabled = state.sheetNames.size > 1,
+                                    onClick = {
+                                        sheetMenu = false
+                                        confirmDelete = true
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    if (goTo) {
+        GoToDialog(
+            current = rangeName(state),
+            sheet = state.sheet,
+            sheetNames = state.sheetNames,
+            onDismiss = { goTo = false },
+            onGo = { sheet, target ->
+                goTo = false
+                chrome = chrome.tapped()
+                followSelection = true
+                vm.goToCell(sheet, target.row, target.col)
+                if (target.isRange && sheet == state.sheet) vm.extendSelection(target.endRow, target.endCol)
+            },
+        )
     }
 
     if (vm.pickedChart != null && !vm.movingChart) ChartMenu(vm)
@@ -447,7 +627,10 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
         )
     }
 
-    BackHandler { vm.requestClose() }
+    // Back leaves full screen first, then the workbook.
+    BackHandler {
+        if (chrome.back() != null) setFullScreen(false) else vm.requestClose()
+    }
     if (vm.askClose) {
         UnsavedChangesDialog(
             onSave = if (vm.canSaveInPlace) vm::saveInPlaceAndClose else null,
@@ -508,30 +691,41 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
 
 /** Formatting and rows/columns for the selected cell, all through GridCraft commands. */
 @Composable
-private fun SheetToolBar(vm: SheetViewModel, look: CellLook?) {
-    vm.filterValues?.let { values -> FilterSheet(vm, values) }
+private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (Int) -> Unit) {
     var formatSheet by remember { mutableStateOf(false) }
     if (formatSheet) CellFormatSheet(vm, look, onDismiss = { formatSheet = false })
     var fillMenu by remember { mutableStateOf(false) }
     var borderMenu by remember { mutableStateOf(false) }
-    // The tools in groups, as Office's phone app shows them: one row at a time.
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxWidth()) {
+    // The tools in groups, as Office's phone app shows them, now in one strip: the group's name
+    // (a menu of the five) stays at the start, undo, redo and the group's tools scroll beside it.
+    val groups = listOf(R.string.sheet_tab_format, R.string.sheet_tab_insert, R.string.sheet_tab_edit, R.string.sheet_tab_data, R.string.sheet_tab_lines)
+    Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            var groupMenu by remember { mutableStateOf(false) }
+            val group = stringResource(groups[tab.coerceIn(0, groups.lastIndex)])
+            BadoToolButton(
+                group,
+                onClick = { groupMenu = true },
+                icon = BadoIcons.ChevronDown,
+                selected = true,
+                modifier = Modifier.described(stringResource(R.string.sheet_tool_group, group)),
+            )
+            DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
+                for ((i, label) in groups.withIndex()) {
+                    BadoMenuItem(stringResource(label), checked = tab == i, onClick = {
+                        groupMenu = false
+                        onTab(i)
+                    })
+                }
+            }
+        }
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BadoIconButton(BadoIcons.Undo, stringResource(R.string.undo), onClick = vm::undo)
             BadoIconButton(BadoIcons.Redo, stringResource(R.string.redo), onClick = vm::redo)
-            for ((i, label) in listOf(R.string.sheet_tab_format, R.string.sheet_tab_insert, R.string.sheet_tab_edit, R.string.sheet_tab_data, R.string.sheet_tab_lines).withIndex()) {
-                BadoChip(stringResource(label), selected = tab == i, onClick = { tab = i })
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+            Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 28.dp).background(MaterialTheme.colorScheme.outlineVariant))
             when (tab) {
                 0 -> {
                     // Each tool is a sign over its name, as in Word's bar, so what it does is plain.
@@ -776,77 +970,349 @@ private val FILLS = listOf(
     R.string.fill_grey to "#EDEDED",
 )
 
+/**
+ * The spreadsheet's top bar, 48 dp high: back, the file's name and [actions] (Save, find, ⋮). With
+ * [formula] (a wide screen) the formula bar takes the room beside the name, in the same row.
+ */
 @Composable
-private fun FormulaBar(
+private fun SheetTopBar(
+    title: String,
+    onBack: () -> Unit,
+    formula: (@Composable (Modifier) -> Unit)?,
+    actions: @Composable () -> Unit,
+) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BadoIconButton(BadoIcons.Back, stringResource(R.string.back), onClick = onBack)
+            val name = Modifier.padding(horizontal = 6.dp).semantics { heading() }
+            if (formula == null) {
+                Text(title, name.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(title, name.widthIn(max = 200.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                formula(Modifier.weight(1f))
+            }
+            actions()
+        }
+    }
+}
+
+/**
+ * The formula bar in one 48 dp row: the name box (the selected cell; a tap opens "Go to"), ƒx (every
+ * function), the cell's value or formula on one line (on several when [lines]), and, when the cell
+ * has them, its drop-down list (Excel's ▾) and its note.
+ */
+@Composable
+private fun FormulaRow(
     state: SheetUiState,
     value: TextFieldValue,
     onValue: (TextFieldValue) -> Unit,
     focused: Boolean,
     onFocus: (Boolean) -> Unit,
-    docs: List<FunctionDoc>,
-    turkish: Boolean,
+    lines: Boolean,
+    onLines: (Boolean) -> Unit,
+    onGoTo: () -> Unit,
     onAllFormulas: () -> Unit,
     onCommit: (String) -> Unit,
+    onChoice: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val names = remember(docs) { docs.map { it.name } }
-    Column {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                rangeName(state),
-                Modifier.width(56.dp),
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.labelLarge,
-            )
-            TextButton(onClick = onAllFormulas, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Text("ƒx", fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold)
-            }
-            OutlinedTextField(
-                value = value,
-                onValueChange = onValue,
-                modifier = Modifier.weight(1f).onFocusChanged { onFocus(it.isFocused) },
-                singleLine = true,
-                placeholder = { Text(stringResource(R.string.formula_hint)) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onCommit(value.text) }),
-            )
+    Row(modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .minimumInteractiveComponentSize()
+                .widthIn(min = 52.dp, max = 112.dp)
+                .clip(MaterialTheme.shapes.small)
+                .clickable(role = Role.Button, onClick = onGoTo)
+                .described(stringResource(R.string.sheet_go_to_title))
+                .padding(horizontal = 6.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(rangeName(state), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        // While typing: what the function around the cursor takes, names that fit what is typed
-        // (with what the first one does), else the keys a formula needs.
-        if (focused) {
-            val offered = suggestions(value, names)
-            val shownDoc = (offered.firstOrNull() ?: functionAtCursor(value))?.let { n -> docFor(n, docs) { it.name } }
-            if (shownDoc != null) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
-                    Text(shownDoc.signature, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    if (shownDoc.description.isNotEmpty()) {
-                        Text(shownDoc.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val allFormulas = stringResource(R.string.all_formulas)
+        TextButton(onClick = onAllFormulas, contentPadding = PaddingValues(horizontal = 6.dp), modifier = Modifier.described(allFormulas)) {
+            Text("ƒx", fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold)
+        }
+        CompactFormulaField(
+            value = value,
+            onValue = onValue,
+            focused = focused,
+            onFocus = onFocus,
+            lines = lines,
+            onCommit = onCommit,
+            modifier = Modifier.weight(1f),
+        )
+        // The selected cell's drop-down list, as Excel's ▾ button opens it.
+        if (state.choices.isNotEmpty()) {
+            Box {
+                var open by remember { mutableStateOf(false) }
+                BadoIconButton(BadoIcons.ChevronDown, stringResource(R.string.a11y_cell_choices), onClick = { open = true })
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    for (choice in state.choices.take(100)) {
+                        BadoMenuItem(choice, checked = choice == state.editText, onClick = {
+                            open = false
+                            onChoice(choice)
+                        })
                     }
                 }
-            } else if (pointing(value)) {
-                Text(
-                    stringResource(R.string.formula_point_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
             }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (offered.isNotEmpty()) {
-                    for (name in offered) {
-                        AssistChip(onClick = { onValue(applySuggestion(value, name)) }, label = { Text(name) })
-                    }
+        }
+        // The selected cell's note, as Excel shows it on hover: a tap shows it whole.
+        state.notes.firstOrNull { it.row.toInt() == state.selectedRow && it.col.toInt() == state.selectedCol }?.let { note ->
+            val text = (if (note.author.isNotBlank()) note.author + ": " else "") + note.text
+            Box {
+                var open by remember { mutableStateOf(false) }
+                BadoIconButton(BadoIcons.Note, stringResource(R.string.a11y_cell_note, text), onClick = { open = true }, tonal = true)
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+        // While typing: one line, or several for a long formula.
+        if (focused) {
+            BadoIconButton(
+                if (lines) BadoIcons.ChevronUp else BadoIcons.Wrap,
+                stringResource(if (lines) R.string.a11y_formula_one_line else R.string.a11y_formula_lines),
+                onClick = { onLines(!lines) },
+                selected = lines,
+            )
+        }
+    }
+}
+
+/**
+ * The formula bar's field: 40 dp high (the text field it replaces was 56). Enter (and the
+ * keyboard's Done) enters the value; with [lines] the text wraps over up to five lines and
+ * Alt+Enter starts a new line in the cell, as in Excel.
+ */
+@Composable
+private fun CompactFormulaField(
+    value: TextFieldValue,
+    onValue: (TextFieldValue) -> Unit,
+    focused: Boolean,
+    onFocus: (Boolean) -> Unit,
+    lines: Boolean,
+    onCommit: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.small
+    val hint = stringResource(R.string.formula_hint)
+    BasicTextField(
+        value = value,
+        onValueChange = onValue,
+        singleLine = !lines,
+        maxLines = if (lines) 5 else 1,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onCommit(value.text) }),
+        modifier = modifier
+            .onPreviewKeyEvent { e ->
+                // A keyboard's Enter enters the value, also while the field shows several lines.
+                if ((e.key == Key.Enter || e.key == Key.NumPadEnter) && !e.isAltPressed && !e.isShiftPressed) {
+                    if (e.type == KeyEventType.KeyDown) onCommit(value.text)
+                    true
                 } else {
-                    val separator = if (turkish) ";" else ","
-                    for (key in listOf("=", "+", "-", "*", "/", "(", ")", separator, ":", "$", "%", "&", "\"\"")) {
-                        AssistChip(onClick = { onValue(typeAt(value, key)) }, label = { Text(key, fontFamily = FontFamily.Monospace) })
-                    }
+                    false
+                }
+            }
+            .onFocusChanged { onFocus(it.isFocused) }
+            .described(stringResource(R.string.a11y_formula_bar)),
+        decorationBox = { inner ->
+            Box(
+                Modifier
+                    .heightIn(min = 40.dp)
+                    .clip(shape)
+                    .background(colors.surfaceContainerLow)
+                    .border(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.outlineVariant, shape)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (value.text.isEmpty()) {
+                    Text(hint, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                inner()
+            }
+        },
+    )
+}
+
+/**
+ * Under the formula bar while it is typed in: what the function around the cursor takes, names that
+ * fit what is typed (with what the first one does), else the keys a formula needs.
+ */
+@Composable
+private fun FormulaAssist(value: TextFieldValue, onValue: (TextFieldValue) -> Unit, docs: List<FunctionDoc>, turkish: Boolean) {
+    val names = remember(docs) { docs.map { it.name } }
+    val offered = suggestions(value, names)
+    val shownDoc = (offered.firstOrNull() ?: functionAtCursor(value))?.let { n -> docFor(n, docs) { it.name } }
+    Column(Modifier.fillMaxWidth()) {
+        if (shownDoc != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+                Text(shownDoc.signature, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (shownDoc.description.isNotEmpty()) {
+                    Text(shownDoc.description, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        } else if (pointing(value)) {
+            Text(
+                stringResource(R.string.formula_point_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (offered.isNotEmpty()) {
+                for (name in offered) {
+                    AssistChip(onClick = { onValue(applySuggestion(value, name)) }, label = { Text(name) })
+                }
+            } else {
+                val separator = if (turkish) ";" else ","
+                for (key in listOf("=", "+", "-", "*", "/", "(", ")", separator, ":", "$", "%", "&", "\"\"")) {
+                    AssistChip(onClick = { onValue(typeAt(value, key)) }, label = { Text(key, fontFamily = FontFamily.Monospace) })
                 }
             }
         }
     }
+}
+
+/** A sheet's tab in the bottom row: a soft tile when it is the one shown. */
+@Composable
+private fun SheetTab(name: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .minimumInteractiveComponentSize()
+            .clip(Bado.shapes.control)
+            .background(if (selected) colors.secondaryContainer else Color.Transparent)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            name,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else null,
+            color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+/** A figure of the selection with its name ("Toplam: 1.250,5"). */
+@Composable
+private fun statLabel(kind: StatKind, figure: String): String = stringResource(
+    when (kind) {
+        StatKind.AVERAGE -> R.string.sheet_stat_average
+        StatKind.COUNT -> R.string.sheet_stat_count
+        StatKind.NUMERIC -> R.string.sheet_stat_numeric
+        StatKind.MIN -> R.string.sheet_stat_min
+        StatKind.MAX -> R.string.sheet_stat_max
+        StatKind.SUM -> R.string.sheet_stat_sum
+    },
+    figure,
+)
+
+/**
+ * What the selected cells add up to, as Excel's status bar shows it: the sum (on a wide screen
+ * average, count and sum); a tap lists every figure, and a tap on one copies it.
+ */
+@Composable
+private fun SelectionSummary(stats: SelectionStats, wide: Boolean, turkish: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    val short = stats.shortKinds(wide).map { statLabel(it, statNumber(stats.figure(it), turkish)) }
+    val all = stats.allKinds().map { it to statNumber(stats.figure(it), turkish) }
+    val allLabels = all.map { (kind, figure) -> statLabel(kind, figure) }
+    val described = stringResource(R.string.a11y_selection_summary, allLabels.joinToString(", "))
+    val copied = stringResource(R.string.copied)
+    Box {
+        Box(
+            Modifier
+                .minimumInteractiveComponentSize()
+                .widthIn(max = if (wide) 360.dp else 168.dp)
+                .clip(Bado.shapes.control)
+                .clickable(role = Role.Button) { open = true }
+                .described(described)
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(short.joinToString("   "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text(
+                stringResource(R.string.sheet_stats_copy_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            all.forEachIndexed { i, (_, figure) ->
+                BadoMenuItem(allLabels[i], onClick = {
+                    open = false
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText("figure", figure))
+                    // Android 13 and later say "Copied" themselves.
+                    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                        android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                })
+            }
+        }
+    }
+}
+
+/** Excel's "Go to" (the name box): a cell, a range or a place on another sheet. */
+@Composable
+private fun GoToDialog(current: String, sheet: Int, sheetNames: List<String>, onDismiss: () -> Unit, onGo: (sheet: Int, target: CellTarget) -> Unit) {
+    var text by remember { mutableStateOf(TextFieldValue(current, TextRange(0, current.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val target = parseCellTarget(text.text)
+    // A sheet named in the address must be one of the workbook's (Excel ignores case).
+    val index = when {
+        target == null -> -1
+        target.sheetName == null -> sheet
+        else -> sheetNames.indexOfFirst { it.equals(target.sheetName, ignoreCase = true) }
+    }
+    val valid = target != null && index >= 0
+    val go: () -> Unit = {
+        if (target != null && index >= 0) onGo(index, target)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sheet_go_to_title)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                isError = text.text.isNotBlank() && !valid,
+                supportingText = { Text(stringResource(if (text.text.isNotBlank() && !valid) R.string.sheet_go_to_invalid else R.string.sheet_go_to_hint)) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, keyboardType = KeyboardType.Ascii),
+                keyboardActions = KeyboardActions(onGo = { go() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+        },
+        confirmButton = { TextButton(onClick = go, enabled = valid) { Text(stringResource(R.string.sheet_go)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /** Every function, searchable and grouped by category; a tap puts it in the formula. */

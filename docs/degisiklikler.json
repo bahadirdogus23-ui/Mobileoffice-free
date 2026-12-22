@@ -1,4 +1,7 @@
 [
+  {"at": "2026-12-22T12:21:27Z", "kind": "iyileştirme",
+   "tr": "Excel ekranında tablo çok daha geniş: üst çubuk ve formül çubuğu inceldi, araçlar tek şeride sığdı, sayfa sekmeleri alt satırda; tabloyu kaydırırken çubuklar çekiliyor, dokununca geri geliyor. ⋮ menüsünden tam ekrana geçebilir, araç çubuğunu gizleyebilir, hücreye gidebilirsiniz. Birden çok hücre seçince toplam, ortalama ve sayı altta görünüyor; klavye açıkken düzenlediğiniz hücre görünür kalıyor.",
+   "en": "The spreadsheet grid gets much more of the screen: slimmer top and formula bars, the tools in one strip, sheet tabs in the bottom row; the bars slide away while you scroll and come back with a tap. From the ⋮ menu you can go full screen, hide the toolbar or go to a cell. Selecting several cells shows their sum, average and count at the bottom, and the cell you edit stays in view above the keyboard."},
   {"at": "2026-12-17T05:44:21Z", "kind": "iyileştirme",
    "tr": "UDF belgelerindeki madde işaretli ve numaralı listeler, sekme durakları ve tablo adları artık korunuyor; bu belgeleri doğrudan üzerine kaydedebilirsiniz. Hiçbir paragrafta görünmeyen metin varsa kaydetmeden önce size söyleniyor ve emojiler bölünmeden açılıyor.",
    "en": "Bulleted and numbered lists, tab stops and table names in UDF documents are now kept, so you can save these documents over the original. Text that appears in no paragraph is reported before saving, and emoji open unbroken."},
