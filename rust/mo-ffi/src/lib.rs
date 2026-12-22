@@ -552,6 +552,12 @@ impl SheetDocument {
     pub fn save(&self, file_name: String) -> Result<Vec<u8>, MoError> {
         Ok(self.doc().save(&file_name)?)
     }
+
+    /// The active sheet as CSV for Turkish Excel: `;` between fields, decimal comma, dates day
+    /// first, UTF-8 with a byte order mark. `save("x.csv")` keeps the engine's own CSV.
+    pub fn save_turkish_csv(&self) -> Result<Vec<u8>, MoError> {
+        Ok(self.doc().save_turkish_csv()?)
+    }
 }
 
 /// Page setup for turning plain text into a document, in points (1/72 inch).

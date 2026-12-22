@@ -1,4 +1,7 @@
 [
+  {"at": "2026-12-22T12:25:57Z", "kind": "düzeltme",
+   "tr": "Türkçe kullanımda tablolara gün önce yazdığınız tarihler (05.03.2026, 31.10.2026 14:30) artık doğru okunuyor ve gg.aa.yyyy olarak, Türkçe ay adlarıyla gösteriliyor; hata değerleri #YOK, #DEĞER! gibi Türkçe adlarıyla görünüyor, Ocak, Pazartesi gibi seriler doldurulurken sürüyor, daha çok işlev Türkçe adıyla yazılabiliyor ve noktalı virgüllü CSV dosyalarındaki sayılar ve tarihler doğru açılıyor.",
+   "en": "In Turkish, dates you type day first in spreadsheets (05.03.2026, 31.10.2026 14:30) are now read correctly and shown as dd.mm.yyyy with Turkish month names; error values show their Turkish names such as #YOK, series like Ocak or Pazartesi continue when filled, more functions can be typed by their Turkish names, and numbers and dates in semicolon-separated CSV files open correctly."},
   {"at": "2026-12-17T05:44:21Z", "kind": "iyileştirme",
    "tr": "UDF belgelerindeki madde işaretli ve numaralı listeler, sekme durakları ve tablo adları artık korunuyor; bu belgeleri doğrudan üzerine kaydedebilirsiniz. Hiçbir paragrafta görünmeyen metin varsa kaydetmeden önce size söyleniyor ve emojiler bölünmeden açılıyor.",
    "en": "Bulleted and numbered lists, tab stops and table names in UDF documents are now kept, so you can save these documents over the original. Text that appears in no paragraph is reported before saving, and emoji open unbroken."},
