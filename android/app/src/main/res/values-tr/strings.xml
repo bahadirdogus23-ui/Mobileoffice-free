@@ -1320,7 +1320,7 @@
     <string name="filter_op_top">İlk N</string>
     <string name="filter_percent">Yüzde olarak</string>
     <string name="filter_to">En çok</string>
-    <string name="filter_wildcard_hint">? tek bir karakter, * herhangi karakterler yerine geçer.</string>
+    <string name="filter_wildcard_hint">\? tek bir karakter, * herhangi karakterler yerine geçer.</string>
     <string name="find_in_formulas">Formüllerde</string>
     <string name="find_match_case">Büyük/küçük harf</string>
     <string name="find_this_sheet">Yalnızca bu sayfa</string>

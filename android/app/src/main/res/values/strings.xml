@@ -1321,7 +1321,7 @@
     <string name="filter_op_top">Top N</string>
     <string name="filter_percent">As a percentage</string>
     <string name="filter_to">To</string>
-    <string name="filter_wildcard_hint">? stands for one character, * for any characters.</string>
+    <string name="filter_wildcard_hint">\? stands for one character, * for any characters.</string>
     <string name="find_in_formulas">In formulas</string>
     <string name="find_match_case">Match case</string>
     <string name="find_this_sheet">This sheet only</string>
