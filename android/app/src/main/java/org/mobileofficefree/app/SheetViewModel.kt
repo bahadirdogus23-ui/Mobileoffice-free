@@ -80,6 +80,10 @@ data class SheetUiState(
     val notes: List<org.mobileofficefree.engine.SheetNote> = emptyList(),
     /** Which sheets are hidden, in tab order (their tabs are marked). */
     val hiddenSheets: List<Boolean> = emptyList(),
+    /** Each sheet's tab colour as 0xAARRGGBB, in tab order; 0 for none. */
+    val tabColors: List<Int> = emptyList(),
+    /** The hyperlinks of this sheet's cells. */
+    val links: List<org.mobileofficefree.engine.SheetLink> = emptyList(),
     /** The selected cell's validation input message (Data Validation › Input Message), if any. */
     val inputTitle: String = "",
     val inputMessage: String = "",
@@ -1432,6 +1436,90 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         sheetEdit { d -> d.execute("home.deleteSheet", JSONObject().put("sheet", current.sheet).toString()) }
     }
 
+    /** Moves the shown sheet one place left or right (GridCraft's `sheet.move`). */
+    fun moveSheet(left: Boolean) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val to = sheetMoveTarget(current.sheet, current.sheetNames.size, left) ?: return
+        sheetEdit { d -> d.execute("sheet.move", JSONObject().put("sheet", current.sheet).put("to", to).toString()) }
+    }
+
+    /** Puts a copy of the shown sheet after it and shows the copy (`sheet.move` with `copy`). */
+    fun duplicateSheet() {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        sheetEdit { d -> d.execute("sheet.move", JSONObject().put("sheet", current.sheet).put("to", current.sheet + 1).put("copy", true).toString()) }
+    }
+
+    /** Hides the shown sheet (a workbook keeps one visible sheet); the next visible one is shown. */
+    fun hideSheet() {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        if (!canHideSheet(current.sheet, current.hiddenSheets)) return
+        sheetEdit { d -> d.execute("sheet.hide", JSONObject().put("sheet", current.sheet).toString()) }
+    }
+
+    /** Shows hidden sheet [index] again, and goes to it. */
+    fun unhideSheet(index: Int) = sheetEdit { d -> d.execute("sheet.unhide", JSONObject().put("sheet", index).toString()) }
+
+    /** Colours the shown sheet's tab ([hex] "#RRGGBB", or "none" for no colour). */
+    fun setTabColor(hex: String) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        edit { d -> d.execute("sheet.tabColor", JSONObject().put("sheet", current.sheet).put("color", hex).toString()) }
+    }
+
+    /** The selected cell's hyperlink, if it has one. */
+    fun selectedLink(): org.mobileofficefree.engine.SheetLink? {
+        val s = (screen as? Screen.Sheet)?.state ?: return null
+        return s.links.firstOrNull { it.row.toInt() == s.selectedRow && it.col.toInt() == s.selectedCol }
+    }
+
+    /** Links the selected cell to [target] (GridCraft's `insert.link`), showing [text] when given. */
+    fun saveLink(target: String, text: String) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val params = JSONObject()
+            .put("sheet", current.sheet)
+            .put("cell", cellName(current.selectedRow, current.selectedCol))
+            .put("target", target.trim())
+        if (text.isNotBlank()) params.put("text", text)
+        edit { d -> d.execute("insert.link", params.toString()) }
+    }
+
+    /** Takes the selected cell's link away; its text stays. */
+    fun removeLink() {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val params = JSONObject().put("sheet", current.sheet).put("cell", cellName(current.selectedRow, current.selectedCol)).put("remove", true)
+        edit { d -> d.execute("insert.link", params.toString()) }
+    }
+
+    /**
+     * Goes to the place in this workbook that [target] names (GridCraft's `edit.goTo`), selecting
+     * it; says so when it leads nowhere. Web and e-mail addresses are opened by the screen, only
+     * after the person agrees.
+     */
+    fun followLink(target: String) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val owner = doc ?: return
+        viewModelScope.launch {
+            val result = withContext(engine) {
+                if (doc !== owner) return@withContext null
+                runCatching { owner.followLink(target) }
+            } ?: return@launch
+            if (doc !== owner) return@launch
+            result.fold(
+                onSuccess = { place ->
+                    val sheet = place.sheet.toInt()
+                    goToCell(sheet, place.row.toInt(), place.col.toInt())
+                    val wide = place.endRow != place.row || place.endCol != place.col
+                    if (wide && sheet == current.sheet) extendSelection(place.endRow.toInt(), place.endCol.toInt())
+                },
+                onFailure = { message = text(R.string.link_goes_nowhere) },
+            )
+        }
+    }
+
+    /** Says that a link was not opened, and why. */
+    fun linkNotOpened(noApp: Boolean) {
+        message = text(if (noApp) R.string.link_no_app else R.string.link_not_opened)
+    }
+
     /** Like [edit], for changes that add, remove or rename sheets: shows the engine's active sheet afterwards. */
     private fun sheetEdit(op: (SheetDocument) -> Unit) {
         val current = (screen as? Screen.Sheet)?.state ?: return
@@ -1743,12 +1831,13 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Runs on the engine thread. */
     private fun stateFor(d: SheetDocument, fileName: String, sheet: Int, row: Int, col: Int): SheetUiState {
+        val tabs = d.sheetInfos()
         val size = d.usedSize(sheet.toUInt())
         // Sizes for the used area and the room the grid scrolls past it; defaults beyond.
         val sizes = d.sizes(sheet.toUInt(), (size.cols.toInt() + 10).coerceAtMost(16_384).toUInt(), (size.rows.toInt() + 50).coerceAtMost(200_000).toUInt())
         return SheetUiState(
             fileName = fileName,
-            sheetNames = d.sheetNames(),
+            sheetNames = tabs.map { it.name },
             sheet = sheet,
             usedRows = size.rows.toInt(),
             usedCols = size.cols.toInt(),
@@ -1763,7 +1852,9 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             notes = runCatching { d.notes(sheet.toUInt()) }.getOrDefault(emptyList()),
             charts = runCatching { d.charts(sheet.toUInt()) }.getOrDefault(emptyList()),
             pictures = runCatching { d.pictures(sheet.toUInt()) }.getOrDefault(emptyList()),
-            hiddenSheets = runCatching { d.hiddenSheets() }.getOrDefault(emptyList()),
+            hiddenSheets = tabs.map { it.hidden },
+            tabColors = tabs.map { it.tabColor.toInt() },
+            links = runCatching { d.links(sheet.toUInt()) }.getOrDefault(emptyList()),
         ).let { state ->
             val details = cellDetails(d, sheet, row, col)
             state.copy(choices = details.choices, inputTitle = details.inputTitle, inputMessage = details.inputMessage, cellError = details.cellError)

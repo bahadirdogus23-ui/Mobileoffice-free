@@ -15,10 +15,12 @@ mod data_tools;
 mod encoding;
 pub mod export;
 mod losses;
+mod sheets_links;
 
 pub use data_tools::{FindOptions, InputRefusal, SortKey, ValidationRule};
 pub use encoding::{decode_turkish_legacy, looks_like_windows_1254};
 pub use losses::Loss;
+pub use sheets_links::{CellLink, LinkPlace, SheetInfo};
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum GridError {
@@ -216,6 +218,51 @@ pub struct CellLook {
     pub icon_kind: u8,
     pub icon_index: u8,
     pub icon_count: u8,
+    /// The font's size in points (11 for Excel's default).
+    pub font_size: f32,
+    /// The font's face as the file names it ("Calibri", "Times New Roman"…).
+    pub font_name: String,
+    /// The font's family class when the file states one: 1 roman (serif), 2 swiss (sans), 3
+    /// modern (fixed width), 4 script, 5 decorative; 0 when it does not.
+    pub font_class: u8,
+    pub strike: bool,
+    /// Text turned this many degrees counter-clockwise (-90..=90); 255 is letters stacked
+    /// top to bottom.
+    pub rotation: i16,
+    /// Indent levels from the aligned edge (Excel's Increase Indent).
+    pub indent: u8,
+    /// Border line styles, a byte per side as in `borders` (see [`border_style_code`]).
+    pub border_styles: u32,
+    /// Each side's own border colour (0 = automatic, black): left, right, top, bottom.
+    pub left_color: u32,
+    pub right_color: u32,
+    pub top_color: u32,
+    pub bottom_color: u32,
+    /// The cell holds a hyperlink (see [`GridDoc::links`]).
+    pub link: bool,
+}
+
+/// A border line style as one number for the grid: 0 none, 1 thin, 2 medium, 3 thick, 4 dashed,
+/// 5 dotted, 6 double, 7 hair, 8 medium dashed, 9 dash-dot, 10 medium dash-dot, 11
+/// dash-dot-dot, 12 medium dash-dot-dot, 13 slanted dash-dot.
+pub fn border_style_code(style: gridcraft_engine::model::style::BorderStyle) -> u32 {
+    use gridcraft_engine::model::style::BorderStyle as B;
+    match style {
+        B::None => 0,
+        B::Thin => 1,
+        B::Medium => 2,
+        B::Thick => 3,
+        B::Dashed => 4,
+        B::Dotted => 5,
+        B::Double => 6,
+        B::Hair => 7,
+        B::MediumDashed => 8,
+        B::DashDot => 9,
+        B::MediumDashDot => 10,
+        B::DashDotDot => 11,
+        B::MediumDashDotDot => 12,
+        B::SlantDashDot => 13,
+    }
 }
 
 /// A sheet the engine stopped reading part-way: what follows its last kept row is not in the
@@ -541,6 +588,7 @@ impl GridDoc {
                     }
                     st.font.bold |= d.font.bold;
                     st.font.italic |= d.font.italic;
+                    st.font.strike |= d.font.strike;
                     if d.font.underline != Underline::None {
                         st.font.underline = d.font.underline;
                     }
@@ -564,7 +612,21 @@ impl GridDoc {
                 let sides = [&b.left, &b.right, &b.top, &b.bottom];
                 let borders = sides.iter().enumerate().fold(0u32, |acc, (i, l)| acc | weight(l) << (8 * i));
                 let border_color = sides.iter().find(|l| l.style != BorderStyle::None).map_or(0, |l| argb(l.color.resolve(&wb.theme)));
+                let border_styles = sides.iter().enumerate().fold(0u32, |acc, (i, l)| acc | border_style_code(l.style) << (8 * i));
+                let side_color = |l: &BorderLine| if l.style == BorderStyle::None { 0 } else { argb(l.color.resolve(&wb.theme)) };
                 out.push(CellLook {
+                    font_size: st.font.size,
+                    font_name: st.font.name.clone(),
+                    font_class: st.font.family.unwrap_or(0),
+                    strike: st.font.strike,
+                    rotation: st.align.rotation,
+                    indent: st.align.indent,
+                    border_styles,
+                    left_color: side_color(&b.left),
+                    right_color: side_color(&b.right),
+                    top_color: side_color(&b.top),
+                    bottom_color: side_color(&b.bottom),
+                    link: sh.hyperlinks.contains_key(&at),
                     borders,
                     border_color,
                     bold: st.font.bold,
@@ -1012,6 +1074,8 @@ fn shows_number(wb: &Workbook, sh: &gridcraft_engine::model::Sheet, c: gridcraft
 }
 #[cfg(test)]
 mod data_tools_tests;
+#[cfg(test)]
+mod sheets_links_tests;
 #[cfg(test)]
 mod turkish_locale_tests;
 #[cfg(test)]

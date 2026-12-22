@@ -516,8 +516,42 @@ impl SheetDocument {
                 icon_kind: l.icon_kind,
                 icon_index: l.icon_index,
                 icon_count: l.icon_count,
+                font_size: l.font_size,
+                font_name: l.font_name,
+                font_class: l.font_class,
+                strike: l.strike,
+                rotation: l.rotation,
+                indent: l.indent,
+                border_styles: l.border_styles,
+                left_color: l.left_color,
+                right_color: l.right_color,
+                top_color: l.top_color,
+                bottom_color: l.bottom_color,
+                link: l.link,
             })
             .collect())
+    }
+
+    /// Every sheet in tab order with whether it is hidden and its tab colour.
+    pub fn sheet_infos(&self) -> Vec<SheetInfo> {
+        self.doc().sheet_infos().into_iter().map(|s| SheetInfo { name: s.name, hidden: s.hidden, tab_color: s.tab_color }).collect()
+    }
+
+    /// The hyperlinks of `sheet`, row by row.
+    pub fn links(&self, sheet: u32) -> Result<Vec<SheetLink>, MoError> {
+        Ok(self
+            .doc()
+            .links(sheet)?
+            .into_iter()
+            .map(|l| SheetLink { row: l.row, col: l.col, target: l.target, tooltip: l.tooltip, kind: l.kind })
+            .collect())
+    }
+
+    /// Follows a link to a place in this workbook (GridCraft's `edit.goTo`): its sheet becomes
+    /// the active one. Web and e-mail addresses are refused; the app opens those itself.
+    pub fn follow_link(&self, target: String) -> Result<SheetLinkPlace, MoError> {
+        let p = self.doc().follow_link(&target)?;
+        Ok(SheetLinkPlace { sheet: p.sheet, row: p.row, col: p.col, end_row: p.end_row, end_col: p.end_col })
     }
 
     /// Runs a GridCraft command (e.g. `cell.set`, `home.bold`) with JSON parameters.
@@ -2368,6 +2402,58 @@ pub struct CellLook {
     pub icon_kind: u8,
     pub icon_index: u8,
     pub icon_count: u8,
+    /// The font's size in points (11 by default) and its face as the file names it.
+    pub font_size: f32,
+    pub font_name: String,
+    /// The face's family class when the file states one: 1 serif, 2 sans, 3 fixed width, 4
+    /// script, 5 decorative; 0 unknown.
+    pub font_class: u8,
+    pub strike: bool,
+    /// Degrees turned counter-clockwise (-90..=90); 255 is letters stacked top to bottom.
+    pub rotation: i16,
+    /// Indent levels from the aligned edge.
+    pub indent: u8,
+    /// Border line styles, a byte per side as in `borders`: 0 none, 1 thin, 2 medium, 3 thick,
+    /// 4 dashed, 5 dotted, 6 double, 7 hair, 8 medium dashed, 9 dash-dot, 10 medium dash-dot,
+    /// 11 dash-dot-dot, 12 medium dash-dot-dot, 13 slanted dash-dot.
+    pub border_styles: u32,
+    /// Each side's border colour (0 = automatic, black).
+    pub left_color: u32,
+    pub right_color: u32,
+    pub top_color: u32,
+    pub bottom_color: u32,
+    /// The cell holds a hyperlink (see [`SheetDocument::links`]).
+    pub link: bool,
+}
+
+/// A sheet as its tab shows it: hidden ones are listed under Unhide; `tab_color` 0xAARRGGBB, 0
+/// for none.
+#[derive(uniffi::Record)]
+pub struct SheetInfo {
+    pub name: String,
+    pub hidden: bool,
+    pub tab_color: u32,
+}
+
+/// A cell's hyperlink. `kind` 0: a place in this workbook; 1: a web or e-mail address (`http`,
+/// `https`, `mailto`), opened only when the person taps it; 2: anything else, never opened.
+#[derive(uniffi::Record)]
+pub struct SheetLink {
+    pub row: u32,
+    pub col: u32,
+    pub target: String,
+    pub tooltip: String,
+    pub kind: u8,
+}
+
+/// Where following a link inside the workbook went: the sheet and the selected range.
+#[derive(uniffi::Record)]
+pub struct SheetLinkPlace {
+    pub sheet: u32,
+    pub row: u32,
+    pub col: u32,
+    pub end_row: u32,
+    pub end_col: u32,
 }
 
 /// A PDF whose pages are being reorganised (rotate, delete, move, combine, extract). Viewing

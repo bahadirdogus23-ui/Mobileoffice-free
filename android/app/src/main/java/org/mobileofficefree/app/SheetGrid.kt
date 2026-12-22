@@ -64,6 +64,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import kotlin.math.min
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextLayoutResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Excel's sheet size; the grid never scrolls past it. */
 private const val MAX_ROWS = 1_048_576
@@ -144,6 +151,15 @@ fun SheetGrid(
     // Pixels per point at zoom 1: the file's sizes, a little larger than on paper for fingers.
     val unit = with(density) { 1.7.dp.toPx() }
     val measurer = rememberTextMeasurer(cacheSize = 512)
+    // Office's fonts by the shipped stand-ins, once they are read (the phone's fonts until then).
+    val appContext = LocalContext.current.applicationContext
+    val fonts by produceState<SheetFonts?>(null, appContext) {
+        value = withContext(Dispatchers.IO) { runCatching { SheetFonts.load(appContext) }.getOrNull() }
+    }
+    // Each cell look's text style, made once per look, zoom and font set: the drawing loop below
+    // runs every frame, and the looks of loaded blocks stay the same objects until they change.
+    val styles = remember(fonts) { java.util.IdentityHashMap<CellLook, TextStyle>() }
+    val stylesZoom = remember(fonts) { floatArrayOf(Float.NaN) }
     // Room to scroll a little past the data, as spreadsheets do.
     val rows = min(MAX_ROWS, max(max(usedRows + 50, max(selectedRow, endRow) + 51), 100))
     val cols = min(MAX_COLS, max(max(usedCols + 10, max(selectedCol, endCol) + 11), 26))
@@ -391,24 +407,101 @@ fun SheetGrid(
         val paper = Color.White
         val gridLine = Color(0xFFD9D9D9)
         val cellStyle = TextStyle(fontSize = (14 * scale).sp, color = Color.Black)
+        if (stylesZoom[0] != scale || styles.size > 20_000) {
+            styles.clear()
+            stylesZoom[0] = scale
+        }
+        /** The text style of [look]: its font, size (points, at this zoom), weight, slant, lines and colour. */
+        fun styleOf(look: CellLook?): TextStyle {
+            if (look == null) return cellStyle
+            styles[look]?.let { return it }
+            val kind = sheetFontKind(look.fontName, look.fontClass.toInt())
+            val shipped = fonts?.family(kind, look.bold, look.italic)
+            val lines = buildList {
+                if (look.underline || look.link) add(TextDecoration.Underline)
+                if (look.strike) add(TextDecoration.LineThrough)
+            }
+            val made = cellStyle.copy(
+                fontSize = sheetFontSp(look.fontSize, scale).sp,
+                fontFamily = shipped ?: SheetFonts.system(kind),
+                // A shipped font's file is already bold or italic; the phone's fonts are told to be.
+                fontWeight = if (shipped == null && look.bold) FontWeight.Bold else null,
+                fontStyle = if (shipped == null && look.italic) FontStyle.Italic else null,
+                textDecoration = if (lines.isEmpty()) null else TextDecoration.combine(lines),
+                // Text keeps its own colour; a link without one is blue, as Excel shows it.
+                color = when {
+                    look.color != 0u -> Color(look.color.toInt())
+                    look.link -> LINK_BLUE
+                    else -> cellStyle.color
+                },
+            )
+            styles[look] = made
+            return made
+        }
+        // Border dash patterns at this zoom, made when a style is first drawn in this frame.
+        val dashes = arrayOfNulls<PathEffect>(14)
+        fun dashOf(code: Int): PathEffect? {
+            if (code !in dashes.indices) return null
+            dashes[code]?.let { return it }
+            val points = borderDashPoints(code) ?: return null
+            return PathEffect.dashPathEffect(FloatArray(points.size) { max(1f, points[it] * k) }).also { dashes[code] = it }
+        }
         val headerStyle = TextStyle(fontSize = 12.sp, color = colors.onSurfaceVariant)
         val pad = 4.dp.toPx() * scale
 
         drawRect(paper)
 
+        /** [text] turned by [look]'s rotation inside the box at ([x], [y]) [w]×[h], kept within it. */
+        fun DrawScope.drawTurned(text: String, look: CellLook, style: TextStyle, x: Float, y: Float, w: Float, h: Float) {
+            val rotation = look.rotation.toInt()
+            val align = look.align.toInt()
+            val valign = look.valign.toInt()
+            // Stacked: one letter under another, centred on the column.
+            val stacked = rotation == 255
+            val layout: TextLayoutResult = measurer.measure(
+                if (stacked) text.toList().joinToString("\n") else text,
+                style.copy(textAlign = TextAlign.Center),
+                overflow = TextOverflow.Clip,
+                softWrap = false,
+                maxLines = if (stacked) Int.MAX_VALUE else 1,
+            )
+            val tw = layout.size.width.toFloat()
+            val th = layout.size.height.toFloat()
+            val degrees = if (stacked) 0f else rotation.coerceIn(-90, 90).toFloat()
+            val rad = Math.toRadians(degrees.toDouble())
+            val cos = abs(Math.cos(rad)).toFloat()
+            val sin = abs(Math.sin(rad)).toFloat()
+            // The turned text's bounding box, placed in the cell as the alignment says.
+            val bw = tw * cos + th * sin
+            val bh = tw * sin + th * cos
+            val cx = when {
+                align == 2 || stacked && align == 0 -> x + w / 2
+                align == 3 -> x + w - pad - bw / 2
+                else -> x + pad + bw / 2
+            }
+            val cy = when (valign) {
+                2 -> y + pad / 2 + bh / 2
+                1 -> y + h / 2
+                else -> y + h - pad / 2 - bh / 2
+            }
+            clipRect(x, y, x + w, y + h) {
+                // Excel turns text counter-clockwise for a positive angle; the canvas turns clockwise.
+                rotate(-degrees, pivot = Offset(cx, cy)) {
+                    drawText(layout, topLeft = Offset(cx - tw / 2, cy - th / 2))
+                }
+            }
+        }
+
         /** [text] in a box at ([x], [y]) [w]×[h], aligned by [look], given [room] to run to the right. */
         fun DrawScope.drawCell(text: String, look: CellLook?, x: Float, y: Float, w: Float, h: Float, room: Float) {
-            val style = if (look == null) cellStyle else cellStyle.copy(
-                fontWeight = if (look.bold) FontWeight.Bold else null,
-                fontStyle = if (look.italic) FontStyle.Italic else null,
-                textDecoration = if (look.underline) TextDecoration.Underline else null,
-                // Text keeps its own colour; on a filled cell the default is black, as on paper.
-                color = when {
-                    look.color != 0u -> Color(look.color.toInt())
-                    else -> cellStyle.color
-                },
-            )
+            val style = styleOf(look)
+            if (look != null && look.rotation.toInt() != 0) {
+                drawTurned(text, look, style, x, y, w, h)
+                return
+            }
             val align = look?.align?.toInt() ?: 0
+            // Indent levels move text away from the edge it is aligned to.
+            val indent = (look?.indent?.toInt() ?: 0) * INDENT_POINTS * k
             // Text that wraps (or has its own line breaks) stays inside its cell, line by line;
             // other text is one line that may run on over empty cells.
             val wraps = look?.wrap == true || '\n' in text
@@ -417,7 +510,7 @@ fun SheetGrid(
                 align == 3 -> TextAlign.End
                 else -> TextAlign.Start
             }
-            val box = max(1, ((if (wraps) w else room) - 2 * pad).toInt())
+            val box = max(1, ((if (wraps) w else room) - 2 * pad - indent).toInt())
             val layout = measurer.measure(
                 text,
                 style.copy(textAlign = lineAlign),
@@ -427,10 +520,11 @@ fun SheetGrid(
                 constraints = Constraints(minWidth = if (wraps) box else 0, maxWidth = box),
             )
             val tx = when {
-                wraps -> x + pad
+                wraps && align == 3 -> x + pad
+                wraps -> x + pad + indent
                 align == 2 -> x + (w - layout.size.width) / 2
-                align == 3 -> x + w - pad - layout.size.width
-                else -> x + pad
+                align == 3 -> x + w - pad - indent - layout.size.width
+                else -> x + pad + indent
             }
             // Excel puts text at the bottom unless the cell says centre or top.
             val ty = when (look?.valign?.toInt() ?: 0) {
@@ -438,8 +532,8 @@ fun SheetGrid(
                 1 -> y + (h - layout.size.height) / 2
                 else -> y + h - layout.size.height - pad / 2
             }
-            if (wraps) {
-                clipRect(x, y, x + w, y + h) { drawText(layout, topLeft = Offset(tx, max(y, ty))) }
+            if (wraps || layout.size.height > h) {
+                clipRect(x, y, x + if (wraps) w else room, y + h) { drawText(layout, topLeft = Offset(tx, max(y, ty))) }
             } else {
                 drawText(layout, topLeft = Offset(tx, ty))
             }
@@ -510,19 +604,29 @@ fun SheetGrid(
                         val cw = columnAxis.size(c) * k
                         if (cw <= 0f) continue
                         val look = cellLook(sheet, r, c) ?: continue
-                        val b = look.borders.toInt()
+                        val b = look.borderStyles.toInt()
                         if (b == 0) continue
-                        val color = if (look.borderColor != 0u) Color(look.borderColor.toInt()) else Color.Black
                         val x = xOf(c)
                         val m = inside(r, c)
-                        fun side(shift: Int, inner: Boolean, from: Offset, to: Offset) {
-                            val w = (b shr shift) and 0xFF
-                            if (w > 0 && !inner) drawLine(color, from, to, max(1f, w * 0.75f * k))
+                        // Each side in its own style and colour (automatic is black); a double line
+                        // is two thin strokes. Never under one pixel.
+                        fun side(shift: Int, colour: UInt, inner: Boolean, from: Offset, to: Offset, across: Offset) {
+                            val code = (b shr shift) and 0xFF
+                            if (code == 0 || inner) return
+                            val color = if (colour != 0u) Color(colour.toInt()) else Color.Black
+                            if (code == BORDER_DOUBLE) {
+                                val gap = max(1f, 0.75f * k)
+                                val stroke = max(1f, 0.6f * k)
+                                drawLine(color, from - across * gap, to - across * gap, stroke)
+                                drawLine(color, from + across * gap, to + across * gap, stroke)
+                            } else {
+                                drawLine(color, from, to, max(1f, borderWidthPoints(code) * k), pathEffect = dashOf(code))
+                            }
                         }
-                        side(0, m != null && c > m[1], Offset(x, y), Offset(x, y + rh))
-                        side(8, m != null && c < m[3], Offset(x + cw, y), Offset(x + cw, y + rh))
-                        side(16, m != null && r > m[0], Offset(x, y), Offset(x + cw, y))
-                        side(24, m != null && r < m[2], Offset(x, y + rh), Offset(x + cw, y + rh))
+                        side(0, look.leftColor, m != null && c > m[1], Offset(x, y), Offset(x, y + rh), Offset(1f, 0f))
+                        side(8, look.rightColor, m != null && c < m[3], Offset(x + cw, y), Offset(x + cw, y + rh), Offset(1f, 0f))
+                        side(16, look.topColor, m != null && r > m[0], Offset(x, y), Offset(x + cw, y), Offset(0f, 1f))
+                        side(24, look.bottomColor, m != null && r < m[2], Offset(x, y + rh), Offset(x + cw, y + rh), Offset(0f, 1f))
                     }
                 }
                 for (m in shown) {
@@ -819,6 +923,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCfIcon(look: Ce
         else -> drawCircle(col, s - 0.5f, c)
     }
 }
+
+/** A link's text when the file gives it no colour of its own (Excel's hyperlink blue). */
+private val LINK_BLUE = Color(0xFF0563C1)
 
 /** Excel's colours for the references in a formula being typed, in turn. */
 private val REFERENCE_COLORS = listOf(
