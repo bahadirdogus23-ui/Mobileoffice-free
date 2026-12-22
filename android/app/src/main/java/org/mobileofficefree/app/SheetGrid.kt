@@ -71,6 +71,28 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextLayoutResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import android.os.SystemClock
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key as pressedKey
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /** Excel's sheet size; the grid never scrolls past it. */
 private const val MAX_ROWS = 1_048_576
@@ -87,7 +109,7 @@ private data class VisibleCells(val firstRow: Int, val lastRow: Int, val firstCo
  * Pan with one finger, zoom with two, tap to select.
  */
 @Composable
-fun SheetGrid(
+internal fun SheetGrid(
     sheet: Int,
     usedRows: Int,
     usedCols: Int,
@@ -137,6 +159,26 @@ fun SheetGrid(
     keepSelectionInView: Boolean = false,
     /** The finger moved the sheet up or down by this many pixels (one finger, no zoom): the screen's bars slide away or back. */
     onPan: (dy: Float) -> Unit = {},
+    /** The sheet's zoom kept in the file (percent): the grid opens at it. */
+    zoom: Int = 100,
+    /** Two fingers zoomed the sheet and let go: the new zoom (percent), to keep in the file. */
+    onZoom: (percent: Int) -> Unit = {},
+    /** A tap on the corner above the row numbers: the whole sheet. */
+    onSelectAll: () -> Unit = {},
+    /** A held row number (column letter) dragged along its header: the chosen lines stretch to this one. */
+    onLineExtend: (row: Int?, col: Int?) -> Unit = { _, _ -> },
+    /** A row number ([rows]) or column letter held without moving: its menu, at [at] in the grid. */
+    onHeaderMenu: (rows: Boolean, at: Offset) -> Unit = { _, _ -> },
+    /** A corner handle dragged: the selection from (anchorRow, anchorCol) to (endRow, endCol). */
+    onRange: (anchorRow: Int, anchorCol: Int, endRow: Int, endCol: Int) -> Unit = { _, _, _, _ -> },
+    /** The fill handle let go: fill this range ([first row, first column, last row, last column]) from the selection; null: no fill handle. */
+    onFill: ((IntArray) -> Unit)? = null,
+    /** The selection's corner handles (and the fill handle) are drawn and can be dragged. */
+    handles: Boolean = false,
+    /** A key on a hardware keyboard, or a screen reader's action on the grid: true when it was used. */
+    onKey: (GridAction) -> Boolean = { false },
+    /** The grid takes a hardware keyboard's keys (nothing else is being typed in). */
+    keyFocus: Boolean = false,
 ) {
     // A column or row being dragged wider or narrower: (is a column, its index, its size in points).
     var resizing by remember(sheet) { mutableStateOf<Triple<Boolean, Int, Float>?>(null) }
@@ -175,7 +217,19 @@ fun SheetGrid(
     val select by rememberUpdatedState(onSelect)
     val screenReader = rememberScreenReaderOn()
 
-    var scale by remember(sheet) { mutableFloatStateOf(1f) }
+    var scale by remember(sheet) { mutableFloatStateOf(zoomScale(zoom)) }
+    // Two fingers changed the zoom: once they rest, the new zoom goes to the file (not a nudge,
+    // not a zoom the file already has, nothing that the person did not do).
+    var zoomedByHand by remember(sheet) { mutableStateOf(false) }
+    val savedZoom by rememberUpdatedState(zoom)
+    val zoomed by rememberUpdatedState(onZoom)
+    LaunchedEffect(sheet) {
+        snapshotFlow { scale }.collectLatest { now ->
+            delay(ZOOM_SETTLE_MS)
+            if (zoomedByHand && zoomChanged(savedZoom, now)) zoomed(zoomPercent(now))
+            zoomedByHand = false
+        }
+    }
     // How far the unfrozen part has scrolled, in pixels.
     var offsetX by remember(sheet) { mutableFloatStateOf(0f) }
     var offsetY by remember(sheet) { mutableFloatStateOf(0f) }
@@ -212,31 +266,61 @@ fun SheetGrid(
 
     var viewSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     val panned by rememberUpdatedState(onPan)
-    /** Brings the selected cell into view, keeping a little margin around it. */
-    fun showSelected() {
+    /** Brings cell ([row], [col]) into view, keeping a little margin around it. */
+    fun showCell(row: Int, col: Int) {
         if (viewSize.width == 0) return
         val k = unit * scale
         val frozenW = columnAxis.start(fc) * k
         val frozenH = rowAxis.start(fr) * k
         val roomW = viewSize.width - rowHeader - frozenW
         val roomH = viewSize.height - colHeader - frozenH
-        if (selectedCol >= fc) {
-            val x0 = (columnAxis.start(selectedCol) - columnAxis.start(fc)) * k
-            val x1 = (columnAxis.start(selectedCol + 1) - columnAxis.start(fc)) * k
+        if (col >= fc) {
+            val x0 = (columnAxis.start(col) - columnAxis.start(fc)) * k
+            val x1 = (columnAxis.start(col + 1) - columnAxis.start(fc)) * k
             if (x0 < offsetX || x1 > offsetX + roomW) offsetX = max(0f, x0 - roomW / 3)
         }
-        if (selectedRow >= fr) {
-            val y0 = (rowAxis.start(selectedRow) - rowAxis.start(fr)) * k
-            val y1 = (rowAxis.start(selectedRow + 1) - rowAxis.start(fr)) * k
+        if (row >= fr) {
+            val y0 = (rowAxis.start(row) - rowAxis.start(fr)) * k
+            val y1 = (rowAxis.start(row + 1) - rowAxis.start(fr)) * k
             if (y0 < offsetY || y1 > offsetY + roomH) offsetY = max(0f, y0 - roomH / 3)
         }
     }
+    /** Brings the selected cell into view, keeping a little margin around it. */
+    fun showSelected() = showCell(selectedRow, selectedCol)
     LaunchedEffect(reveal) {
         if (reveal != 0) showSelected()
     }
     // The keyboard came up (or bars came back) while typing: the cell stays above it.
     LaunchedEffect(keepSelectionInView, viewSize) {
         if (keepSelectionInView) showSelected()
+    }
+    // A key moved the selection (an arrow, Page Down, or a jump the engine found a moment later):
+    // the cell it reached comes into view. Fingers do not set this: they reach what is in view.
+    var keyedAt by remember(sheet) { mutableLongStateOf(0L) }
+    LaunchedEffect(selectedRow, selectedCol, endRow, endCol) {
+        if (keyedAt != 0L && SystemClock.uptimeMillis() - keyedAt < KEY_REVEAL_MS) showCell(endRow, endCol)
+    }
+
+    // What a finger drags: the selection's far corner (held cell), a corner handle, the fill
+    // handle, or whole rows or columns along their header.
+    var dragKind by remember(sheet) { mutableStateOf(DragKind.CELLS) }
+    // The selection as it was when a handle was picked up: [first row, first column, last row, last column].
+    var dragFrom by remember(sheet) { mutableStateOf(IntArray(4)) }
+    // Where the fill handle would fill if let go now (drawn as a dashed frame).
+    var fillPreview by remember(sheet) { mutableStateOf<IntArray?>(null) }
+    val stretchTo by rememberUpdatedState(onRange)
+    val lineExtend by rememberUpdatedState(onLineExtend)
+    /** The finger is over [p] (inside the cells area) in the current drag. */
+    fun dragTo(p: Offset) {
+        val (r, c) = cellAt(p)
+        when (dragKind) {
+            DragKind.CELLS -> extend(r, c)
+            DragKind.START -> handleDragRange(GridHandle.START, dragFrom, r, c).let { stretchTo(it[0], it[1], it[2], it[3]) }
+            DragKind.END -> handleDragRange(GridHandle.END, dragFrom, r, c).let { stretchTo(it[0], it[1], it[2], it[3]) }
+            DragKind.FILL -> fillPreview = fillTarget(dragFrom, r, c)
+            DragKind.ROWS -> lineExtend(r, null)
+            DragKind.COLS -> lineExtend(null, c)
+        }
     }
 
     // Stretching a selection near an edge: the sheet scrolls on by itself, as in Excel, for as
@@ -251,8 +335,9 @@ fun SheetGrid(
             }
             val zone = with(density) { 40.dp.toPx() }
             fun speed(depth: Float) = (depth / zone).coerceIn(0f, 1f) * with(density) { 14.dp.toPx() }
-            val vx = speed(p.x - (viewSize.width - zone)) - speed(rowHeader + zone - p.x)
-            val vy = speed(p.y - (viewSize.height - zone)) - speed(colHeader + zone - p.y)
+            // Along a header only that header's way: rows go up and down, columns sideways.
+            val vx = if (dragKind == DragKind.ROWS) 0f else speed(p.x - (viewSize.width - zone)) - speed(rowHeader + zone - p.x)
+            val vy = if (dragKind == DragKind.COLS) 0f else speed(p.y - (viewSize.height - zone)) - speed(colHeader + zone - p.y)
             if (vx != 0f || vy != 0f) {
                 val k = unit * scale
                 val frozenW = columnAxis.start(fc) * k
@@ -260,23 +345,161 @@ fun SheetGrid(
                 offsetX = (offsetX + vx).coerceIn(0f, max(0f, (columnAxis.start(colsNow) - columnAxis.start(fc)) * k - (viewSize.width - rowHeader - frozenW)))
                 offsetY = (offsetY + vy).coerceIn(0f, max(0f, (rowAxis.start(rowsNow) - rowAxis.start(fr)) * k - (viewSize.height - colHeader - frozenH)))
                 val inside = Offset(p.x.coerceIn(rowHeader + 1f, viewSize.width - 1f), p.y.coerceIn(colHeader + 1f, viewSize.height - 1f))
-                cellAt(inside).let { (r, c) -> extend(r, c) }
+                dragTo(inside)
             }
             kotlinx.coroutines.delay(16)
         }
     }
 
-    // A screen reader cannot see the drawn cells: name the grid and the selected cell with its text.
-    val gridLabel = stringResource(
-        R.string.a11y_sheet_grid,
-        columnName(selectedCol) + (selectedRow + 1),
-        cellText(sheet, selectedRow, selectedCol).orEmpty(),
+    // The handles' centres on screen: [start x, start y, end x, end y, fill x, fill y], with the
+    // selection they belong to; null when they are not shown.
+    val handlesNow by rememberUpdatedState(handles && cellEditor == null)
+    val fillNow by rememberUpdatedState(onFill)
+    val wholeLineNow by rememberUpdatedState(wholeLine)
+    fun handleSpots(): Pair<FloatArray, IntArray>? {
+        if (!handlesNow || viewSize.width == 0) return null
+        val s = selNow
+        val b = selectionBox(s[0], s[1], s[2], s[3], mergesNow, wholeLineNow)
+        val k = unit * scale
+        val cA = baseCols
+        val rA = baseRows
+        val frozenW = cA.start(fc) * k
+        val frozenH = rA.start(fr) * k
+        fun sx(c: Int) = if (c < fc) rowHeader + cA.start(c) * k else rowHeader + frozenW + (cA.start(c) - cA.start(fc)) * k - offsetX
+        fun sy(r: Int) = if (r < fr) colHeader + rA.start(r) * k else colHeader + frozenH + (rA.start(r) - rA.start(fr)) * k - offsetY
+        val x0 = sx(b[1])
+        val y0 = sy(b[0])
+        val x1 = x0 + (cA.start(b[3] + 1) - cA.start(b[1])) * k
+        val y1 = y0 + (rA.start(b[2] + 1) - rA.start(b[0])) * k
+        val hang = with(density) { HANDLE_HANG.toPx() }
+        val knob = with(density) { HANDLE_RADIUS.toPx() }
+        // The round handles hang just outside the corners (the fill square sits on the far one),
+        // kept clear of the headers.
+        val spots = floatArrayOf(
+            max(x0 - hang, rowHeader + knob), max(y0 - hang, colHeader + knob),
+            max(x1 + hang, rowHeader + knob), max(y1 + hang, colHeader + knob),
+            x1, y1,
+        )
+        return spots to b
+    }
+
+    // A screen reader cannot see the drawn cells: name the grid and the selected cell (or range)
+    // with its text. With a screen reader on, the name is a polite live region, so a move to
+    // another cell is said; "read the cell" says it again (a space more changes the name).
+    val ranged = selectedRow != endRow || selectedCol != endCol
+    val gridLabel = if (ranged) {
+        stringResource(R.string.a11y_sheet_range, columnName(min(selectedCol, endCol)) + (min(selectedRow, endRow) + 1) + ":" + columnName(max(selectedCol, endCol)) + (max(selectedRow, endRow) + 1))
+    } else {
+        stringResource(
+            R.string.a11y_sheet_grid,
+            columnName(selectedCol) + (selectedRow + 1),
+            cellText(sheet, selectedRow, selectedCol)?.takeIf { it.isNotBlank() } ?: stringResource(R.string.a11y_cell_empty),
+        )
+    }
+    var readAgain by remember { mutableIntStateOf(0) }
+    val keyed by rememberUpdatedState(onKey)
+    /** A key or a screen reader's action: done by the screen; the cell it reaches comes into view. */
+    fun act(action: GridAction): Boolean {
+        val used = keyed(action)
+        if (used) keyedAt = SystemClock.uptimeMillis()
+        return used
+    }
+    val a11yActions = listOf(
+        CustomAccessibilityAction(stringResource(R.string.a11y_cell_up)) { act(GridAction.Move(-1, 0, extend = false, jump = false)) },
+        CustomAccessibilityAction(stringResource(R.string.a11y_cell_down)) { act(GridAction.Move(1, 0, extend = false, jump = false)) },
+        CustomAccessibilityAction(stringResource(R.string.a11y_cell_left)) { act(GridAction.Move(0, -1, extend = false, jump = false)) },
+        CustomAccessibilityAction(stringResource(R.string.a11y_cell_right)) { act(GridAction.Move(0, 1, extend = false, jump = false)) },
+        CustomAccessibilityAction(stringResource(R.string.a11y_extend_down)) { act(GridAction.Move(1, 0, extend = true, jump = false)) },
+        CustomAccessibilityAction(stringResource(R.string.a11y_extend_right)) { act(GridAction.Move(0, 1, extend = true, jump = false)) },
+        CustomAccessibilityAction(stringResource(R.string.a11y_edit_cell)) { act(GridAction.Edit) },
+        CustomAccessibilityAction(stringResource(R.string.a11y_read_cell)) {
+            readAgain++
+            true
+        },
     )
+    val spoken = if (readAgain % 2 == 1) "$gridLabel " else gridLabel
+    // A hardware keyboard's keys come to the grid while nothing else is typed in.
+    val focus = remember { FocusRequester() }
+    val keyFocusNow by rememberUpdatedState(keyFocus)
+    LaunchedEffect(keyFocus) {
+        if (keyFocus) runCatching { focus.requestFocus() }
+    }
+    // Which header the lines chosen last came from (true: row numbers), while they stay chosen.
+    var lineAxis by remember(sheet) { mutableStateOf<Boolean?>(null) }
+    val selectAll by rememberUpdatedState(onSelectAll)
+    val headerMenu by rememberUpdatedState(onHeaderMenu)
     Box(modifier.fillMaxSize().onSizeChanged { viewSize = it }) {
     Canvas(
         Modifier
             .fillMaxSize()
-            .semantics { contentDescription = gridLabel }
+            .semantics {
+                contentDescription = spoken
+                if (screenReader) liveRegion = LiveRegionMode.Polite
+                customActions = a11yActions
+            }
+            .focusRequester(focus)
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val action = gridKeyAction(gridKeyOf(event.pressedKey), event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, event.utf16CodePoint)
+                    ?: return@onKeyEvent false
+                // Page Up and Down move a screenful of rows.
+                val resolved = if (action is GridAction.Page) {
+                    val k = unit * scale
+                    val n = pageRows(viewSize.height - colHeader - rowAxis.start(fr) * k, rowAxis.size(max(fr, selectedRow)) * k)
+                    GridAction.Move(if (action.down) n else -n, 0, extend = action.extend, jump = false)
+                } else {
+                    action
+                }
+                act(resolved)
+            }
+            .focusable()
+            .pointerInput(sheet, columnAxis, rowAxis, fr, fc, rowHeader) {
+                // A selection handle under the finger: the corners stretch or shrink the range,
+                // the fill square fills on from it. Taken before panning and tapping see the finger.
+                val reach = HANDLE_REACH.toPx()
+                val fillReach = FILL_REACH.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val (spots, bounds) = handleSpots() ?: return@awaitEachGesture
+                    val fill = fillNow
+                    val hit = hitGridHandle(
+                        down.position.x, down.position.y,
+                        spots[0], spots[1], spots[2], spots[3],
+                        if (fill != null) spots[4] else null, if (fill != null) spots[5] else null,
+                        reach, fillReach,
+                    ) ?: return@awaitEachGesture
+                    // Only once the finger moves is it the handle's: a tap near a corner still
+                    // picks the cell under it. Before panning sees the move, it is taken here.
+                    val slop = viewConfiguration.touchSlop / 2
+                    var started = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!started) {
+                            if (!change.pressed || event.changes.size > 1) break
+                            if ((change.position - down.position).getDistance() <= slop) continue
+                            started = true
+                            dragFrom = bounds
+                            dragKind = when (hit) {
+                                GridHandle.START -> DragKind.START
+                                GridHandle.END -> DragKind.END
+                                GridHandle.FILL -> DragKind.FILL
+                            }
+                        }
+                        change.consume()
+                        if (!change.pressed) break
+                        val p = change.position
+                        dragPoint = p
+                        dragTo(Offset(p.x.coerceIn(rowHeader + 1f, max(rowHeader + 1f, size.width - 1f)), p.y.coerceIn(colHeader + 1f, max(colHeader + 1f, size.height - 1f))))
+                    }
+                    if (!started) return@awaitEachGesture
+                    dragPoint = null
+                    val target = fillPreview
+                    fillPreview = null
+                    if (dragKind == DragKind.FILL && target != null) fill?.invoke(target)
+                    dragKind = DragKind.CELLS
+                }
+            }
             .pointerInput(sheet, fr, fc, rowHeader) {
                 // Dragging the edge between two column letters (or row numbers) sizes that column (row).
                 val edge = 14.dp.toPx()
@@ -321,9 +544,10 @@ fun SheetGrid(
                 }
             }
             .pointerInput(sheet, rows, cols, columnAxis, rowAxis, fr, fc, rowHeader) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
-                    if (zoom == 1f && pan.y != 0f) panned(pan.y)
-                    val newScale = (scale * zoom).coerceIn(0.4f, 3f)
+                detectTransformGestures { centroid, pan, pinch, _ ->
+                    if (pinch == 1f && pan.y != 0f) panned(pan.y)
+                    if (pinch != 1f) zoomedByHand = true
+                    val newScale = (scale * pinch).coerceIn(MIN_GRID_SCALE, MAX_GRID_SCALE)
                     // Keep the content under the fingers still while zooming.
                     val f = newScale / scale
                     val gx = centroid.x - rowHeader
@@ -358,33 +582,102 @@ fun SheetGrid(
                         chartTap(chart.first.index.toInt())
                         return@detectTapGestures
                     }
+                    // A tap on the sheet gives the grid a hardware keyboard's keys again.
+                    if (keyFocusNow) runCatching { focus.requestFocus() }
                     when {
                         p.x > rowHeader && p.y > colHeader -> {
                             val (r, c) = cellAt(p).let { (r, c) -> anchorOf(r, c) }
                             val now = selNow
                             if (r == now[0] && c == now[1] && now[2] == now[0] && now[3] == now[1]) edit() else select(r, c)
                         }
-                        p.y <= colHeader && p.x > rowHeader -> line(null, cellAt(Offset(p.x, colHeader + 1f)).second)
-                        p.x <= rowHeader && p.y > colHeader -> line(cellAt(Offset(rowHeader + 1f, p.y)).first, null)
+                        p.y <= colHeader && p.x > rowHeader -> {
+                            lineAxis = false
+                            line(null, cellAt(Offset(p.x, colHeader + 1f)).second)
+                        }
+                        p.x <= rowHeader && p.y > colHeader -> {
+                            lineAxis = true
+                            line(cellAt(Offset(rowHeader + 1f, p.y)).first, null)
+                        }
+                        // The corner above the row numbers: the whole sheet, as in Excel.
+                        else -> {
+                            lineAxis = null
+                            selectAll()
+                        }
                     }
                 }
             }
             .pointerInput(sheet, columnAxis, rowAxis, fr, fc, rowHeader) {
-                // Hold a cell, then drag: the selection stretches with the finger.
+                // Hold a cell, then drag: the selection stretches with the finger. Hold a row number
+                // or column letter: dragged along the header, more lines are chosen; let go
+                // without moving, the header's menu opens (insert, delete, hide, size).
+                val slop = 8.dp.toPx()
+                var heldAt: Offset? = null
+                var moved = false
                 detectDragGesturesAfterLongPress(
                     onDragStart = { p ->
-                        if (p.x > rowHeader && p.y > colHeader) {
-                            cellAt(p).let { (r, c) -> anchorOf(r, c) }.let { (r, c) -> select(r, c) }
-                            dragPoint = p
+                        moved = false
+                        heldAt = null
+                        when {
+                            p.x > rowHeader && p.y > colHeader -> {
+                                dragKind = DragKind.CELLS
+                                cellAt(p).let { (r, c) -> anchorOf(r, c) }.let { (r, c) -> select(r, c) }
+                                dragPoint = p
+                            }
+                            p.y <= colHeader && p.x > rowHeader -> {
+                                val c = cellAt(Offset(p.x, colHeader + 1f)).second
+                                val now = selNow
+                                // Held inside the columns already chosen: the menu is for all of them.
+                                if (!(wholeLineNow && lineAxis == false && c in min(now[1], now[3])..max(now[1], now[3]))) {
+                                    lineAxis = false
+                                    line(null, c)
+                                }
+                                dragKind = DragKind.COLS
+                                heldAt = p
+                            }
+                            p.x <= rowHeader && p.y > colHeader -> {
+                                val r = cellAt(Offset(rowHeader + 1f, p.y)).first
+                                val now = selNow
+                                if (!(wholeLineNow && lineAxis == true && r in min(now[0], now[2])..max(now[0], now[2]))) {
+                                    lineAxis = true
+                                    line(r, null)
+                                }
+                                dragKind = DragKind.ROWS
+                                heldAt = p
+                            }
                         }
                     },
-                    onDragEnd = { dragPoint = null },
-                    onDragCancel = { dragPoint = null },
+                    onDragEnd = {
+                        val at = heldAt
+                        if (at != null && !moved) headerMenu(dragKind == DragKind.ROWS, at)
+                        dragPoint = null
+                        heldAt = null
+                        dragKind = DragKind.CELLS
+                    },
+                    onDragCancel = {
+                        dragPoint = null
+                        heldAt = null
+                        dragKind = DragKind.CELLS
+                    },
                 ) { change, _ ->
                     change.consume()
                     val p = change.position
                     if (dragPoint != null) dragPoint = p
-                    if (p.x > rowHeader && p.y > colHeader) cellAt(p).let { (r, c) -> extend(r, c) }
+                    val at = heldAt
+                    when {
+                        at != null -> {
+                            if (!moved && (p - at).getDistance() > slop) moved = true
+                            if (moved) {
+                                // Near the sheet's edge the header scrolls on (only once moving).
+                                dragPoint = p
+                                if (dragKind == DragKind.ROWS) {
+                                    lineExtend(cellAt(Offset(rowHeader + 1f, max(p.y, colHeader + 1f))).first, null)
+                                } else {
+                                    lineExtend(null, cellAt(Offset(max(p.x, rowHeader + 1f), colHeader + 1f)).second)
+                                }
+                            }
+                        }
+                        p.x > rowHeader && p.y > colHeader -> cellAt(p).let { (r, c) -> extend(r, c) }
+                    }
                 }
             },
     ) {
@@ -695,24 +988,13 @@ fun SheetGrid(
             }
         }
 
-        // Selection: the range tinted and framed, its first cell framed.
-        var r0 = min(selectedRow, endRow)
-        var r1 = max(selectedRow, endRow)
-        var c0 = min(selectedCol, endCol)
-        var c1 = max(selectedCol, endCol)
-        // A selection takes in every merged range it touches, as Excel's does (not a whole row or column).
-        var grown = !wholeLine
-        while (grown) {
-            grown = false
-            for (m in merges) {
-                if (m[0] <= r1 && m[2] >= r0 && m[1] <= c1 && m[3] >= c0) {
-                    if (m[0] < r0 || m[2] > r1 || m[1] < c0 || m[3] > c1) {
-                        r0 = min(r0, m[0]); r1 = max(r1, m[2]); c0 = min(c0, m[1]); c1 = max(c1, m[3])
-                        grown = true
-                    }
-                }
-            }
-        }
+        // Selection: the range tinted and framed, its first cell framed. A selection takes in every
+        // merged range it touches, as Excel's does (not a whole row or column).
+        val selBox = selectionBox(selectedRow, selectedCol, endRow, endCol, merges, wholeLine)
+        val r0 = selBox[0]
+        val c0 = selBox[1]
+        val r1 = selBox[2]
+        val c1 = selBox[3]
         clipRect(rowHeader, colHeader, size.width, size.height) {
             val x0 = xOf(c0)
             val y0 = yOf(r0)
@@ -720,6 +1002,15 @@ fun SheetGrid(
             val h = (rowAxis.start(r1 + 1) - rowAxis.start(r0)) * k
             if (r0 != r1 || c0 != c1) drawRect(colors.primary.copy(alpha = 0.12f), Offset(x0, y0), Size(w, h))
             drawRect(colors.primary, Offset(x0, y0), Size(w, h), style = Stroke(2.dp.toPx()))
+            // Where the fill handle would fill if let go now: a dashed frame, as Excel shows it.
+            fillPreview?.let { f ->
+                val fx = xOf(f[1])
+                val fy = yOf(f[0])
+                val fw = (columnAxis.start(f[3] + 1) - columnAxis.start(f[1])) * k
+                val fh = (rowAxis.start(f[2] + 1) - rowAxis.start(f[0])) * k
+                val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+                drawRect(colors.primary, Offset(fx, fy), Size(fw, fh), style = Stroke(1.5.dp.toPx(), pathEffect = dash))
+            }
         }
 
         // The cells a formula being typed refers to: each range framed and tinted in its own colour.
@@ -763,6 +1054,29 @@ fun SheetGrid(
             }
         }
         drawRect(colors.surfaceVariant, Offset.Zero, Size(rowHeader, colHeader))
+
+        // The selection's handles, over everything: round knobs just outside two corners, the
+        // fill square on the far corner (where the finger finds them: handleSpots).
+        if (handles && cellEditor == null) clipRect(rowHeader, colHeader, size.width, size.height) {
+            val x0 = xOf(c0)
+            val y0 = yOf(r0)
+            val x1 = x0 + (columnAxis.start(c1 + 1) - columnAxis.start(c0)) * k
+            val y1 = y0 + (rowAxis.start(r1 + 1) - rowAxis.start(r0)) * k
+            val hang = HANDLE_HANG.toPx()
+            val knob = HANDLE_RADIUS.toPx()
+            for ((hx, hy) in listOf(
+                Offset(max(x0 - hang, rowHeader + knob), max(y0 - hang, colHeader + knob)),
+                Offset(max(x1 + hang, rowHeader + knob), max(y1 + hang, colHeader + knob)),
+            )) {
+                drawCircle(Color.White, knob + 1.5.dp.toPx(), Offset(hx, hy))
+                drawCircle(colors.primary, knob, Offset(hx, hy))
+            }
+            if (onFill != null) {
+                val side = FILL_SIDE.toPx()
+                drawRect(Color.White, Offset(x1 - side / 2 - 1.dp.toPx(), y1 - side / 2 - 1.dp.toPx()), Size(side + 2.dp.toPx(), side + 2.dp.toPx()))
+                drawRect(colors.primary, Offset(x1 - side / 2, y1 - side / 2), Size(side, side))
+            }
+        }
     }
     // With TalkBack on: an invisible node over each visible cell ("B3: 1.250,00"), so a screen
     // reader moves through the sheet cell by cell; a double tap selects the cell (a second one types
@@ -850,7 +1164,11 @@ fun SheetGrid(
                                 }
                                 .semantics {
                                     contentDescription = label
-                                    if (isSelected) this.selected = true
+                                    if (isSelected) {
+                                        this.selected = true
+                                        // Moving, stretching and typing from the cell TalkBack is on.
+                                        customActions = a11yActions
+                                    }
                                     collectionItemInfo = CollectionItemInfo(rowIndex = r, rowSpan = lastR - r + 1, columnIndex = c, columnSpan = lastC - c + 1)
                                     onClick(label = selectLabel) {
                                         val now = selNow
@@ -884,6 +1202,52 @@ fun SheetGrid(
         )
     }
     }
+}
+
+/** What a finger drags across the grid. */
+private enum class DragKind { CELLS, START, END, FILL, ROWS, COLS }
+
+/** How far the round selection handles hang outside the corners, and their size. */
+private val HANDLE_HANG = 11.dp
+private val HANDLE_RADIUS = 7.dp
+/** How near a finger must come to a round handle, and to the fill square, to take it. */
+private val HANDLE_REACH = 22.dp
+private val FILL_REACH = 14.dp
+private val FILL_SIDE = 8.dp
+/** How long two fingers must rest before a changed zoom is kept (ms). */
+private const val ZOOM_SETTLE_MS = 700L
+/** How long after a key the selection it moved is still scrolled into view (ms): a jump is answered by the engine. */
+private const val KEY_REVEAL_MS = 1500L
+
+/** A hardware key as the grid reads it. */
+private fun gridKeyOf(key: Key): GridKey = when (key) {
+    Key.DirectionUp -> GridKey.UP
+    Key.DirectionDown -> GridKey.DOWN
+    Key.DirectionLeft -> GridKey.LEFT
+    Key.DirectionRight -> GridKey.RIGHT
+    Key.Tab -> GridKey.TAB
+    Key.Enter, Key.NumPadEnter -> GridKey.ENTER
+    Key.F2 -> GridKey.F2
+    Key.Delete -> GridKey.DELETE
+    Key.Backspace -> GridKey.BACKSPACE
+    Key.Escape -> GridKey.ESCAPE
+    Key.PageUp -> GridKey.PAGE_UP
+    Key.PageDown -> GridKey.PAGE_DOWN
+    Key.MoveHome -> GridKey.HOME
+    Key.MoveEnd -> GridKey.END
+    Key.Spacebar -> GridKey.SPACE
+    Key.A -> GridKey.A
+    Key.B -> GridKey.B
+    Key.C -> GridKey.C
+    Key.F -> GridKey.F
+    Key.I -> GridKey.I
+    Key.S -> GridKey.S
+    Key.U -> GridKey.U
+    Key.V -> GridKey.V
+    Key.X -> GridKey.X
+    Key.Y -> GridKey.Y
+    Key.Z -> GridKey.Z
+    else -> GridKey.OTHER
 }
 
 /** Red, amber, green: low, middle and high icons (more icons blend between red and green). */

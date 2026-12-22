@@ -188,6 +188,8 @@ pub struct Sizes {
     /// Rows at the top and columns at the left that stay in view while scrolling.
     pub frozen_rows: u32,
     pub frozen_cols: u32,
+    /// The sheet's saved zoom in percent (10–400; 100 when the file names none).
+    pub zoom: u32,
 }
 
 /// How a cell looks in the grid. Colours are 0xAARRGGBB; 0 means the default (black text, no
@@ -535,6 +537,7 @@ impl GridDoc {
             default_row: sh.default_row_height,
             frozen_rows: sh.freeze.map_or(0, |(r, _)| r),
             frozen_cols: sh.freeze.map_or(0, |(_, c)| c),
+            zoom: u32::from(sh.zoom).clamp(10, 400),
         })
     }
 

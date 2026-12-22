@@ -256,12 +256,18 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
     val savePdf = rememberLauncherForActivityResult(CreateFile()) { uri -> if (uri != null) vm.exportPdfTo(uri, pdfSetup) }
     val saveTurkishCsv = rememberLauncherForActivityResult(CreateFile()) { uri -> if (uri != null) vm.saveTurkishCsvTo(uri) }
     // The formula bar's text, kept here so that a tap on a cell can go into a formula being typed.
-    var formula by remember(state.sheet, state.selectedRow, state.selectedCol, state.editText) {
+    var formula by remember(state.sheet, state.selectedRow, state.selectedCol) {
         mutableStateOf(TextFieldValue(state.editText, TextRange(state.editText.length)))
     }
     var formulaFocused by remember { mutableStateOf(false) }
-    // Typing straight into the selected cell (a second tap on it); ends with Enter or another cell.
+    // Typing straight into the selected cell (a second tap on it, F2, or a key typed on the
+    // sheet); ends with Enter or another cell.
     var cellEditing by remember(state.sheet) { mutableStateOf(false) }
+    // The cell's text arrives from the engine a moment after it is selected: shown then, unless
+    // the person has already begun typing (a key pressed right after an arrow keeps what it typed).
+    LaunchedEffect(state.editText) {
+        if (!cellEditing && !formulaFocused) formula = TextFieldValue(state.editText, TextRange(state.editText.length))
+    }
     var lastReference by remember(state.sheet, state.selectedRow, state.selectedCol) { mutableStateOf<TextRange?>(null) }
     var showFormulas by remember { mutableStateOf(false) }
     if (showFormulas) {
@@ -329,6 +335,76 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
     vm.validationDialog?.let { ValidationDialog(vm, it) }
     vm.cfRules?.let { CfRulesDialog(vm, it) }
     vm.names?.let { NamesDialog(vm, it) }
+
+    // A row number or column letter held: its menu, where the finger was.
+    var headerMenu by remember(state.sheet) { mutableStateOf<Pair<Boolean, Offset>?>(null) }
+    val clipboard = remember(context) { context.getSystemService(android.content.ClipboardManager::class.java) }
+    // A hardware keyboard on the sheet (and a screen reader's actions): Excel's keys.
+    val gridKey: (GridAction) -> Boolean = gridKey@{ action ->
+        val s = vm.sheetState ?: return@gridKey false
+        val hiddenRow = { r: Int -> s.rows.size(r) <= 0f }
+        val hiddenCol = { c: Int -> s.columns.size(c) <= 0f }
+        when (action) {
+            is GridAction.Move -> when {
+                action.jump -> vm.jumpSelection(action.dr, action.dc, action.extend)
+                action.extend -> {
+                    val b = selectionBounds(s)
+                    val (r, c) = extendEnd(s.selectedRow, s.selectedCol, s.endRow, s.endCol, b, action.dr, action.dc, hiddenRow, hiddenCol)
+                    vm.extendSelection(r, c)
+                }
+                else -> {
+                    val (r, c) = moveCell(s.selectedRow, s.selectedCol, action.dr, action.dc, s.merges, hiddenRow, hiddenCol)
+                    vm.selectCell(r, c)
+                }
+            }
+            is GridAction.Next -> {
+                val (r, c) = moveCell(s.selectedRow, s.selectedCol, action.dr, action.dc, s.merges, hiddenRow, hiddenCol)
+                vm.selectCell(r, c)
+            }
+            is GridAction.Home -> {
+                val r = if (action.sheetStart) s.frozenRows else if (action.extend) s.endRow else s.selectedRow
+                if (action.extend) vm.extendSelection(r, s.frozenCols) else vm.selectCell(r, s.frozenCols)
+            }
+            is GridAction.End -> {
+                val r = (s.usedRows - 1).coerceAtLeast(0)
+                val c = (s.usedCols - 1).coerceAtLeast(0)
+                if (action.extend) vm.extendSelection(r, c) else vm.selectCell(r, c)
+            }
+            is GridAction.Page -> return@gridKey false
+            is GridAction.Type -> {
+                formula = TextFieldValue(action.text, TextRange(action.text.length))
+                cellEditing = true
+            }
+            is GridAction.SelectLine -> if (action.row) vm.selectLine(s.selectedRow, null) else vm.selectLine(null, s.selectedCol)
+            GridAction.Edit -> {
+                formula = TextFieldValue(s.editText, TextRange(s.editText.length))
+                cellEditing = true
+            }
+            GridAction.EditEmpty -> {
+                formula = TextFieldValue("")
+                cellEditing = true
+            }
+            GridAction.Clear -> vm.clearSelection()
+            GridAction.Cancel -> when {
+                vm.pickedChart != null -> vm.pickChart(null)
+                vm.painting -> vm.cancelPainting()
+                s.endRow != s.selectedRow || s.endCol != s.selectedCol -> vm.selectCell(s.selectedRow, s.selectedCol)
+                else -> return@gridKey false
+            }
+            GridAction.Copy -> vm.copySelection(cut = false) { clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("cells", it)) }
+            GridAction.Cut -> vm.copySelection(cut = true) { clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("cells", it)) }
+            GridAction.Paste -> vm.paste(clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString())
+            GridAction.Undo -> vm.undo()
+            GridAction.Redo -> vm.redo()
+            GridAction.SelectAll -> vm.selectAll()
+            GridAction.Find -> finding = true
+            GridAction.Save -> save()
+            GridAction.Bold -> vm.format("home.bold", JSONObject().put("on", vm.cellLook(s.sheet, s.selectedRow, s.selectedCol)?.bold != true))
+            GridAction.Italic -> vm.format("home.italic", JSONObject().put("on", vm.cellLook(s.sheet, s.selectedRow, s.selectedCol)?.italic != true))
+            GridAction.Underline -> vm.format("home.underline", JSONObject().put("on", vm.cellLook(s.sheet, s.selectedRow, s.selectedCol)?.underline != true))
+        }
+        true
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // A tablet, or a phone on its side: the formula bar sits in the top bar beside the name.
@@ -529,8 +605,24 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                         val next = chrome.panned(dy, panThreshold, pinned)
                         if (next != chrome) chrome = next
                     },
+                    zoom = state.zoom,
+                    onZoom = vm::setZoom,
+                    onSelectAll = {
+                        chrome = chrome.tapped()
+                        vm.selectAll()
+                    },
+                    onLineExtend = vm::extendLines,
+                    onHeaderMenu = { rows, at -> headerMenu = rows to at },
+                    onRange = vm::selectRange,
+                    onFill = if (vm.painting) null else vm::autoFill,
+                    handles = !cellEditing && !formulaFocused && vm.pickedChart == null,
+                    onKey = gridKey,
+                    keyFocus = !cellEditing && !formulaFocused && !finding,
                     modifier = Modifier.fillMaxSize(),
                 )
+                headerMenu?.let { (rows, at) ->
+                    SheetHeaderMenu(vm, rows = rows, at = at, onDismiss = { headerMenu = null })
+                }
                 // The selected cell has a link: one tap goes there (a place in the workbook) or asks
                 // to open the address (web or e-mail); nothing opens without it.
                 val link = state.links.firstOrNull { it.row.toInt() == state.selectedRow && it.col.toInt() == state.selectedCol }

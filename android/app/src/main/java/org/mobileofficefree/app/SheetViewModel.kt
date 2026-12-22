@@ -68,6 +68,8 @@ data class SheetUiState(
     /** Rows at the top and columns at the left that stay in view (Excel's frozen panes). */
     val frozenRows: Int = 0,
     val frozenCols: Int = 0,
+    /** The sheet's zoom kept in the file (percent): the grid opens at it. */
+    val zoom: Int = 100,
     /** Merged ranges: [first row, first column, last row, last column]. */
     val merges: List<IntArray> = emptyList(),
     /** The selected cell's drop-down choices (Data Validation › List), if it has them. */
@@ -941,6 +943,132 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         val id = (if (insert) "home.insert" else "home.delete") + (if (rows) "Rows" else "Columns")
         val range = selectedLineRange(current, rows)
         edit { d -> d.execute(id, JSONObject().put(if (rows) "rows" else "cols", range).toString()) }
+    }
+
+    /** Shows the hidden rows ([rows]) or columns among the selected ones and right beside them. */
+    fun unhideLines(rows: Boolean) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val b = selectionBounds(current)
+        val axis = if (rows) current.rows else current.columns
+        val span = if (rows) {
+            unhideSpan(b[0], b[2], LAST_ROW) { axis.size(it) <= 0f }
+        } else {
+            unhideSpan(b[1], b[3], LAST_COL) { axis.size(it) <= 0f }
+        }
+        val p = if (rows) {
+            JSONObject().put("rows", "${span.first + 1}:${span.last + 1}")
+        } else {
+            JSONObject().put("cols", "${columnName(span.first)}:${columnName(span.last)}")
+        }
+        edit { d -> d.execute(if (rows) "home.unhideRows" else "home.unhideColumns", p.toString()) }
+    }
+
+    /** The selected rows as tall as their contents. */
+    fun autofitRows() {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        edit { d -> d.execute("home.autofitRowHeight", JSONObject().put("rows", selectedLineRange(current, true)).toString()) }
+    }
+
+    /** The selected rows [value] points tall ([rows]), or the selected columns [value] characters wide. */
+    fun setLineSize(rows: Boolean, value: Double) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val p = if (rows) {
+            JSONObject().put("rows", selectedLineRange(current, true)).put("points", value)
+        } else {
+            JSONObject().put("cols", selectedLineRange(current, false)).put("chars", value)
+        }
+        edit { d -> d.execute(if (rows) "home.rowHeight" else "home.columnWidth", p.toString()) }
+    }
+
+    /** The corner above the row numbers: every used cell, as Excel's Select All covers the sheet. */
+    fun selectAll() {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        selectCell(0, 0)
+        extendSelection((current.usedRows - 1).coerceAtLeast(0), (current.usedCols - 1).coerceAtLeast(0))
+        (screen as? Screen.Sheet)?.state?.let { screen = Screen.Sheet(it.copy(wholeLine = true)) }
+        refreshSelectionStats()
+    }
+
+    /** Whole rows ([row]) or columns ([col]) chosen by a header, stretched to that line. */
+    fun extendLines(row: Int?, col: Int?) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        when {
+            row != null -> extendSelection(row, current.endCol)
+            col != null -> extendSelection(current.endRow, col)
+        }
+    }
+
+    /** The range from ([anchorRow], [anchorCol]) to ([endRow], [endCol]): a selection handle dragged. */
+    fun selectRange(anchorRow: Int, anchorCol: Int, endRow: Int, endCol: Int) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        if (current.selectedRow != anchorRow || current.selectedCol != anchorCol) selectCell(anchorRow, anchorCol)
+        extendSelection(endRow, endCol)
+    }
+
+    /**
+     * The fill handle let go over [target] ([first row, first column, last row, last column]):
+     * GridCraft's `edit.autoFill` continues the selection into it (series, dates, Turkish month
+     * and day names), and the filled range stays selected.
+     */
+    fun autoFill(target: IntArray) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val source = a1Range(selectionBounds(current))
+        val into = a1Range(target)
+        selectCell(target[0], target[1])
+        extendSelection(target[2], target[3])
+        edit { d -> d.execute("edit.autoFill", JSONObject().put("source", source).put("target", into).toString()) }
+    }
+
+    @Volatile private var jumpRequest = 0L
+
+    /**
+     * Ctrl+arrow (with [extend], Ctrl+Shift+arrow): to the edge of the data that way, found by
+     * GridCraft's `selection.move` as Excel finds it. Stretching searches the selected cell's
+     * column (or row) from the selection's far edge, as Excel does.
+     */
+    fun jumpSelection(dr: Int, dc: Int, extend: Boolean) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val owner = doc ?: return
+        val request = ++jumpRequest
+        val fromRow = if (extend && dr != 0) current.endRow else current.selectedRow
+        val fromCol = if (extend && dc != 0) current.endCol else current.selectedCol
+        viewModelScope.launch {
+            val to = withContext(engine) {
+                if (doc !== owner || owner.activeSheet().toInt() != current.sheet) return@withContext null
+                runCatching {
+                    // The engine's own selection (no undo step, nothing changed in the workbook).
+                    owner.execute("selection.set", JSONObject().put("range", cellName(fromRow, fromCol)).toString())
+                    val o = JSONObject(owner.execute("selection.move", JSONObject().put("dr", dr).put("dc", dc).put("jump", true).toString()))
+                    parseCellTarget(o.optString("active"))
+                }.getOrNull()
+            } ?: return@launch
+            val now = (screen as? Screen.Sheet)?.state ?: return@launch
+            val unchanged = now.sheet == current.sheet && now.selectedRow == current.selectedRow && now.selectedCol == current.selectedCol &&
+                now.endRow == current.endRow && now.endCol == current.endCol
+            if (doc !== owner || request != jumpRequest || !unchanged) return@launch
+            if (extend) {
+                extendSelection(if (dr != 0) to.row else now.endRow, if (dc != 0) to.col else now.endCol)
+            } else {
+                selectCell(to.row, to.col)
+            }
+        }
+    }
+
+    /**
+     * The person zoomed the shown sheet to [percent]: kept in the workbook through GridCraft's
+     * `view.zoom`, saved with the file when it is next saved. A view change, not an edit: it does
+     * not by itself ask to save.
+     */
+    fun setZoom(percent: Int) {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val owner = doc ?: return
+        if (current.zoom == percent) return
+        screen = Screen.Sheet(current.copy(zoom = percent))
+        viewModelScope.launch(engine) {
+            if (doc === owner && owner.activeSheet().toInt() == current.sheet) {
+                runCatching { owner.execute("view.zoom", JSONObject().put("percent", percent).toString()) }
+            }
+        }
     }
 
     /** Sorts the table around the selected cell (its current region) by the selected column. */
@@ -1848,6 +1976,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             rows = GridAxis(sizes.rowHeights.toFloatArray(), sizes.defaultRow),
             frozenRows = sizes.frozenRows.toInt(),
             frozenCols = sizes.frozenCols.toInt(),
+            zoom = sizes.zoom.toInt(),
             merges = d.merges(sheet.toUInt()).map { it.toInt() }.chunked(4).map { it.toIntArray() },
             notes = runCatching { d.notes(sheet.toUInt()) }.getOrDefault(emptyList()),
             charts = runCatching { d.charts(sheet.toUInt()) }.getOrDefault(emptyList()),

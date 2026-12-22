@@ -491,6 +491,7 @@ impl SheetDocument {
             default_row: s.default_row,
             frozen_rows: s.frozen_rows,
             frozen_cols: s.frozen_cols,
+            zoom: s.zoom,
         })
     }
 
@@ -2374,6 +2375,8 @@ pub struct SheetSizes {
     /// Rows at the top and columns at the left that stay in view.
     pub frozen_rows: u32,
     pub frozen_cols: u32,
+    /// The sheet's saved zoom in percent (10–400; 100 when the file names none).
+    pub zoom: u32,
 }
 
 /// How a cell looks in the grid: colours 0xAARRGGBB (0 = default), `align` 0 default text,

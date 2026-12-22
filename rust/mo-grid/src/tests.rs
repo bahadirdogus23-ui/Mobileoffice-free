@@ -157,6 +157,37 @@ fn reports_column_widths_and_row_heights() {
 }
 
 #[test]
+fn reports_the_saved_zoom_and_keeps_a_changed_one() {
+    let mut doc = GridDoc::blank();
+    assert_eq!(doc.sizes(0, 1, 1).unwrap().zoom, 100);
+    // Changing the zoom is a view change: the workbook does not count as edited.
+    doc.execute("view.zoom", r#"{"percent":150}"#).unwrap();
+    assert!(!doc.is_dirty());
+    assert_eq!(doc.sizes(0, 1, 1).unwrap().zoom, 150);
+    doc.set_input(0, 0, "x").unwrap();
+    let bytes = doc.save("zoom.xlsx").unwrap();
+    let back = GridDoc::open("zoom.xlsx", &bytes, None).unwrap();
+    assert_eq!(back.sizes(0, 1, 1).unwrap().zoom, 150);
+    // Out-of-range requests are held to Excel's 10–400 %.
+    doc.execute("view.zoom", r#"{"percent":900}"#).unwrap();
+    assert_eq!(doc.sizes(0, 1, 1).unwrap().zoom, 400);
+}
+
+#[test]
+fn selection_move_jumps_to_the_data_edge() {
+    let mut doc = GridDoc::blank();
+    for r in 0..5 {
+        doc.set_input(r, 0, "1").unwrap();
+    }
+    doc.set_input(9, 0, "2").unwrap();
+    doc.execute("selection.set", r#"{"range":"A1"}"#).unwrap();
+    let out: serde_json::Value = serde_json::from_str(&doc.execute("selection.move", r#"{"dr":1,"dc":0,"jump":true}"#).unwrap()).unwrap();
+    assert_eq!(out["active"], "A5");
+    let out: serde_json::Value = serde_json::from_str(&doc.execute("selection.move", r#"{"dr":1,"dc":0,"jump":true}"#).unwrap()).unwrap();
+    assert_eq!(out["active"], "A10");
+}
+
+#[test]
 fn general_alignment_uses_values_instead_of_the_first_display_character() {
     let mut doc = GridDoc::blank();
     for (row, input) in ["1250.5", "'123 dosya", "=\"123\"", "=TRUE()", "-42", "'-açıklama", "=1/0"].iter().enumerate() {
