@@ -145,32 +145,34 @@ fn sorts_and_manages_sheets() {
 fn reports_column_widths_and_row_heights() {
     let mut doc = GridDoc::blank();
     doc.execute("home.columnWidth", r#"{"cols":"B:B","width":30}"#).unwrap();
-    let s = doc.sizes(0, 3, 2).unwrap();
-    assert_eq!(s.col_widths.len(), 3);
-    assert_eq!(s.col_widths[0], s.default_col);
-    assert!(s.col_widths[1] != s.default_col, "{s:?}");
-    assert_eq!(s.row_heights, vec![s.default_row; 2]);
+    let s = doc.sizes(0).unwrap();
+    // Only the column that differs is listed.
+    assert_eq!(s.cols.len(), 1, "{s:?}");
+    assert_eq!(s.col(0), s.default_col);
+    assert!(s.col(1) != s.default_col, "{s:?}");
+    assert_eq!((s.row(0), s.row(1)), (s.default_row, s.default_row));
+    assert!(s.rows.is_empty(), "{s:?}");
     assert!(s.default_col > 20.0 && s.default_row > 10.0, "{s:?}");
     assert_eq!((s.frozen_rows, s.frozen_cols), (0, 0));
     doc.execute("view.freezeTopRow", "{}").unwrap();
-    assert_eq!(doc.sizes(0, 1, 1).unwrap().frozen_rows, 1);
+    assert_eq!(doc.sizes(0).unwrap().frozen_rows, 1);
 }
 
 #[test]
 fn reports_the_saved_zoom_and_keeps_a_changed_one() {
     let mut doc = GridDoc::blank();
-    assert_eq!(doc.sizes(0, 1, 1).unwrap().zoom, 100);
+    assert_eq!(doc.sizes(0).unwrap().zoom, 100);
     // Changing the zoom is a view change: the workbook does not count as edited.
     doc.execute("view.zoom", r#"{"percent":150}"#).unwrap();
     assert!(!doc.is_dirty());
-    assert_eq!(doc.sizes(0, 1, 1).unwrap().zoom, 150);
+    assert_eq!(doc.sizes(0).unwrap().zoom, 150);
     doc.set_input(0, 0, "x").unwrap();
     let bytes = doc.save("zoom.xlsx").unwrap();
     let back = GridDoc::open("zoom.xlsx", &bytes, None).unwrap();
-    assert_eq!(back.sizes(0, 1, 1).unwrap().zoom, 150);
+    assert_eq!(back.sizes(0).unwrap().zoom, 150);
     // Out-of-range requests are held to Excel's 10–400 %.
     doc.execute("view.zoom", r#"{"percent":900}"#).unwrap();
-    assert_eq!(doc.sizes(0, 1, 1).unwrap().zoom, 400);
+    assert_eq!(doc.sizes(0).unwrap().zoom, 400);
 }
 
 #[test]
@@ -344,17 +346,18 @@ fn a_column_filter_lists_values_and_hides_rows() {
     assert_eq!(points, ["9", "10", "1250,5"]);
     doc.filter_column(1, &["Ankara".to_string()]).unwrap();
     assert!(doc.has_filter());
-    let heights = doc.sizes(0, 3, 5).unwrap().row_heights;
-    assert_eq!(heights.iter().map(|h| *h > 0.0).collect::<Vec<_>>(), [true, true, false, true, false]);
+    let s = doc.sizes(0).unwrap();
+    assert_eq!((0..5).map(|r| s.row(r) > 0.0).collect::<Vec<_>>(), [true, true, false, true, false]);
     let again = doc.filter_values(1).unwrap();
     assert_eq!(again.iter().map(|f| f.selected).collect::<Vec<_>>(), [true, false, false]);
     // Blank cells can be picked too.
     doc.filter_column(1, &["".to_string()]).unwrap();
-    let heights = doc.sizes(0, 3, 5).unwrap().row_heights;
-    assert_eq!(heights.iter().map(|h| *h > 0.0).collect::<Vec<_>>(), [true, false, false, false, true]);
+    let s = doc.sizes(0).unwrap();
+    assert_eq!((0..5).map(|r| s.row(r) > 0.0).collect::<Vec<_>>(), [true, false, false, false, true]);
     doc.remove_filter().unwrap();
     assert!(!doc.has_filter());
-    assert!(doc.sizes(0, 3, 5).unwrap().row_heights.iter().all(|h| *h > 0.0));
+    let s = doc.sizes(0).unwrap();
+    assert!((0..5).all(|r| s.row(r) > 0.0));
 }
 
 #[test]
@@ -387,9 +390,9 @@ fn columns_and_rows_take_sizes_dragged_in_points() {
     let mut doc = GridDoc::blank();
     doc.execute("home.columnWidth", r#"{"cols": "B:B", "width": 133.333}"#).unwrap();
     doc.execute("home.rowHeight", r#"{"rows": "3:3", "height": 40}"#).unwrap();
-    let s = doc.sizes(0, 3, 4).unwrap();
-    assert!((s.col_widths[1] - 133.333).abs() < 0.5, "{:?}", s.col_widths);
-    assert!((s.row_heights[2] - 40.0).abs() < 0.5, "{:?}", s.row_heights);
+    let s = doc.sizes(0).unwrap();
+    assert!((s.col(1) - 133.333).abs() < 0.5, "{s:?}");
+    assert!((s.row(2) - 40.0).abs() < 0.5, "{s:?}");
 }
 
 #[test]
@@ -409,10 +412,10 @@ fn autosum_adds_up_the_numbers_above() {
 fn panes_freeze_above_and_left_of_a_cell() {
     let mut doc = GridDoc::blank();
     doc.execute("view.freezePanes", r#"{"cell": "B3"}"#).unwrap();
-    let s = doc.sizes(0, 2, 2).unwrap();
+    let s = doc.sizes(0).unwrap();
     assert_eq!((s.frozen_rows, s.frozen_cols), (2, 1));
     doc.execute("view.unfreezePanes", "{}").unwrap();
-    let s = doc.sizes(0, 2, 2).unwrap();
+    let s = doc.sizes(0).unwrap();
     assert_eq!((s.frozen_rows, s.frozen_cols), (0, 0));
 }
 
@@ -421,12 +424,12 @@ fn rows_and_columns_hide_and_show_again() {
     let mut doc = GridDoc::blank();
     doc.execute("home.hideRows", r#"{"rows": "2:3"}"#).unwrap();
     doc.execute("home.hideColumns", r#"{"cols": "B:B"}"#).unwrap();
-    let s = doc.sizes(0, 3, 4).unwrap();
-    assert_eq!((s.row_heights[1], s.row_heights[2], s.col_widths[1]), (0.0, 0.0, 0.0));
+    let s = doc.sizes(0).unwrap();
+    assert_eq!((s.row(1), s.row(2), s.col(1)), (0.0, 0.0, 0.0));
     doc.execute("home.unhideRows", r#"{"rows": "1:1048576"}"#).unwrap();
     doc.execute("home.unhideColumns", r#"{"cols": "A:XFD"}"#).unwrap();
-    let s = doc.sizes(0, 3, 4).unwrap();
-    assert!(s.row_heights.iter().all(|h| *h > 0.0) && s.col_widths.iter().all(|w| *w > 0.0), "{s:?}");
+    let s = doc.sizes(0).unwrap();
+    assert!((0..4).all(|r| s.row(r) > 0.0) && (0..3).all(|c| s.col(c) > 0.0), "{s:?}");
 }
 
 #[test]

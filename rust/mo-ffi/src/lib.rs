@@ -481,12 +481,16 @@ impl SheetDocument {
         Ok(self.doc().merges(sheet)?.into_iter().flatten().collect())
     }
 
-    /// Column widths and row heights in points for the first `cols` columns and `rows` rows.
-    pub fn sizes(&self, sheet: u32, cols: u32, rows: u32) -> Result<SheetSizes, MoError> {
-        let s = self.doc().sizes(sheet, cols, rows)?;
+    /// Column widths and row heights: the defaults and the lines that differ from them.
+    pub fn sizes(&self, sheet: u32) -> Result<SheetSizes, MoError> {
+        let s = self.doc().sizes(sheet)?;
+        let (col_lines, col_sizes) = s.cols.into_iter().unzip();
+        let (row_lines, row_sizes) = s.rows.into_iter().unzip();
         Ok(SheetSizes {
-            col_widths: s.col_widths,
-            row_heights: s.row_heights,
+            col_lines,
+            col_sizes,
+            row_lines,
+            row_sizes,
             default_col: s.default_col,
             default_row: s.default_row,
             frozen_rows: s.frozen_rows,
@@ -558,6 +562,26 @@ impl SheetDocument {
     /// Runs a GridCraft command (e.g. `cell.set`, `home.bold`) with JSON parameters.
     pub fn execute(&self, id: String, params_json: String) -> Result<String, MoError> {
         Ok(self.doc().execute(&id, &params_json)?)
+    }
+
+    /// What changed in the workbook since the last call (everything, the first time), as it
+    /// concerns `sheet`, the one shown: the app reads again only that after an edit.
+    pub fn changes(&self, sheet: u32) -> SheetChanges {
+        let c = self.doc().changes(sheet);
+        SheetChanges {
+            sheets: c.sheets,
+            cells: c.cells,
+            all_cells: c.all_cells,
+            sizes: c.sizes,
+            view: c.view,
+            merges: c.merges,
+            notes: c.notes,
+            charts: c.charts,
+            pictures: c.pictures,
+            links: c.links,
+            other_sheets: c.other_sheets,
+            areas: c.areas.into_iter().flatten().collect(),
+        }
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -2365,11 +2389,39 @@ impl From<FormField> for PdfFormField {
     }
 }
 
-/// Column widths and row heights in points; columns and rows past the lists take the defaults.
+/// What changed since the app last looked (see [`SheetDocument::changes`]); nothing set means
+/// nothing changed.
+#[derive(uniffi::Record, Debug)]
+pub struct SheetChanges {
+    /// Sheets added, removed, moved, renamed, hidden or recoloured: read everything again.
+    pub sheets: bool,
+    /// Cells of the shown sheet changed: the ones in `areas`, or all of them with `all_cells`.
+    pub cells: bool,
+    pub all_cells: bool,
+    /// Column widths or row heights, hidden lines included.
+    pub sizes: bool,
+    /// Frozen panes or zoom.
+    pub view: bool,
+    pub merges: bool,
+    pub notes: bool,
+    pub charts: bool,
+    pub pictures: bool,
+    pub links: bool,
+    /// Cells of other sheets changed (charts may show them).
+    pub other_sheets: bool,
+    /// Changed areas as flat [first row, first column, last row, last column] quadruples.
+    pub areas: Vec<u32>,
+}
+
+/// Column widths and row heights in the grid's unit: lines not listed take the defaults.
 #[derive(uniffi::Record)]
 pub struct SheetSizes {
-    pub col_widths: Vec<f32>,
-    pub row_heights: Vec<f32>,
+    /// Columns that are not `default_col` wide, ascending, and their widths (0: hidden).
+    pub col_lines: Vec<u32>,
+    pub col_sizes: Vec<f32>,
+    /// Rows that are not `default_row` tall, ascending, and their heights (0: hidden).
+    pub row_lines: Vec<u32>,
+    pub row_sizes: Vec<f32>,
     pub default_col: f32,
     pub default_row: f32,
     /// Rows at the top and columns at the left that stay in view.

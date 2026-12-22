@@ -179,6 +179,8 @@ internal fun SheetGrid(
     onKey: (GridAction) -> Boolean = { false },
     /** The grid takes a hardware keyboard's keys (nothing else is being typed in). */
     keyFocus: Boolean = false,
+    /** The scrolled cells drawn (frozen ones apart), each time the grid is drawn: what to read again first after an edit. */
+    onViewport: (firstRow: Int, firstCol: Int, lastRow: Int, lastCol: Int) -> Unit = { _, _, _, _ -> },
 ) {
     // A column or row being dragged wider or narrower: (is a column, its index, its size in points).
     var resizing by remember(sheet) { mutableStateOf<Triple<Boolean, Int, Float>?>(null) }
@@ -691,6 +693,7 @@ internal fun SheetGrid(
         val firstRow = max(fr, rowAxis.at(rowAxis.start(fr) + offsetY / k))
         val lastCol = min(cols - 1, columnAxis.at(columnAxis.start(fc) + (offsetX + size.width - rowHeader - frozenW) / k))
         val lastRow = min(rows - 1, rowAxis.at(rowAxis.start(fr) + (offsetY + size.height - colHeader - frozenH) / k))
+        onViewport(firstRow, firstCol, lastRow, lastCol)
         val scrollCols = (firstCol..lastCol).toList()
         val scrollRows = (firstRow..lastRow).toList()
         val frozenColList = (0 until fc).toList()

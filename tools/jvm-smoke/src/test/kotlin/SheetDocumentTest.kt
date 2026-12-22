@@ -186,4 +186,28 @@ class SheetDocumentTest {
             assertFailsWith<MoException.Command> { doc.followLink("https://example.org") }
         }
     }
+
+    @Test
+    fun saysWhatAnEditChangedAndGivesOnlyOddSizes() {
+        SheetDocument.blank().use { doc ->
+            assertTrue(doc.changes(0u).sheets, "the first look reports everything")
+            doc.setInput(0u, 0u, "2")
+            doc.setInput(300u, 1u, "=A1*3")
+            doc.changes(0u)
+            doc.setInput(0u, 0u, "5")
+            val c = doc.changes(0u)
+            assertTrue(c.cells && !c.allCells && !c.sizes && !c.sheets)
+            // The typed cell and the formula far below it, as [first row, first column, last row, last column].
+            assertEquals(listOf(0u, 0u, 0u, 0u, 300u, 1u, 300u, 1u), c.areas)
+            assertTrue(!doc.changes(0u).cells)
+            doc.execute("home.columnWidth", """{"cols": "C:C", "width": 120}""")
+            doc.execute("home.hideRows", """{"rows": "5:5"}""")
+            assertTrue(doc.changes(0u).sizes)
+            val s = doc.sizes(0u)
+            assertEquals(listOf(2u), s.colLines)
+            assertEquals(listOf(120f), s.colSizes)
+            assertEquals(listOf(4u), s.rowLines)
+            assertEquals(listOf(0f), s.rowSizes)
+        }
+    }
 }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import org.json.JSONObject
 import java.util.Locale
 import org.mobileofficefree.engine.CellLook
@@ -63,8 +64,8 @@ data class SheetUiState(
     /** What the formula bar shows for the selected cell. */
     val editText: String = "",
     /** Column widths and row heights (points) as the file has them. */
-    val columns: GridAxis = GridAxis(FloatArray(0), 48f),
-    val rows: GridAxis = GridAxis(FloatArray(0), 15f),
+    val columns: GridAxis = GridAxis(48f),
+    val rows: GridAxis = GridAxis(15f),
     /** Rows at the top and columns at the left that stay in view (Excel's frozen panes). */
     val frozenRows: Int = 0,
     val frozenCols: Int = 0,
@@ -98,6 +99,58 @@ internal class SortTarget(val block: SheetBlock, val firstRow: List<String>, val
 
 /** The validation dialog's subject: the selected cells and the rule of the first one (null: none). */
 internal class ValidationTarget(val range: String, val rule: org.mobileofficefree.engine.SheetValidationRule?)
+
+/**
+ * What one edit changed ([changes]) and what was read again for it on the engine thread: the
+ * whole state when sheets changed ([full]), otherwise only the parts that changed (null: keep).
+ */
+private class EditRefresh(
+    /** The engine generation of the edit (see SheetViewModel.engineGen). */
+    val gen: Long,
+    val changes: org.mobileofficefree.engine.SheetChanges,
+    val full: SheetUiState?,
+    val used: org.mobileofficefree.engine.SheetSize? = null,
+    val columns: GridAxis? = null,
+    val rows: GridAxis? = null,
+    val frozenRows: Int? = null,
+    val frozenCols: Int? = null,
+    val zoom: Int? = null,
+    val merges: List<IntArray>? = null,
+    val notes: List<org.mobileofficefree.engine.SheetNote>? = null,
+    val charts: List<org.mobileofficefree.engine.SheetChartBox>? = null,
+    val pictures: List<org.mobileofficefree.engine.SheetChartBox>? = null,
+    val links: List<org.mobileofficefree.engine.SheetLink>? = null,
+    val details: CellDetails? = null,
+) {
+    /** [state] with the parts read again; the selected cell's details only when [sameCell]. */
+    fun applyTo(state: SheetUiState, sameCell: Boolean): SheetUiState {
+        val d = details?.takeIf { sameCell }
+        return state.copy(
+            usedRows = used?.rows?.toInt() ?: state.usedRows,
+            usedCols = used?.cols?.toInt() ?: state.usedCols,
+            columns = columns ?: state.columns,
+            rows = rows ?: state.rows,
+            frozenRows = frozenRows ?: state.frozenRows,
+            frozenCols = frozenCols ?: state.frozenCols,
+            zoom = zoom ?: state.zoom,
+            merges = merges ?: state.merges,
+            notes = notes ?: state.notes,
+            charts = charts ?: state.charts,
+            pictures = pictures ?: state.pictures,
+            links = links ?: state.links,
+            editText = d?.editText ?: state.editText,
+            choices = d?.choices ?: state.choices,
+            inputTitle = d?.inputTitle ?: state.inputTitle,
+            inputMessage = d?.inputMessage ?: state.inputMessage,
+            cellError = if (d != null) d.cellError else state.cellError,
+        )
+    }
+}
+
+/** Column and row axes from the engine's sizes: the defaults and the lines that differ. */
+private fun axesOf(s: org.mobileofficefree.engine.SheetSizes): Pair<GridAxis, GridAxis> =
+    GridAxis(s.colLines.map { it.toInt() }.toIntArray(), s.colSizes.toFloatArray(), s.defaultCol) to
+        GridAxis(s.rowLines.map { it.toInt() }.toIntArray(), s.rowSizes.toFloatArray(), s.defaultRow)
 
 /** What the formula bar shows about one cell, read together on the engine thread. */
 private class CellDetails(
@@ -141,8 +194,17 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     /** How the cells of each block look (bold, colours, alignment), fetched with the texts. */
     private val looks = mutableStateMapOf<Long, List<CellLook>>()
     private val pending = HashSet<Long>()
-    /** Where each loaded block is, so that an edit can fetch them all again. */
+    /** Where each loaded or requested block is, so that an edit can find the ones it changed. */
     private val blockAt = HashMap<Long, Triple<Int, Int, Int>>()
+    /**
+     * Counts the edits on the engine thread: a block read before the edit that changed it (its
+     * [dirtyAt] generation), or before [floorGen], is out of date when it arrives and is read again.
+     */
+    @Volatile private var engineGen = 0L
+    private val dirtyAt = HashMap<Long, Long>()
+    private var floorGen = 0L
+    /** The scrolled cells the grid drew last ([first row, first column, last row, last column]). */
+    private val viewport = intArrayOf(0, 0, BLOCK_ROWS - 1, BLOCK_COLS - 1)
 
     /** Formulas are typed the Turkish way; function names offered while typing one. */
     var turkish by mutableStateOf(false)
@@ -1657,20 +1719,24 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching {
                     val d = doc ?: error("no document")
                     op(d)
+                    val gen = ++engineGen
                     val sheet = d.activeSheet().toInt()
-                    stateFor(d, current.fileName, sheet, 0, 0)
+                    stateFor(d, current.fileName, sheet, 0, 0) to gen
                 }
             }
             result.fold(
-                onSuccess = {
+                onSuccess = { (state, gen) ->
                     unsaved = true
+                    // Blocks read before this edit are out of date wherever they arrive.
+                    floorGen = gen
+                    dirtyAt.clear()
                     blocks.clear()
                     forgetCharts()
                     forgetPictures()
                     looks.clear()
                     blockAt.clear()
                     pending.clear()
-                    screen = Screen.Sheet(it)
+                    screen = Screen.Sheet(state)
                     refreshSelectionStats()
                 },
                 onFailure = { message = text(R.string.cell_update_failed, it.message ?: "") },
@@ -1692,7 +1758,10 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
 
     fun redo() = edit { d -> d.execute("edit.redo", "{}") }
 
-    /** Runs [op] on the engine thread, then refreshes the sheet; the old cells stay until the new ones arrive. */
+    /**
+     * Runs [op] on the engine thread, then reads again only what it changed (the engine's
+     * [SheetDocument.changes]); the old cells stay until the new ones arrive.
+     */
     private fun edit(op: (SheetDocument) -> Unit) {
         val current = (screen as? Screen.Sheet)?.state ?: return
         val owner = doc ?: return
@@ -1703,42 +1772,87 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching {
                     val d = owner
                     Measurements.time("Excel: düzenleme") { op(d) }
-                    Measurements.time("Excel: ekran durumu (düzenleme sonrası)") { stateFor(d, current.fileName, current.sheet, current.selectedRow, current.selectedCol) }
-                        .copy(endRow = current.endRow, endCol = current.endCol)
+                    val gen = ++engineGen
+                    Measurements.time("Excel: ekran durumu (düzenleme sonrası)") { refreshAfter(d, current, gen) }
                 }
             }
             if (doc !== owner || screen !is Screen.Sheet) return@launch
             val completed = result ?: return@launch
             completed.fold(
-                onSuccess = {
+                onSuccess = { r ->
                     unsaved = true
                     // The selection may have moved while the engine worked (Enter in a cell).
                     val now = (screen as? Screen.Sheet)?.state
                     if (now?.sheet == current.sheet) {
                         // What was read is about the cell selected when the edit began.
                         val same = now.selectedRow == current.selectedRow && now.selectedCol == current.selectedCol
+                        val full = r.full
                         screen = Screen.Sheet(
-                            it.copy(
-                                selectedRow = now.selectedRow,
-                                selectedCol = now.selectedCol,
-                                endRow = now.endRow,
-                                endCol = now.endCol,
-                                editText = if (same) it.editText else now.editText,
-                                choices = if (same) it.choices else now.choices,
-                                inputTitle = if (same) it.inputTitle else now.inputTitle,
-                                inputMessage = if (same) it.inputMessage else now.inputMessage,
-                                cellError = if (same) it.cellError else now.cellError,
-                            ),
+                            if (full == null) {
+                                // As after a full read: a header's whole-line choice ends with the edit.
+                                r.applyTo(now, same).copy(wholeLine = false)
+                            } else {
+                                full.copy(
+                                    selectedRow = now.selectedRow,
+                                    selectedCol = now.selectedCol,
+                                    endRow = now.endRow,
+                                    endCol = now.endCol,
+                                    editText = if (same) full.editText else now.editText,
+                                    choices = if (same) full.choices else now.choices,
+                                    inputTitle = if (same) full.inputTitle else now.inputTitle,
+                                    inputMessage = if (same) full.inputMessage else now.inputMessage,
+                                    cellError = if (same) full.cellError else now.cellError,
+                                )
+                            },
                         )
+                        // Only the loaded blocks holding a changed cell are read again (see refreshBlocks).
+                        refreshBlocks(current.sheet, r.changes, r.gen, full != null)
+                    } else {
+                        // Another sheet is shown now: its blocks were read after the edit.
+                        floorGen = maxOf(floorGen, r.gen)
                     }
-                    // A formula, a new row or a format can change any cell: fetch the loaded ones again.
-                    for ((key, at) in blockAt.toMap()) requestBlock(at.first, at.second, at.third, key)
-                    forgetCharts()
+                    val c = r.changes
+                    if (r.full != null || c.cells || c.allCells || c.otherSheets || c.charts) forgetCharts()
+                    if (r.full != null || c.pictures) forgetPictures()
                     refreshSelectionStats()
                 },
                 onFailure = { message = text(R.string.cell_update_failed, it.message ?: "") },
             )
         }
+    }
+
+    /**
+     * Runs on the engine thread after an edit of generation [gen]: what changed for the sheet
+     * shown in [current], and the parts of the state that changed, read again. Sheets added,
+     * removed or renamed read everything again.
+     */
+    private fun refreshAfter(d: SheetDocument, current: SheetUiState, gen: Long): EditRefresh {
+        val sheet = current.sheet.toUInt()
+        val c = d.changes(sheet)
+        if (c.sheets) {
+            val full = stateFor(d, current.fileName, current.sheet, current.selectedRow, current.selectedCol)
+            return EditRefresh(gen, c, full.copy(endRow = current.endRow, endCol = current.endCol))
+        }
+        val sizes = if (c.sizes || c.view) d.sizes(sheet) else null
+        val axes = if (c.sizes && sizes != null) axesOf(sizes) else null
+        return EditRefresh(
+            gen = gen,
+            changes = c,
+            full = null,
+            used = if (c.cells || c.allCells) d.usedSize(sheet) else null,
+            columns = axes?.first,
+            rows = axes?.second,
+            frozenRows = if (c.view) sizes?.frozenRows?.toInt() else null,
+            frozenCols = if (c.view) sizes?.frozenCols?.toInt() else null,
+            zoom = if (c.view) sizes?.zoom?.toInt() else null,
+            merges = if (c.merges) d.merges(sheet).map { it.toInt() }.chunked(4).map { it.toIntArray() } else null,
+            notes = if (c.notes) runCatching { d.notes(sheet) }.getOrDefault(emptyList()) else null,
+            charts = if (c.charts) runCatching { d.charts(sheet) }.getOrDefault(emptyList()) else null,
+            pictures = if (c.pictures) runCatching { d.pictures(sheet) }.getOrDefault(emptyList()) else null,
+            links = if (c.links) runCatching { d.links(sheet) }.getOrDefault(emptyList()) else null,
+            // Cheap, and its validation rule or a name it uses may have changed: always read.
+            details = cellDetails(d, current.sheet, current.selectedRow, current.selectedCol),
+        )
     }
 
     /** Writes over the opened .xlsx or .xlsm; [then] runs once it is written. */
@@ -1894,6 +2008,64 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The grid drew these scrolled cells (main thread): blocks near them are read again first after an edit. */
+    fun noteViewport(firstRow: Int, firstCol: Int, lastRow: Int, lastCol: Int) {
+        viewport[0] = firstRow
+        viewport[1] = firstCol
+        viewport[2] = lastRow
+        viewport[3] = lastCol
+    }
+
+    /** Whether block ([br], [bc]) is on screen or one block away from it (frozen rows and columns included). */
+    private fun nearViewport(br: Int, bc: Int): Boolean {
+        val s = (screen as? Screen.Sheet)?.state
+        val rowsNear = br in (viewport[0] / BLOCK_ROWS - 1)..(viewport[2] / BLOCK_ROWS + 1) || br * BLOCK_ROWS < (s?.frozenRows ?: 0)
+        val colsNear = bc in (viewport[1] / BLOCK_COLS - 1)..(viewport[3] / BLOCK_COLS + 1) || bc * BLOCK_COLS < (s?.frozenCols ?: 0)
+        return rowsNear && colsNear
+    }
+
+    /** Forgets a loaded block: it is read again when the grid next draws it. */
+    private fun dropBlock(key: Long) {
+        blocks.remove(key)
+        looks.remove(key)
+        blockAt.remove(key)
+    }
+
+    /**
+     * After an edit of [sheet] (generation [gen]): the loaded blocks it changed ([c]) are read
+     * again when on screen or near it, and forgotten otherwise, so that a formula result far
+     * away is right when scrolled to. Blocks it did not change stay as they are.
+     */
+    private fun refreshBlocks(sheet: Int, c: org.mobileofficefree.engine.SheetChanges, gen: Long, everything: Boolean) {
+        val all = everything || c.sheets || c.allCells
+        if (!all && !c.cells) return
+        val areas = c.areas.map { it.toInt() }.chunked(4).filter { it.size == 4 }
+        for ((key, at) in blockAt.toMap()) {
+            val (s, br, bc) = at
+            val top = br * BLOCK_ROWS
+            val left = bc * BLOCK_COLS
+            val changed = all || s != sheet || areas.any { a ->
+                a[0] < top + BLOCK_ROWS && a[2] >= top && a[1] < left + BLOCK_COLS && a[3] >= left
+            }
+            if (!changed) continue
+            dirtyAt[key] = gen
+            if (s == sheet && nearViewport(br, bc)) requestBlock(s, br, bc, key) else dropBlock(key)
+        }
+    }
+
+    /** Keeps at most [MAX_BLOCKS] blocks: the ones farthest from the screen go first. */
+    private fun trimBlocks() {
+        if (blocks.size <= MAX_BLOCKS) return
+        val midRow = (viewport[0] + viewport[2]) / 2 / BLOCK_ROWS
+        val midCol = (viewport[1] + viewport[3]) / 2 / BLOCK_COLS
+        val far = blocks.keys.mapNotNull { key -> blockAt[key]?.let { key to it } }
+            .filter { (_, at) -> !nearViewport(at.second, at.third) }
+            .sortedByDescending { (_, at) -> abs(at.second - midRow) + abs(at.third - midCol) }
+        for ((key, _) in far.take(blocks.size - MAX_BLOCKS / 2)) {
+            if (key !in pending) dropBlock(key)
+        }
+    }
+
     /** The text of a cell if its block is loaded; otherwise asks for the block and returns null. */
     fun cellText(sheet: Int, row: Int, col: Int): String? {
         val br = row / BLOCK_ROWS
@@ -1921,18 +2093,29 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             val got = withContext(engine) {
                 runCatching {
                     val d = doc ?: return@runCatching null
+                    val gen = engineGen
                     val (r, c) = (br * BLOCK_ROWS).toUInt() to (bc * BLOCK_COLS).toUInt()
                     Measurements.time("Excel: hücre bloğu yükleme") {
-                        d.cellTexts(sheet.toUInt(), r, c, BLOCK_ROWS.toUInt(), BLOCK_COLS.toUInt()) to
-                            d.cellLooks(sheet.toUInt(), r, c, BLOCK_ROWS.toUInt(), BLOCK_COLS.toUInt())
+                        Triple(
+                            d.cellTexts(sheet.toUInt(), r, c, BLOCK_ROWS.toUInt(), BLOCK_COLS.toUInt()),
+                            d.cellLooks(sheet.toUInt(), r, c, BLOCK_ROWS.toUInt(), BLOCK_COLS.toUInt()),
+                            gen,
+                        )
                     }
                 }.getOrNull()
             }
             pending.remove(key)
-            if (got != null) {
-                blocks[key] = got.first
-                looks[key] = got.second
+            if (got == null) return@launch
+            val (texts, cellLooks, gen) = got
+            if (gen < floorGen || gen < (dirtyAt[key] ?: 0L)) {
+                // Read before an edit that changed it: again, if it is still wanted.
+                if (blocks.containsKey(key) || nearViewport(br, bc)) requestBlock(sheet, br, bc, key) else blockAt.remove(key)
+                return@launch
             }
+            dirtyAt.remove(key)
+            blocks[key] = texts
+            looks[key] = cellLooks
+            trimBlocks()
         }
     }
 
@@ -1959,10 +2142,12 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Runs on the engine thread. */
     private fun stateFor(d: SheetDocument, fileName: String, sheet: Int, row: Int, col: Int): SheetUiState {
+        // Everything is read below: the next edit's changes are counted from here.
+        d.changes(sheet.toUInt())
         val tabs = d.sheetInfos()
         val size = d.usedSize(sheet.toUInt())
-        // Sizes for the used area and the room the grid scrolls past it; defaults beyond.
-        val sizes = d.sizes(sheet.toUInt(), (size.cols.toInt() + 10).coerceAtMost(16_384).toUInt(), (size.rows.toInt() + 50).coerceAtMost(200_000).toUInt())
+        val sizes = d.sizes(sheet.toUInt())
+        val (columns, rows) = axesOf(sizes)
         return SheetUiState(
             fileName = fileName,
             sheetNames = tabs.map { it.name },
@@ -1972,8 +2157,8 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             selectedRow = row,
             selectedCol = col,
             editText = d.editText(sheet.toUInt(), row.toUInt(), col.toUInt()),
-            columns = GridAxis(sizes.colWidths.toFloatArray(), sizes.defaultCol),
-            rows = GridAxis(sizes.rowHeights.toFloatArray(), sizes.defaultRow),
+            columns = columns,
+            rows = rows,
             frozenRows = sizes.frozenRows.toInt(),
             frozenCols = sizes.frozenCols.toInt(),
             zoom = sizes.zoom.toInt(),
@@ -2016,6 +2201,8 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         private const val STATS_DELAY_MS = 180L
         const val BLOCK_ROWS = 64
         const val BLOCK_COLS = 16
+        /** Loaded blocks kept at most (64×16 cells each); far ones are read again when scrolled back to. */
+        private const val MAX_BLOCKS = 160
 
         private fun blockKey(sheet: Int, br: Int, bc: Int): Long =
             (sheet.toLong() shl 48) or (br.toLong() shl 20) or bc.toLong()

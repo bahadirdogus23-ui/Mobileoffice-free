@@ -11,12 +11,15 @@ use gridcraft_engine::io::{self, FileKind};
 use gridcraft_engine::model::Workbook;
 use gridcraft_engine::{DocState, Session, Trust, display};
 
+mod caches;
+mod changes;
 mod data_tools;
 mod encoding;
 pub mod export;
 mod losses;
 mod sheets_links;
 
+pub use changes::Changes;
 pub use data_tools::{FindOptions, InputRefusal, SortKey, ValidationRule};
 pub use encoding::{decode_turkish_legacy, looks_like_windows_1254};
 pub use losses::Loss;
@@ -176,20 +179,43 @@ pub struct GridDoc {
     /// A `;`-separated text file's name and bytes, until the language is set: Turkish reads its
     /// numbers and dates the Turkish way (see [`GridDoc::set_turkish`]).
     csv_source: Option<(String, Vec<u8>)>,
+    /// The workbook as the app last read it (see [`GridDoc::changes`]).
+    seen: Option<Arc<Workbook>>,
+    /// The used area and conditional-format statistics of the sheet read last (see `caches.rs`).
+    caches: std::cell::RefCell<caches::Caches>,
 }
 
-/// Column widths and row heights in points (see [`GridDoc::sizes`]).
+/// Column widths and row heights in the grid's unit (see [`GridDoc::sizes`]): a default for each
+/// axis and the lines that differ from it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sizes {
-    pub col_widths: Vec<f32>,
-    pub row_heights: Vec<f32>,
     pub default_col: f32,
     pub default_row: f32,
+    /// (column, width) of every column not `default_col` wide, by column; 0 for a hidden one.
+    pub cols: Vec<(u32, f32)>,
+    /// (row, height) of every row not `default_row` tall, by row; 0 for a hidden one.
+    pub rows: Vec<(u32, f32)>,
     /// Rows at the top and columns at the left that stay in view while scrolling.
     pub frozen_rows: u32,
     pub frozen_cols: u32,
     /// The sheet's saved zoom in percent (10–400; 100 when the file names none).
     pub zoom: u32,
+}
+
+impl Sizes {
+    /// The width of column `col`.
+    pub fn col(&self, col: u32) -> f32 {
+        Self::line(&self.cols, col, self.default_col)
+    }
+
+    /// The height of row `row`.
+    pub fn row(&self, row: u32) -> f32 {
+        Self::line(&self.rows, row, self.default_row)
+    }
+
+    fn line(lines: &[(u32, f32)], i: u32, default: f32) -> f32 {
+        lines.binary_search_by_key(&i, |l| l.0).map_or(default, |k| lines[k].1)
+    }
 }
 
 /// How a cell looks in the grid. Colours are 0xAARRGGBB; 0 means the default (black text, no
@@ -348,6 +374,8 @@ impl GridDoc {
             losses: Vec::new(),
             turkish: false,
             csv_source: None,
+            seen: None,
+            caches: Default::default(),
         }
     }
 
@@ -406,8 +434,19 @@ impl GridDoc {
         losses.extend(losses::from_package(name, bytes));
         losses.sort();
         losses.dedup();
-        let mut doc =
-            GridDoc { session, warnings, truncated: Vec::new(), strings_kept, unread_sheets, skipped_parts, losses, turkish, csv_source: None };
+        let mut doc = GridDoc {
+            session,
+            warnings,
+            truncated: Vec::new(),
+            strings_kept,
+            unread_sheets,
+            skipped_parts,
+            losses,
+            turkish,
+            csv_source: None,
+            seen: None,
+            caches: Default::default(),
+        };
         if turkish {
             locale::set_fill_lists(&mut doc.session, true);
         }
@@ -504,7 +543,7 @@ impl GridDoc {
     /// Size of the used area of `sheet`, counted from A1 (0×0 for an empty sheet).
     pub fn used_size(&self, sheet: u32) -> Result<UsedSize, GridError> {
         let sh = self.wb().sheets.get(sheet as usize).ok_or(GridError::NoSheet(sheet))?;
-        Ok(match sh.used_range() {
+        Ok(match self.caches.borrow_mut().used_range(sh) {
             Some(r) => UsedSize { rows: r.end.row + 1, cols: r.end.col + 1 },
             None => UsedSize { rows: 0, cols: 0 },
         })
@@ -526,13 +565,13 @@ impl GridDoc {
         Ok(out)
     }
 
-    /// Column widths and row heights in points for the first `cols` columns and `rows` rows of
-    /// `sheet` (hidden ones are 0), and the sizes of the ones after them.
-    pub fn sizes(&self, sheet: u32, cols: u32, rows: u32) -> Result<Sizes, GridError> {
+    /// Column widths and row heights of `sheet`: the defaults and the lines that differ from
+    /// them (hidden ones are 0), so that a sheet of a million rows costs only its odd ones.
+    pub fn sizes(&self, sheet: u32) -> Result<Sizes, GridError> {
         let sh = self.wb().sheets.get(sheet as usize).ok_or(GridError::NoSheet(sheet))?;
         Ok(Sizes {
-            col_widths: (0..cols).map(|c| sh.col_width(c)).collect(),
-            row_heights: (0..rows).map(|r| sh.row_height(r)).collect(),
+            cols: changes::line_sizes(&sh.cols, sh.default_col_width),
+            rows: changes::line_sizes(&sh.rows, sh.default_row_height),
             default_col: sh.default_col_width,
             default_row: sh.default_row_height,
             frozen_rows: sh.freeze.map_or(0, |(r, _)| r),
@@ -568,8 +607,10 @@ impl GridDoc {
         let wb = self.wb();
         let sh = wb.sheets.get(sheet as usize).ok_or(GridError::NoSheet(sheet))?;
         let argb = |rgb: Option<[u8; 3]>| rgb.map_or(0, |[r, g, b]| 0xFF00_0000 | u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b));
-        // Conditional formats (colour scales, data bars, highlight rules), as Excel shows them.
-        let mut cf = (!sh.cond_formats.is_empty()).then(gridcraft_engine::cf::CfCache::new);
+        // Conditional formats (colour scales, data bars, highlight rules), as Excel shows them;
+        // their statistics are kept while the sheet stays as it is.
+        let mut caches = self.caches.borrow_mut();
+        let mut cf = caches.cf(sh);
         let mut out = Vec::with_capacity((rows as usize) * (cols as usize));
         for r in row..row.saturating_add(rows) {
             for c in col..col.saturating_add(cols) {
@@ -578,7 +619,7 @@ impl GridDoc {
                 let table_style =
                     sh.tables.iter().find(|t| t.range.contains(at)).map(|t| gridcraft_engine::tables::table_cell_style(wb, sheet as usize, t, at));
                 let base = table_style.as_ref().unwrap_or_else(|| wb.styles.get(sh.style_id(at)));
-                let cfl = cf.as_mut().and_then(|c| c.look(wb, sheet as usize, at));
+                let cfl = cf.as_deref_mut().and_then(|c| c.look(wb, sheet as usize, at));
                 let merged = cfl.as_ref().and_then(|l| l.style.as_ref()).map(|d| {
                     use gridcraft_engine::model::Color;
                     // A differential style: only what it sets applies.
@@ -1033,7 +1074,11 @@ fn is_delimited_text(name: &str) -> bool {
 }
 
 #[cfg(test)]
+mod changes_tests;
+#[cfg(test)]
 mod export_tests;
+#[cfg(test)]
+mod perf_bench;
 #[cfg(test)]
 mod robustness;
 #[cfg(test)]

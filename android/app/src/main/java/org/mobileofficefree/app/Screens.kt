@@ -525,6 +525,7 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                     endCol = state.endCol,
                     cellText = vm::cellText,
                     cellLook = vm::cellLook,
+                    onViewport = vm::noteViewport,
                     columnAxis = state.columns,
                     rowAxis = state.rows,
                     frozenRows = state.frozenRows,

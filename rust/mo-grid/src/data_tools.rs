@@ -409,6 +409,8 @@ impl GridDoc {
             losses: Vec::new(),
             turkish: self.turkish,
             csv_source: None,
+            seen: None,
+            caches: Default::default(),
         };
         for &s in sheets {
             scratch.set_active_sheet(s)?;
