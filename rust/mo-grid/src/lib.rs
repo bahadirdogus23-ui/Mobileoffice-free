@@ -169,6 +169,9 @@ pub struct GridDoc {
     losses: Vec<Loss>,
     /// Numbers and formulas typed and shown the Turkish way (see `turkish.rs`).
     turkish: bool,
+    /// A `;`-separated text file's name and bytes, until the language is set: Turkish reads its
+    /// numbers and dates the Turkish way (see [`GridDoc::set_turkish`]).
+    csv_source: Option<(String, Vec<u8>)>,
 }
 
 /// Column widths and row heights in points (see [`GridDoc::sizes`]).
@@ -293,12 +296,23 @@ impl GridDoc {
             skipped_parts: Vec::new(),
             losses: Vec::new(),
             turkish: false,
+            csv_source: None,
         }
     }
 
     /// Opens an XLSX/XLSM/XLS/XLSB/ODS/CSV/TSV file from its bytes. `name` is the file name; its
     /// extension helps pick the reader, but content is sniffed first, as the engine does.
     pub fn open(name: &str, bytes: &[u8], password: Option<&str>) -> Result<GridDoc, GridError> {
+        let mut doc = Self::open_with(name, bytes, password, false)?;
+        if is_delimited_text(name) && doc.wb().csv_delimiter == Some(b';') {
+            doc.csv_source = Some((name.to_string(), bytes.to_vec()));
+        }
+        Ok(doc)
+    }
+
+    /// [`GridDoc::open`]; with `turkish`, a `;`-separated text file is read the way Turkish Excel
+    /// reads it ("1.234,56" a number, "05.03.2026" 5 March).
+    pub fn open_with(name: &str, bytes: &[u8], password: Option<&str>, turkish: bool) -> Result<GridDoc, GridError> {
         let mut warnings = Vec::new();
         let utf8;
         // UTF-16 first: its bytes are not UTF-8 and may hold a Windows-1254 letter's value.
@@ -314,7 +328,15 @@ impl GridDoc {
         } else {
             bytes
         };
-        let (mut wb, engine_warnings) = io::open_bytes_with_password(name, bytes, password).map_err(|e| GridError::Open(e.to_string()))?;
+        let (wb, engine_warnings) = io::open_bytes_with_password(name, bytes, password).map_err(|e| GridError::Open(e.to_string()))?;
+        let (mut wb, engine_warnings) = if turkish && is_delimited_text(name) && wb.csv_delimiter == Some(b';') {
+            // Every field as text, then read the Turkish way.
+            let (mut text, _) = io::open_bytes_with(name, bytes, password, true).map_err(|e| GridError::Open(e.to_string()))?;
+            locale::read_csv_turkish(&mut text);
+            (text, Vec::new())
+        } else {
+            (wb, engine_warnings)
+        };
         // Excel 97-2003 files: the engine reads no fonts, fills or borders; they are read here.
         let xls = bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]);
         let styled = if xls { xls_styles::apply(&mut wb, bytes) } else { 0 };
@@ -333,7 +355,11 @@ impl GridDoc {
         losses.extend(losses::from_package(name, bytes));
         losses.sort();
         losses.dedup();
-        let mut doc = GridDoc { session, warnings, truncated: Vec::new(), strings_kept, unread_sheets, skipped_parts, losses, turkish: false };
+        let mut doc =
+            GridDoc { session, warnings, truncated: Vec::new(), strings_kept, unread_sheets, skipped_parts, losses, turkish, csv_source: None };
+        if turkish {
+            locale::set_fill_lists(&mut doc.session, true);
+        }
         doc.truncated = doc.find_truncations();
         Ok(doc)
     }
@@ -443,7 +469,7 @@ impl GridDoc {
             for c in col..col.saturating_add(cols) {
                 let cell = gridcraft_engine::cell(r, c);
                 let text = display::cell_text(wb, sh, cell);
-                out.push(if self.turkish && shows_number(wb, sh, cell) { number_display(&text) } else { text });
+                out.push(if self.turkish { locale::shown(wb, sh, cell, text) } else { text });
             }
         }
         Ok(out)
@@ -587,14 +613,31 @@ impl GridDoc {
     }
 
     /// Type and show numbers and formulas the Turkish way ("1.250,5", `=TOPLA(A1;A2)`).
+    /// Dates are typed and shown day first, error values and series of months and days are
+    /// Turkish. A `;`-separated text file just opened, with no changes, is read again the
+    /// Turkish way the first time this is called.
     pub fn set_turkish(&mut self, on: bool) {
+        if let Some((name, bytes)) = self.csv_source.take()
+            && on
+            && !self.is_dirty()
+            && let Ok(again) = Self::open_with(&name, &bytes, None, true)
+        {
+            *self = again;
+        }
         self.turkish = on;
+        locale::set_fill_lists(&mut self.session, on);
     }
 
     /// Enters what the person typed in cell (`row`, `col`) of the active sheet, read the
     /// Turkish way when that is on.
     pub fn set_input(&mut self, row: u32, col: u32, input: &str) -> Result<(), GridError> {
-        let input = if self.turkish { to_engine(input) } else { input.to_string() };
+        // A cell formatted as text keeps what was typed, as in Excel.
+        let as_text = {
+            let wb = self.wb();
+            let sh = wb.sheets.get(wb.active_sheet()).ok_or(GridError::NoSheet(wb.active_sheet() as u32))?;
+            wb.styles.get(sh.style_id(gridcraft_engine::cell(row, col))).num_fmt.as_str() == "@"
+        };
+        let input = if self.turkish && !as_text { to_engine(input) } else { input.to_string() };
         let params = serde_json::json!({ "cell": gridcraft_engine::cell(row, col).a1(), "input": input });
         self.execute("cell.set", &params.to_string()).map(|_| ())
     }
@@ -674,7 +717,7 @@ impl GridDoc {
                 f.count += 1;
                 continue;
             }
-            let label = if self.turkish && !blank && shows_number(wb, sh, cell) { number_display(&value) } else { value.clone() };
+            let label = if self.turkish && !blank { locale::shown(wb, sh, cell, value.clone()) } else { value.clone() };
             let selected = match &shown {
                 None => true,
                 Some((_, blanks)) if blank => *blanks,
@@ -901,7 +944,7 @@ impl GridDoc {
                 for c in 0..used.cols {
                     let cell = gridcraft_engine::cell(r, c);
                     let text = display::cell_text(wb, sh, cell);
-                    let shown = if self.turkish && shows_number(wb, sh, cell) { number_display(&text) } else { text };
+                    let shown = if self.turkish { locale::shown(wb, sh, cell, text) } else { text };
                     if !shown.is_empty() && find_folded(&search_fold(&shown), &needle).is_some() {
                         hits.push(CellHit { sheet: si as u32, row: r, col: c });
                     }
@@ -947,8 +990,9 @@ impl GridDoc {
     pub fn edit_text(&self, sheet: u32, row: u32, col: u32) -> Result<String, GridError> {
         let wb = self.wb();
         let sh = wb.sheets.get(sheet as usize).ok_or(GridError::NoSheet(sheet))?;
-        let text = display::edit_text(wb, sh, gridcraft_engine::cell(row, col));
-        Ok(if self.turkish { from_engine(&text) } else { text })
+        let cell = gridcraft_engine::cell(row, col);
+        let text = display::edit_text(wb, sh, cell);
+        Ok(if self.turkish { locale::edit_text(wb, sh, cell, text) } else { text })
     }
 
     /// Runs one GridCraft command by id with JSON parameters and returns its JSON result.
@@ -1019,6 +1063,7 @@ mod tests;
 #[cfg(test)]
 #[global_allocator]
 static ALLOC: mo_fuzz::CountingAlloc = mo_fuzz::CountingAlloc;
+mod locale;
 mod turkish;
 mod turkish_docs;
 mod xls_styles;
@@ -1051,5 +1096,7 @@ fn shows_number(wb: &Workbook, sh: &gridcraft_engine::model::Sheet, c: gridcraft
     let fmt = gridcraft_engine::numfmt::NumberFormat::parse_cached(wb.styles.get(sh.style_id(c)).num_fmt.as_str());
     !fmt.is_date() && !fmt.is_text()
 }
+#[cfg(test)]
+mod turkish_locale_tests;
 #[cfg(test)]
 mod turkish_text_tests;

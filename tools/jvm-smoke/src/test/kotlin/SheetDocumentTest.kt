@@ -86,6 +86,18 @@ class SheetDocumentTest {
     }
 
     @Test
+    fun turkishSemicolonCsvReadsAndSavesTheTurkishWay() {
+        val csv = "Tarih;Tutar\n05.03.2026;1.234,56\n".toByteArray()
+        SheetDocument.open("rapor.csv", csv, null).use { doc ->
+            doc.setTurkish(true)
+            assertEquals(listOf("05.03.2026", "1234,56"), doc.cellTexts(0u, 1u, 0u, 1u, 2u))
+            assertEquals("05.03.2026", doc.editText(0u, 1u, 0u))
+            val out = doc.saveTurkishCsv().toString(Charsets.UTF_8).removePrefix("\uFEFF")
+            assertEquals(listOf("Tarih;Tutar", "05.03.2026;1234,56"), out.lines().filter { it.isNotEmpty() })
+        }
+    }
+
+    @Test
     fun engineErrorsBecomeKotlinExceptions() {
         assertFailsWith<MoException.Open> { SheetDocument.open("bozuk.xlsx", byteArrayOf(1, 2, 3), null) }
         SheetDocument.blank().use { doc ->

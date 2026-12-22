@@ -54,7 +54,9 @@ const NAMES: &[(&str, &str)] = &[
     ("YERİNEKOY", "SUBSTITUTE"),
     ("BUL", "FIND"),
     ("MOD", "MOD"),
-    ("ÜS", "POWER"),
+    // POWER is KUVVET in Turkish Excel; ÜS is EXP.
+    ("KUVVET", "POWER"),
+    ("ÜS", "EXP"),
     ("PMT", "PMT"),
     ("DEVRE_FAİZORANI", "RATE"),
     ("ÇAPRAZARA", "XLOOKUP"),
@@ -110,6 +112,101 @@ const NAMES: &[(&str, &str)] = &[
     ("BD", "PV"),
     ("TAKSİT_SAYISI", "NPER"),
     ("FAİZTUTARI", "IPMT"),
+    // Dynamic arrays and lookup.
+    ("ÇAPRAZEŞLEŞTİR", "XMATCH"),
+    ("SIRALAÖLÇÜT", "SORTBY"),
+    ("SIRALI", "SEQUENCE"),
+    ("METİNBÖL", "TEXTSPLIT"),
+    ("ÖNCEKİMETİN", "TEXTBEFORE"),
+    ("SONRAKİMETİN", "TEXTAFTER"),
+    ("DEVRİK_DÖNÜŞÜM", "TRANSPOSE"),
+    ("ELEMAN", "CHOOSE"),
+    ("ADRES", "ADDRESS"),
+    ("ALANSAY", "AREAS"),
+    ("KÖPRÜ", "HYPERLINK"),
+    ("FORMÜLMETNİ", "FORMULATEXT"),
+    // Math.
+    ("ALTTOPLAM", "SUBTOTAL"),
+    ("TOPLAMA", "AGGREGATE"),
+    ("Pİ", "PI"),
+    ("KYUVARLA", "MROUND"),
+    ("NSAT", "TRUNC"),
+    ("ÇİFT", "EVEN"),
+    ("TEK", "ODD"),
+    ("İŞARET", "SIGN"),
+    ("ÇARPINIM", "FACT"),
+    ("KOMBİNASYON", "COMBIN"),
+    ("PERMÜTASYON", "PERMUT"),
+    ("OBEB", "GCD"),
+    ("OKEK", "LCM"),
+    ("BÖLÜM", "QUOTIENT"),
+    ("TOPKARE", "SUMSQ"),
+    ("ROMEN", "ROMAN"),
+    ("ARAP", "ARABIC"),
+    ("TABAN", "BASE"),
+    ("ONDALIK", "DECIMAL"),
+    ("RADYAN", "RADIANS"),
+    ("DERECE", "DEGREES"),
+    ("TAVANAYUVARLA.MATEMATİK", "CEILING.MATH"),
+    ("TABANAYUVARLA.MATEMATİK", "FLOOR.MATH"),
+    // Statistics.
+    ("RANK.EŞİT", "RANK.EQ"),
+    ("RANK.ORT", "RANK.AVG"),
+    ("STDSAPMA.S", "STDEV.S"),
+    ("STDSAPMA.P", "STDEV.P"),
+    ("STDSAPMAS", "STDEVP"),
+    ("ENÇOK_OLAN", "MODE"),
+    ("ENÇOK_OLAN.TEK", "MODE.SNGL"),
+    ("ORTALAMAA", "AVERAGEA"),
+    ("MAKA", "MAXA"),
+    ("MİNA", "MINA"),
+    ("KORELASYON", "CORREL"),
+    ("TAHMİN", "FORECAST"),
+    ("EĞİLİM", "TREND"),
+    ("YÜZDEBİRLİK", "PERCENTILE"),
+    ("DÖRTTEBİRLİK", "QUARTILE"),
+    // Text.
+    ("DAMGA", "CHAR"),
+    ("KOD", "CODE"),
+    ("SAYIDEĞERİ", "NUMBERVALUE"),
+    ("SAYIDÜZENLE", "FIXED"),
+    ("LİRA", "DOLLAR"),
+    // Information and logic.
+    ("EYOKSA", "ISNA"),
+    ("EHATA", "ISERR"),
+    ("EMANTIKSALSA", "ISLOGICAL"),
+    ("EMETİNDEĞİLSE", "ISNONTEXT"),
+    ("EREFSE", "ISREF"),
+    ("EFORMÜLSE", "ISFORMULA"),
+    ("ÇİFTMİ", "ISEVEN"),
+    ("TEKMİ", "ISODD"),
+    ("YOKSAY", "NA"),
+    ("TÜR", "TYPE"),
+    ("HÜCRE", "CELL"),
+    ("HATA.TİPİ", "ERROR.TYPE"),
+    ("ÖZELVEYA", "XOR"),
+    // Date and time.
+    ("YILORAN", "YEARFRAC"),
+    ("TARİHSAYISI", "DATEVALUE"),
+    ("ZAMANSAYISI", "TIMEVALUE"),
+    ("ISOHAFTASAY", "ISOWEEKNUM"),
+    ("TAMİŞGÜNÜ.ULUSL", "NETWORKDAYS.INTL"),
+    ("İŞGÜNÜ.ULUSL", "WORKDAY.INTL"),
+    ("GÜN360", "DAYS360"),
+    // Financial.
+    ("İÇ_VERİM_ORANI", "IRR"),
+    ("D_İÇ_VERİM_ORANI", "MIRR"),
+    ("AİÇVERİMORANI", "XIRR"),
+    ("ANBD", "XNPV"),
+    ("ANA_PARA_ÖDEMESİ", "PPMT"),
+    ("TOPÖDENENFAİZ", "CUMIPMT"),
+    ("TOPANAPARA", "CUMPRINC"),
+    ("DA", "SLN"),
+    ("AZALANBAKİYE", "DB"),
+    ("ÇİFTAZALANBAKİYE", "DDB"),
+    ("YAT", "SYD"),
+    ("ETKİN", "EFFECT"),
+    ("NOMİNAL", "NOMINAL"),
 ];
 
 /// What the common functions do, in Turkish, by English name; the others keep the engine's
@@ -286,7 +383,10 @@ pub fn function_docs(turkish: bool) -> Vec<FunctionDoc> {
     for &en in gridcraft_engine::calc::SPECIAL_FUNCTIONS {
         if gridcraft_functions::lookup(en).is_none() {
             let name = if turkish { turkish_name(en).unwrap_or(en) } else { en };
-            let description = turkish.then(|| DESCRIPTIONS.iter().find(|(e, _)| *e == en).map(|(_, d)| d.to_string())).flatten().unwrap_or_default();
+            let description = turkish
+                .then(|| DESCRIPTIONS.iter().chain(crate::turkish_docs::MORE_DESCRIPTIONS).find(|(e, _)| *e == en).map(|(_, d)| d.to_string()))
+                .flatten()
+                .unwrap_or_default();
             out.push(FunctionDoc { name: name.to_string(), signature: format!("{name}(…)"), description, category: "" });
         }
     }
@@ -334,20 +434,170 @@ fn turkish_name(en: &str) -> Option<&'static str> {
     NAMES.iter().chain(CONSTANTS).find(|(_, e)| *e == up).map(|(t, _)| *t)
 }
 
+/// Error values as Turkish Excel names them, and the English names the engine and files use.
+const ERRORS: &[(&str, &str)] = &[
+    ("#BÖL/0!", "#DIV/0!"),
+    ("#DEĞER!", "#VALUE!"),
+    ("#BAŞV!", "#REF!"),
+    ("#AD?", "#NAME?"),
+    ("#SAYI!", "#NUM!"),
+    ("#YOK", "#N/A"),
+    ("#BOŞ!", "#NULL!"),
+    ("#TAŞMA!", "#SPILL!"),
+];
+
+/// The Turkish name of an error the engine shows ("#N/A" → "#YOK"); None for any other text.
+pub(crate) fn error_display(text: &str) -> Option<&'static str> {
+    ERRORS.iter().find(|(_, e)| *e == text).map(|(t, _)| *t)
+}
+
+/// Months and weekdays as Turkish Excel continues them in a series, long and short.
+pub(crate) const FILL_LISTS: [&[&str]; 4] = [
+    &["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"],
+    &["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"],
+    &["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"],
+    &["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"],
+];
+
+/// The Turkish form of a date or time format the engine and Excel files use by default (the
+/// built-in short date, `d-mmm-yy`, `h:mm AM/PM`…), which Turkish Excel shows day first, with a
+/// 24-hour clock; None for any other format, which shows as its author wrote it.
+pub(crate) fn turkish_date_format(code: &str) -> Option<&'static str> {
+    Some(match code.to_ascii_lowercase().as_str() {
+        "m/d/yyyy" | "mm/dd/yyyy" | "m/d/yyyy;@" => "dd.mm.yyyy",
+        "m/d/yy" | "mm/dd/yy" | "mm-dd-yy" => "dd.mm.yy",
+        "d-mmm-yy" | "dd-mmm-yy" => "dd.mmm.yy",
+        "d-mmm" | "dd-mmm" => "dd.mmm",
+        "mmm-yy" => "mmm.yy",
+        "m/d/yyyy h:mm" | "m/d/yy h:mm" => "dd.mm.yyyy hh:mm",
+        "h:mm am/pm" => "hh:mm",
+        "h:mm:ss am/pm" => "hh:mm:ss",
+        _ => return None,
+    })
+}
+
+/// English month abbreviations in text the engine formatted, in Turkish ("05.Aug.26" →
+/// "05.Ağu.26").
+pub(crate) fn turkish_month_names(text: &str) -> String {
+    const EN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let mut out = String::with_capacity(text.len());
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut String| {
+        match EN.iter().position(|m| *m == word.as_str()) {
+            Some(i) => out.push_str(FILL_LISTS[1][i]),
+            None => out.push_str(word),
+        }
+        word.clear();
+    };
+    for c in text.chars() {
+        if c.is_ascii_alphabetic() {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
 /// What a person typed in Turkish style as the engine takes it: a formula with English names,
-/// `,` between arguments and decimal points, or a number with a decimal point. Text, dates
-/// ("31.10.2026") and anything else stay as typed.
+/// `,` between arguments and decimal points; a number with a decimal point; a date typed day
+/// first ("31.10.2026", "5/3/2026 14:30") month first; "DOĞRU", "#YOK" in English. Text and
+/// anything else stay as typed.
 pub fn to_engine(input: &str) -> String {
     if let Some(body) = input.strip_prefix('=') {
         return format!("={}", formula(body, true));
     }
-    number_to_engine(input).unwrap_or_else(|| input.to_string())
+    value_to_engine(input)
+}
+
+/// [`to_engine`] for a value, never a formula (a CSV field).
+pub(crate) fn value_to_engine(input: &str) -> String {
+    if input.starts_with('\'') {
+        return input.to_string();
+    }
+    let up = upper_tr(input.trim());
+    if let Some((_, en)) = ERRORS.iter().chain(CONSTANTS).find(|(t, _)| *t == up) {
+        return en.to_string();
+    }
+    if let Some(date) = date_to_engine(input) {
+        return date;
+    }
+    if let Some(n) = number_to_engine(input) {
+        return n;
+    }
+    // Dotted digits that are no day-first date ("1.2.3", a version or a code) the engine would
+    // read month first as one; they stay text, as typed.
+    if dotted_digits(split_time(input.trim()).0) {
+        return format!("'{input}");
+    }
+    input.to_string()
+}
+
+/// "a.b.c" with digits only.
+fn dotted_digits(t: &str) -> bool {
+    let parts: Vec<&str> = t.split('.').collect();
+    parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// A date and the time typed after it ("31.10.2026 14:30" → "31.10.2026", "14:30").
+fn split_time(t: &str) -> (&str, Option<&str>) {
+    match t.split_once(' ') {
+        Some((date, time)) => (date, Some(time.trim())),
+        None => (t, None),
+    }
+}
+
+/// A date typed day first with `.`, `/` or `-` ("05.03.2026", "1.3.26", "31/10/2026",
+/// "5/3", optionally with a time after it) as the engine reads it unambiguously, month first
+/// with a four-digit year ("3/5/2026"). None when it is no valid date that way (versions like
+/// "1.2.3", "32.01.2026", ISO dates, which the engine reads as they are).
+pub(crate) fn date_to_engine(input: &str) -> Option<String> {
+    let (date, time) = split_time(input.trim());
+    if let Some(t) = time
+        && (t.is_empty() || !t.contains(':') || !t.bytes().all(|b| b.is_ascii_digit() || b == b':' || b == b'.'))
+    {
+        return None;
+    }
+    let sep = date.chars().find(|c| matches!(c, '.' | '/' | '-'))?;
+    let parts: Vec<&str> = date.split(sep).collect();
+    if parts.iter().any(|p| p.is_empty() || p.len() > 4 || !p.bytes().all(|b| b.is_ascii_digit())) {
+        return None;
+    }
+    let num = |p: &str| p.parse::<i64>().ok();
+    let valid = |y: i64, m: i64, d: i64| {
+        (1..=12).contains(&m)
+            && (1900..=9999).contains(&y)
+            && d >= 1
+            && d <= i64::from(gridcraft_engine::core::date::days_in_month(y as i32, m as u32))
+    };
+    let tail = time.map(|t| format!(" {t}")).unwrap_or_default();
+    match parts[..] {
+        [d, m, y] if d.len() <= 2 && m.len() <= 2 && (y.len() == 2 || y.len() == 4) => {
+            let (d, m, mut y) = (num(d)?, num(m)?, num(y)?);
+            if y < 100 {
+                // As Excel: 00–29 are 2000–2029, 30–99 are 1930–1999.
+                y += if y < 30 { 2000 } else { 1900 };
+            }
+            valid(y, m, d).then(|| format!("{m}/{d}/{y}{tail}"))
+        }
+        // Day and month in the current year: not with dots, which write decimals ("12.5").
+        [d, m] if sep != '.' && time.is_none() && d.len() <= 2 && m.len() <= 2 => {
+            let (d, m) = (num(d)?, num(m)?);
+            valid(gridcraft_engine::core::parse::current_year(), m, d).then(|| format!("{m}/{d}"))
+        }
+        _ => None,
+    }
 }
 
 /// What the engine stores, shown for editing in Turkish style.
 pub fn from_engine(stored: &str) -> String {
     if let Some(body) = stored.strip_prefix('=') {
         return format!("={}", formula(body, false));
+    }
+    if let Some((t, _)) = ERRORS.iter().chain(CONSTANTS).find(|(_, e)| *e == stored) {
+        return t.to_string();
     }
     let number = stored.strip_suffix('%').unwrap_or(stored);
     if !number.is_empty() && number.parse::<f64>().is_ok() && !number.contains(['e', 'E']) {
@@ -431,6 +681,20 @@ fn formula(body: &str, to_english: bool) -> String {
             }
             continue;
         }
+        if c == '#' {
+            // An error value: #YOK ↔ #N/A.
+            let rest: String = chars[i..chars.len().min(i + 8)].iter().collect();
+            let rest_up = upper_tr(&rest);
+            let found = ERRORS.iter().find_map(|(t, e)| {
+                let (from, to) = if to_english { (*t, *e) } else { (*e, *t) };
+                rest_up.starts_with(from).then_some((from.chars().count(), to))
+            });
+            if let Some((len, to)) = found {
+                out.push_str(to);
+                i += len;
+                continue;
+            }
+        }
         if c.is_alphabetic() || c == '_' {
             let start = i;
             while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_' || chars[i] == '.') {
@@ -508,8 +772,12 @@ mod tests {
         assert_eq!(to_engine("-%5"), "-5%");
         assert_eq!(to_engine("%"), "%");
         assert_eq!(to_engine("%abc"), "%abc");
-        // Dates and text are not numbers.
-        assert_eq!(to_engine("31.10.2026"), "31.10.2026");
+        // Dates are not numbers; typed day first, they go to the engine month first.
+        assert_eq!(to_engine("31.10.2026"), "10/31/2026");
+        assert_eq!(to_engine("1.2.3"), "'1.2.3");
+        assert_eq!(to_engine("DOĞRU"), "TRUE");
+        assert_eq!(to_engine("#yok"), "#N/A");
+        assert_eq!(from_engine("#DIV/0!"), "#BÖL/0!");
         assert_eq!(to_engine("12.5"), "12.5");
         assert_eq!(to_engine("Ankara, Çankaya"), "Ankara, Çankaya");
         assert_eq!(from_engine("1250.5"), "1250,5");
@@ -560,6 +828,20 @@ mod tests {
         }
         let en = function_docs(false);
         assert!(en.iter().any(|d| d.name == "VLOOKUP" && d.signature.contains(", ")));
+        // So are the functions the evaluator implements itself.
+        assert!(docs.iter().filter(|d| d.category.is_empty()).all(|d| !d.description.is_empty()), "special function without a description");
+        assert!(docs.iter().any(|d| d.name == "ALTTOPLAM" && d.description.contains("ara toplam")));
+        // A Turkish name never stands for a different English function, and each is listed once.
+        for (tr, en) in NAMES {
+            assert!(tr == en || !gridcraft_engine::calc::is_known_function(tr), "{tr} is also an English function");
+            assert_eq!(NAMES.iter().filter(|(t, _)| t == tr).count(), 1, "{tr}");
+            assert_eq!(NAMES.iter().filter(|(_, e)| e == en).count(), 1, "{en}");
+        }
+        // Error names both ways.
+        for (tr, en) in ERRORS {
+            assert_eq!(to_engine(&format!("=EĞERHATA(1/0;{tr})")), format!("=IFERROR(1/0,{en})"));
+            assert_eq!(from_engine(&format!("=IFERROR(1/0,{en})")), format!("=EĞERHATA(1/0;{tr})"));
+        }
     }
 
     #[test]
