@@ -201,4 +201,20 @@ class SheetGridInputTest {
         assertNull(parseLineSize("abc", rows = false))
         assertNull(parseLineSize("", rows = false))
     }
+
+    @Test
+    fun theFieldOverACellStaysOnScreen() {
+        // The cells lie between 100 and 1000. Room to spare: the field is right over its cell.
+        assertEquals(300, editorStart(300, 200, 100, 1000))
+        // A cell running off the right edge: the field moves left until its end shows.
+        assertEquals(600, editorStart(900, 400, 100, 1000))
+        // As wide as the room: it starts at the row numbers wherever the sheet is panned.
+        assertEquals(100, editorStart(300, 900, 100, 1000))
+        assertEquals(100, editorStart(-2500, 900, 100, 1000))
+        // Panned far to the right of the cell, or far to its left: still in sight.
+        assertEquals(100, editorStart(-2500, 200, 100, 1000))
+        assertEquals(800, editorStart(5000, 200, 100, 1000))
+        // No room at all (a tiny window): from the start, never before it.
+        assertEquals(100, editorStart(300, 1200, 100, 1000))
+    }
 }

@@ -322,3 +322,10 @@ internal fun selectionBox(row: Int, col: Int, endRow: Int, endCol: Int, merges: 
     }
     return intArrayOf(r0, c0, r1, c1)
 }
+
+/**
+ * Where the field typed in over a cell begins along one axis: at the cell ([cell]), moved just
+ * enough that all [size] pixels of it lie between [from] and [to]. A cell panned out of view, or
+ * one larger than the screen, still leaves the whole field, and so the cursor, in sight.
+ */
+internal fun editorStart(cell: Int, size: Int, from: Int, to: Int): Int = minOf(cell, to - size).coerceAtLeast(from)

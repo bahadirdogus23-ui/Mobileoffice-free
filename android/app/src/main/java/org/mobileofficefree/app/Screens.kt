@@ -584,6 +584,15 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                                 value = formula,
                                 onValue = { formula = it },
                                 onFocus = { formulaFocused = it },
+                                onTab = { back ->
+                                    vm.commitCell(formula.text)
+                                    cellEditing = false
+                                    // Tab moves right, past a merged cell; Shift+Tab left.
+                                    val merged = state.merges.firstOrNull { it[0] == state.selectedRow && it[1] == state.selectedCol }
+                                    val beside = if (back) (state.selectedCol - 1).coerceAtLeast(0) else (merged?.get(3) ?: state.selectedCol) + 1
+                                    val next = state.merges.firstOrNull { state.selectedRow in it[0]..it[2] && beside in it[1]..it[3] }
+                                    vm.selectCell(next?.get(0) ?: state.selectedRow, next?.get(1) ?: beside)
+                                },
                                 onDone = {
                                     vm.commitCell(formula.text)
                                     cellEditing = false
@@ -1904,20 +1913,41 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     FilterChip(selected = selected, onClick = onClick, label = { Text(label) })
 }
 
-/** The field laid over a cell being typed in: opens the keyboard at once, Enter finishes. */
+/**
+ * The field laid over a cell being typed in: opens the keyboard at once, Enter finishes and
+ * Alt+Enter starts a new line. Long text wraps, so all of it and the cursor can be reached.
+ */
 @Composable
-private fun CellEditor(value: TextFieldValue, onValue: (TextFieldValue) -> Unit, onFocus: (Boolean) -> Unit, onDone: () -> Unit, modifier: Modifier) {
+private fun CellEditor(
+    value: TextFieldValue,
+    onValue: (TextFieldValue) -> Unit,
+    onFocus: (Boolean) -> Unit,
+    onTab: (back: Boolean) -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier,
+) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     BasicTextField(
         value = value,
         onValueChange = onValue,
-        singleLine = true,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.Black),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
         modifier = modifier
+            .onPreviewKeyEvent { e ->
+                if ((e.key == Key.Enter || e.key == Key.NumPadEnter) && !e.isAltPressed && !e.isShiftPressed) {
+                    if (e.type == KeyEventType.KeyDown) onDone()
+                    true
+                } else if (e.key == Key.Tab) {
+                    // A field of several lines would take it as a character.
+                    if (e.type == KeyEventType.KeyDown) onTab(e.isShiftPressed)
+                    true
+                } else {
+                    false
+                }
+            }
             .shadow(6.dp, RoundedCornerShape(4.dp))
             .background(Color.White, RoundedCornerShape(4.dp))
             .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))

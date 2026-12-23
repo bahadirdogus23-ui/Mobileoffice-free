@@ -58,9 +58,7 @@ import androidx.compose.ui.unit.sp
 import org.mobileofficefree.engine.CellLook
 import kotlin.math.max
 import kotlin.math.roundToInt
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import kotlin.math.min
@@ -279,12 +277,12 @@ internal fun SheetGrid(
         if (col >= fc) {
             val x0 = (columnAxis.start(col) - columnAxis.start(fc)) * k
             val x1 = (columnAxis.start(col + 1) - columnAxis.start(fc)) * k
-            if (x0 < offsetX || x1 > offsetX + roomW) offsetX = max(0f, x0 - roomW / 3)
+            if (x0 < offsetX || x1 > offsetX + roomW) offsetX = max(0f, x0 - min(roomW / 3, max(0f, roomW - (x1 - x0))))
         }
         if (row >= fr) {
             val y0 = (rowAxis.start(row) - rowAxis.start(fr)) * k
             val y1 = (rowAxis.start(row + 1) - rowAxis.start(fr)) * k
-            if (y0 < offsetY || y1 > offsetY + roomH) offsetY = max(0f, y0 - roomH / 3)
+            if (y0 < offsetY || y1 > offsetY + roomH) offsetY = max(0f, y0 - min(roomH / 3, max(0f, roomH - (y1 - y0))))
         }
     }
     /** Brings the selected cell into view, keeping a little margin around it. */
@@ -1185,7 +1183,9 @@ internal fun SheetGrid(
             }
         }
     }
-    // Typing in the cell: a field laid exactly over it (at least a comfortable size).
+    // Typing in the cell: a field over it, at least a comfortable size. It never leaves the screen,
+    // however wide the cell is or wherever the sheet is panned: it grows with the text to the
+    // screen's width, then wraps and grows down, and past that scrolls to the cursor by itself.
     if (cellEditor != null) {
         val k = unit * scale
         val frozenW = columnAxis.start(fc) * k
@@ -1199,9 +1199,21 @@ internal fun SheetGrid(
         val w = max((columnAxis.start(lastCol + 1) - columnAxis.start(selectedCol)) * k, with(density) { 120.dp.toPx() })
         val h = max((rowAxis.start(lastRow + 1) - rowAxis.start(selectedRow)) * k, with(density) { 40.dp.toPx() })
         cellEditor(
-            Modifier
-                .offset { IntOffset(max(x, rowHeader).roundToInt(), max(y, colHeader).roundToInt()) }
-                .size(with(density) { w.toDp() }, with(density) { h.toDp() }),
+            Modifier.layout { measurable, constraints ->
+                val left = rowHeader.roundToInt()
+                val top = colHeader.roundToInt()
+                val roomW = max(1, constraints.maxWidth - left)
+                val roomH = max(1, constraints.maxHeight - top)
+                val field = measurable.measure(
+                    Constraints(minWidth = min(w.roundToInt(), roomW), maxWidth = roomW, minHeight = min(h.roundToInt(), roomH), maxHeight = roomH),
+                )
+                layout(field.width, field.height) {
+                    field.place(
+                        editorStart(x.roundToInt(), field.width, left, constraints.maxWidth),
+                        editorStart(y.roundToInt(), field.height, top, constraints.maxHeight),
+                    )
+                }
+            },
         )
     }
     }

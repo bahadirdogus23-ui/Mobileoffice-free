@@ -208,6 +208,10 @@
 #   - share-sheet: mo-feat-share.xlsx (a copy of the save pass's mo-save-xlsx.xlsx) opened
 #     unchanged; its ⋮ menu must have "Share" (FAIL when the menu opened without it) and no
 #     question may come up (WARN); then the chooser checks (.xlsx type).
+#   - cell-long (after share-sheet): the same workbook, F2 on the selected cell and a long text
+#     typed: the field over the cell must wrap to stay on the screen, also after the sheet is
+#     panned sideways (FAIL if it is one line high: the cursor at its end cannot be reached).
+#     Nothing is entered or saved.
 # Upward drags and sideways swipes only (a downward swipe from the top opens the shade); the
 # keyboard is closed only with hide_keyboard. A step that does not happen prints the labels on
 # screen, the window in front, the keyboard and `logcat -d` for the app's tags into the job log
@@ -4511,6 +4515,68 @@ feat_share_sheet() {
     feat_set "$SH_RESULT" "$SH_DETAIL"
 }
 
+# cell_field_box STEP: "x1 y1 x2 y2" of the field typed in over a cell: the text field holding
+# LONG_CELL_TEXT's first word that is not the formula bar's. Status 1 if there is none.
+cell_field_box() {
+    ui_dump "$OUT/$1.window.xml" || return 1
+    python3 - "$OUT/$1.window.xml" "${LONG_CELL_TEXT%% *}" "${FORMULA_BAR_LABELS[@]}" << 'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+path, word, bars = sys.argv[1], sys.argv[2], sys.argv[3:]
+try:
+    nodes = ET.parse(path).getroot().iter("node")
+except (ET.ParseError, OSError):
+    sys.exit(1)
+for node in nodes:
+    desc = node.get("content-desc") or ""
+    if node.get("class", "").endswith("EditText") and word in (node.get("text") or "") and not any(b in desc for b in bars):
+        print(" ".join(re.findall(r"-?\d+", node.get("bounds", ""))))
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# Step cell-long: a text longer than the screen is wide, typed in the cell itself, stays in sight.
+LONG_CELL_TEXT="Smokelong text typed into one cell that is much wider than the screen of a phone so that it has to wrap and the cursor at its very end stays in sight"
+FORMULA_BAR_LABELS=("Formula bar" "Formül çubuğu")
+feat_cell_long() {
+    local step=$1 name=$SHARE_XLSX_FILE when box w h dpi low x1 y1 x2 y2
+    if [ -z "$(sh_adb "ls $FEAT_DEVICE_DIR/$name" 2> /dev/null | tr -d '\r')" ]; then
+        feat_set SKIP "no $name in $FEAT_DEVICE_DIR (copied from $SHARE_XLSX_SOURCE)"
+        return 0
+    fi
+    feat_open "$step" "$name" "$XLSX_MIME" || return 0
+    sh_adb input keyevent KEYCODE_F2 || true
+    sleep 2
+    sh_adb input text "${LONG_CELL_TEXT// /%s}" || true
+    sleep 2
+    w=$(screen_width)
+    h=$(screen_height)
+    dpi=$(sh_adb wm density 2> /dev/null | tr -d '\r' | grep -oE '[0-9]+' | tail -n 1 || true)
+    dpi=${dpi:-420}
+    for when in typed panned; do
+        if ! box=$(cell_field_box "$step"); then
+            feat_set WARN "no field over the cell with the typed text ($when)"
+            return 0
+        fi
+        screenshot "$step-$when"
+        read -r x1 y1 x2 y2 <<< "$box"
+        # The dump cuts bounds at the screen's edge, so a field running off it shows in its height:
+        # this many characters take several lines on a phone, one line means the rest is off screen.
+        low=$(((y2 - y1) * 160 / dpi))
+        if [ "$low" -lt 60 ]; then
+            feat_set FAIL "the field over the cell does not wrap ($when: $box, $low dp high on a ${w}x$h screen): its end is off the screen"
+            return 0
+        fi
+        # Sideways, near the grid's foot (above the keyboard, below the field).
+        [ "$when" = panned ] || sh_adb input touchscreen swipe $((w * 85 / 100)) $((y2 + 60)) $((w * 25 / 100)) $((y2 + 60)) 500 || true
+        sleep 1
+    done
+    feat_set OK "F2, ${#LONG_CELL_TEXT} characters: the field over the cell wraps ($low dp high) and is still at $box after panning"
+}
+
 # Deletes what the pass put in shared storage (its samples, the petition and the workbook it made)
 # and MediaStore's rows for them, so the store screenshots' home list does not show them.
 features_cleanup() {
@@ -4554,6 +4620,7 @@ features_pass() {
     feat_step share-home feat_share_home
     feat_step share-word feat_share_word
     feat_step share-sheet feat_share_sheet
+    feat_step cell-long feat_cell_long
     feat_step template feat_template
     feat_step pdf-measure feat_measure
     feat_step xlsx-export feat_xlsx
@@ -4654,7 +4721,7 @@ finish() {
                 "*share-home*, *share-word*, *share-sheet*: \"Share\" from the home list's row menu, from a Word document with an" \
                 "unsaved edit (\"Save and share\" must write the file) and from a workbook's ⋮ menu; the system's chooser must come up" \
                 "with the file's own type and a read grant on the app's copy under share/ (\`dumpsys activity activities\` / \`permissions\`)," \
-                "and Back must close it." \
+                "and Back must close it. *cell-long*: a long text typed in a cell must wrap on the screen." \
                 "Non-fatal: problems are warnings (WARN/SKIP, diagnostics in the job log); only a crash or a sharing regression" \
                 "(no chooser, a wildcard type, the original address shared, no question before sharing unsaved edits) fails the run." \
                 "Pass: $(((${FEATURES_ENDED:-$(date +%s)} - ${FEATURES_STARTED:-$(date +%s)}) / 60)) min."
