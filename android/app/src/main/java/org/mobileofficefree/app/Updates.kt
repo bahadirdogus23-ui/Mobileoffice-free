@@ -542,6 +542,7 @@ object UpdateController {
     }
 
     fun cancel() {
+        if (work?.isActive == true) Diagnostics.event("Güncelleme: kişi durdurdu")
         work?.cancel()
         work = null
         phase = UpdatePhase.Idle
@@ -630,6 +631,8 @@ object UpdateController {
                         else -> UpdateProblem.DownloadFailed(failure.message ?: failure.javaClass.simpleName)
                     }
                     Log.i(UPDATE_LOG_TAG, "update stopped: $problem")
+                    // So a report also says why an update ended before the installer opened.
+                    Diagnostics.event("Güncelleme: kurulumdan önce durdu · ${failure.javaClass.simpleName}: ${failure.message.orEmpty().take(200)}")
                 }
                 // On success the installer takes over: the system asks to confirm, then replaces the app.
             }
