@@ -1,0 +1,30 @@
+name: İndirme sayacı
+
+# Keeps the running total of the APK downloads in a draft release that only people who can push
+# see (scripts/download_counts.py, ADR-0009). ci.yml also runs the script right before it replaces
+# the files. It must never print a figure: this repository's logs are public.
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: indirme-sayaci
+
+jobs:
+  count:
+    name: Update the private download counter
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/download_counts.py
+          sparse-checkout-cone-mode: false
+      - run: python3 scripts/download_counts.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

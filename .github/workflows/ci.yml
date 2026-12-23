@@ -294,6 +294,7 @@ jobs:
           path: src
           sparse-checkout: |
             scripts/make_version_json.py
+            scripts/download_counts.py
             fastlane/metadata/android
             docs/degisiklikler.json
           sparse-checkout-cone-mode: false
@@ -313,14 +314,18 @@ jobs:
           mv app-universal-debug.apk MobileOffice-Free-hepsi-bir-arada.apk
           # The release build as Google Play will ship it (minified), to test before uploading.
           mv release/apk/release/app-arm64-v8a-release.apk MobileOffice-Free-yayin-denemesi.apk
-          apks=(MobileOffice-Free*.apk)
+          # The same files once more under the names the app's own update downloads, so the
+          # download counter tells updates from people's downloads (ADR-0009).
+          cp MobileOffice-Free.apk guncelleme-arm64-v8a.apk
+          cp MobileOffice-Free-eski-32bit.apk guncelleme-armeabi-v7a.apk
+          apks=(MobileOffice-Free*.apk guncelleme-*.apk)
           notes="Otomatik test sürümü 0.1.0-dev.${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7}, ${GITHUB_REF_NAME}).
           Bu bir geliştirme sürümüdür; hata içerebilir. Kurmak için telefonda bilinmeyen kaynaklardan
           yüklemeye izin verin. Sonraki test sürümleri bunun üzerine kurulur.
 
           Hangi dosya? Çoğu telefon için MobileOffice-Free.apk (64 bit ARM). Kurulmazsa eski telefonlar
           için MobileOffice-Free-eski-32bit.apk, emin değilseniz MobileOffice-Free-hepsi-bir-arada.apk.
-          Gerekli: Android 8.0 veya üstü.
+          "guncelleme-" ile başlayan dosyaları uygulama kendisi kullanır. Gerekli: Android 8.0 veya üstü.
 
           Automatic test build; it may have bugs."
           # What the app's update check reads; the same version as build.gradle.kts gives the APKs.
@@ -334,8 +339,8 @@ jobs:
               --notes tr=src/fastlane/metadata/android/tr/changelogs/default.txt \
               --notes en=src/fastlane/metadata/android/en-US/changelogs/default.txt \
               --out version.json \
-              MobileOffice-Free.apk:debug:arm64-v8a \
-              MobileOffice-Free-eski-32bit.apk:debug:armeabi-v7a \
+              guncelleme-arm64-v8a.apk:debug:arm64-v8a \
+              guncelleme-armeabi-v7a.apk:debug:armeabi-v7a \
               MobileOffice-Free-x86_64.apk:debug:x86_64 \
               MobileOffice-Free-hepsi-bir-arada.apk:debug:universal \
               MobileOffice-Free-yayin-denemesi.apk:release:arm64-v8a; then
@@ -350,6 +355,9 @@ jobs:
           $notes"
           fi
           if gh release view "$TAG" > /dev/null 2>&1; then
+            # The files' download counts go with them: added to the private total first.
+            python3 src/scripts/download_counts.py ||
+              echo "::warning title=Download counter::not updated; the downloads since its last run are not counted"
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null
             # The old version.json would name the old files' hashes while the new ones upload.
             gh release delete-asset "$TAG" version.json --yes > /dev/null 2>&1 || true
