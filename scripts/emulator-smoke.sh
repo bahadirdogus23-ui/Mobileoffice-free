@@ -4516,31 +4516,34 @@ feat_share_sheet() {
 }
 
 # cell_field_box STEP: "x1 y1 x2 y2" of the field typed in over a cell: the text field holding
-# LONG_CELL_TEXT's first word that is not the formula bar's. Status 1 if there is none.
+# LONG_CELL_TEXT's first word that is not the formula bar's. The formula bar shows the same text
+# and Compose does not put its name on the text field's own node, so it is told by its place: it is
+# above the grid. Status 1 if there is no second field.
 cell_field_box() {
     ui_dump "$OUT/$1.window.xml" || return 1
-    python3 - "$OUT/$1.window.xml" "${LONG_CELL_TEXT%% *}" "${FORMULA_BAR_LABELS[@]}" << 'PY'
+    python3 - "$OUT/$1.window.xml" "${LONG_CELL_TEXT%% *}" << 'PY'
 import re
 import sys
 import xml.etree.ElementTree as ET
 
-path, word, bars = sys.argv[1], sys.argv[2], sys.argv[3:]
+path, word = sys.argv[1:]
 try:
     nodes = ET.parse(path).getroot().iter("node")
 except (ET.ParseError, OSError):
     sys.exit(1)
-for node in nodes:
-    desc = node.get("content-desc") or ""
-    if node.get("class", "").endswith("EditText") and word in (node.get("text") or "") and not any(b in desc for b in bars):
-        print(" ".join(re.findall(r"-?\d+", node.get("bounds", ""))))
-        sys.exit(0)
-sys.exit(1)
+boxes = [
+    [int(n) for n in re.findall(r"-?\d+", node.get("bounds", ""))]
+    for node in nodes
+    if node.get("class", "").endswith("EditText") and word in (node.get("text") or "")
+]
+if len(boxes) < 2:
+    sys.exit(1)
+print(*max(boxes, key=lambda b: b[1]))
 PY
 }
 
 # Step cell-long: a text longer than the screen is wide, typed in the cell itself, stays in sight.
 LONG_CELL_TEXT="Smokelong text typed into one cell that is much wider than the screen of a phone so that it has to wrap and the cursor at its very end stays in sight"
-FORMULA_BAR_LABELS=("Formula bar" "Formül çubuğu")
 feat_cell_long() {
     local step=$1 name=$SHARE_XLSX_FILE when box w h dpi low x1 y1 x2 y2
     if [ -z "$(sh_adb "ls $FEAT_DEVICE_DIR/$name" 2> /dev/null | tr -d '\r')" ]; then
@@ -4570,8 +4573,8 @@ feat_cell_long() {
             feat_set FAIL "the field over the cell does not wrap ($when: $box, $low dp high on a ${w}x$h screen): its end is off the screen"
             return 0
         fi
-        # Sideways, near the grid's foot (above the keyboard, below the field).
-        [ "$when" = panned ] || sh_adb input touchscreen swipe $((w * 85 / 100)) $((y2 + 60)) $((w * 25 / 100)) $((y2 + 60)) 500 || true
+        # Sideways, just below the field (further down is the keyboard).
+        [ "$when" = panned ] || sh_adb input touchscreen swipe $((w * 85 / 100)) $((y2 + 15)) $((w * 25 / 100)) $((y2 + 15)) 500 || true
         sleep 1
     done
     feat_set OK "F2, ${#LONG_CELL_TEXT} characters: the field over the cell wraps ($low dp high) and is still at $box after panning"
