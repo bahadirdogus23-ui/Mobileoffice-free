@@ -85,10 +85,10 @@ UDF'in parçaları ve e-imza bilgisi yeni belgeye geçer.
 - **Yazma** (`udf/write.rs`): her parça çözümlenmiş yazı tipi/boyut/biçimiyle `<content>`, sekme `<tab>`, resim bir
   boşluk üzerinde `<image>`; sekme durakları `TabSet`, listeler (dosyanın kendi türü ve `ListId`'si; uygulamada
   yapılan madde işaretli liste `BULLET_TYPE_ELLIPSE`, "1." numaralı liste `NUMBER_TYPE_NUMBER_DOT`, `ListId` dosyanın
-  listelerininkinden büyük); satırlar `rowName="rowN" rowType="dataRow"`; satır/sütun/sayfa sonu paragrafı böler (sayfa sonu `<page-break/>`). Asıl dosyanın zip
+  listelerininkinden büyük); satırlar `rowName="rowN" rowType="dataRow"`; satır/sütun/sayfa sonu paragrafı böler (sayfa sonu `<page-break>` içinde bir satır sonu). Asıl dosyanın zip
   girdileri aynı sırayla ham kopyalanır, `content.xml` yerinde yeniden yazılır; `sign.sgn` (e-imza) eski metni
   imzaladığı için **bırakılır** ve bu kaydetmeden önce söylenir. `<template>` öznitelikleri, `<properties>` (kenar
-  boşlukları güncellenerek), `<styles>` korunur; üst/alt bilgi öğeleri metinleri gövdeden sonra eklenip ofsetleri
+  boşlukları güncellenerek), `<styles>` korunur; üst/alt bilgi öğeleri, üst bilginin metni gövdeden önce, alt bilgininki sonra olmak üzere ofsetleri
   taşınarak aynen yazılır. CDATA içindeki `]]>` bölünür; geçersiz öznitelik adları yazılmaz.
 - **Kaydetmeden önce uyarı**: `WordDocument.saveLosses(name)` (UDF için; diğer biçimlerde boş) belgede UDF'in
   tutamayacaklarını verir: UDF türü olmayan listeler (Romen rakamı, harf, çok düzeyli…), orta nokta dolgulu sekme,
@@ -108,8 +108,16 @@ UDF'in parçaları ve e-imza bilgisi yeni belgeye geçer.
   girdileri ve üst/alt bilgi metni aynı kalır; ortaya yazı ekleme, kalın aç/kapat ve sona paragraf ekleme sonrası
   dokunulmayan her paragraf aynı kalır. Hiçbir öğenin göstermediği metin (`Other`) ve okunamayan `TabSet`
   (`Formatting`) bildirilir.
+- **2026-12-24, UYAP editörünün davranışına göre düzeltilenler** (kaynak: açık kaynaklı `feelere/uyap-udf`,
+  `mtalhayasar/Adalex-RichTextToUDF` ve `saidsurucu/UDF-Toolkit` projelerinin gerçek UYAP dosyaları ve editör üzerindeki
+  gözlemleri; kod alınmadı): boş `<page-break/>` editörde sayfayı kesmez, içine bir satır sonu yazılır; yalnız tam sayı
+  punto okunur ("10.5" ve "14.0" 12 punto çizilir), boyut yuvarlanır ve `Formatting` olarak bildirilir; `Hanging` (asılı
+  girinti) okunur ve yazılır; `paperOrientation` Java `PageFormat`'tır (0 yatay, 1 dikey, 2 ters yatay); belge stilinin
+  paragraf öznitelikleri (`SpaceAbove`…) okunur, belgede sıfırsa açıkça sıfır yazılır; `resolver` parça ve paragrafta
+  izlenir; dosyada stil adı yoksa `<elements>`'e eklenmez; resmin altındaki karakter U+FFFC'dir; üst bilgi metni gövdeden
+  önce gelir. Form alanları (`<field>`, `<data>`) hâlâ düz metne döner ve `Other` olarak bildirilir.
 - **Kalan / doğrulanmamış**: gerçek UYAP örneği depoda yok; biçim okuyucu ve kamuya açık bilgiyle sentetik örneklerden
-  çıkarıldı. UYAP Doküman Editörü'nün yazılan dosyayı açtığı cihazda denenmedi. `page-break` öğe adı, `columnSpans`
+  çıkarıldı. UYAP Doküman Editörü'nün yazılan dosyayı açtığı cihazda denenmedi. `columnSpans`
   biriminin punto sayılması ve resim genişliğinin punto sayılması okuyucunun varsayımlarıdır. Tablo sütun oranları tam
   sayıya yuvarlanır (ilk yazımda ±1 punto). `TabSet` biçimi, liste öznitelik adları ve `ListLevel`'in 1'den başlaması da
   varsayımdır (`ListLevel="0"` ilk düzey okunur, `1` yazılır). `borderCell`/`borderNone` dışındaki kenarlık değerleri ve

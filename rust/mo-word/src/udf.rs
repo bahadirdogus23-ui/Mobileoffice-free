@@ -129,8 +129,10 @@ pub fn read(bytes: &[u8]) -> Result<Udf, String> {
     let styles: Vec<&El> = t.kid("styles").map(|s| s.kids.iter().filter(|k| k.name == "style").collect()).unwrap_or_default();
     let base = styles.iter().find(|st| st.attr("name") == Some(resolver)).copied();
     let mut normal_chr = CharProps { font: Some("Times New Roman".into()), size: Some(12.0), ..CharProps::default() };
+    let mut normal_para = ParaProps::default();
     if let Some(b) = base {
         apply_char(b, &mut normal_chr);
+        apply_para(b, &mut normal_para);
     }
     doc.styles.default_chr.lang = Some("tr-TR".into());
     if let Some(normal) = doc.styles.get_mut("Normal") {
@@ -138,6 +140,8 @@ pub fn read(bytes: &[u8]) -> Result<Udf, String> {
         normal.para.space_before = Some(0.0);
         normal.para.space_after = Some(0.0);
         normal.para.line_spacing = Some(LineSpacing::Multiple(1.0));
+        // The style may say otherwise (`SpaceAbove="2.0"`).
+        normal.para.overlay(&normal_para);
         normal.chr.overlay(&normal_chr);
     }
     let text_width = (page.page_w - page.margin_left - page.margin_right).max(72.0);
@@ -287,8 +291,8 @@ fn page_of(t: &El) -> SectionProps {
                 *slot = v;
             }
         }
-        // paperOrientation 1 is portrait, 2 landscape (UYAP editor's own numbering).
-        if pf.attr("paperOrientation").map(str::trim) == Some("2") {
+        // Java's PageFormat: 0 is landscape, 1 portrait, 2 landscape turned the other way.
+        if matches!(pf.attr("paperOrientation").map(str::trim), Some("0" | "2")) {
             page.landscape = true;
             std::mem::swap(&mut page.page_w, &mut page.page_h);
         }
@@ -361,6 +365,13 @@ fn apply_para(el: &El, p: &mut ParaProps) {
         if let Some(v) = el.num(attr) {
             *slot = Some(v.clamp(min, MAX_LENGTH));
         }
+    }
+    // UYAP's hanging indent: the first line starts at LeftIndent, the others this much further in.
+    if let Some(h) = el.num("Hanging") {
+        let h = h.clamp(0.0, MAX_LENGTH);
+        // An element without its own LeftIndent hangs from its style's, read into `p` before.
+        p.indent_left = Some(p.indent_left.unwrap_or(0.0) + h);
+        p.indent_first = Some(p.indent_first.unwrap_or(0.0) - h);
     }
     if let Some(ls) = el.num("LineSpacing") {
         // UYAP stores extra spacing as a fraction (0.5 = one and a half lines).
@@ -464,9 +475,11 @@ impl UdfList {
             }
         } else if k.contains("ROMAN") {
             ListKind::LowerRoman
-        } else if k.contains("LETTER") && k.contains("PAR") {
+        } else if k.contains("CHAR_BIG") {
+            ListKind::UpperLetter
+        } else if (k.contains("LETTER") || k.contains("CHAR")) && k.contains("PAR") {
             ListKind::LowerLetter
-        } else if k.contains("LETTER") {
+        } else if k.contains("LETTER") || k.contains("CHAR") {
             ListKind::LowerLetterDot
         } else if k.contains("PAR") {
             ListKind::NumberedParen
@@ -504,7 +517,7 @@ struct Builder<'a> {
     lists: Vec<(UdfList, u32)>,
 }
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
     fn blocks(&mut self, els: &[El], width: f32, tables: usize) -> Blocks {
         let mut out = Blocks::new();
         for el in els {
@@ -524,8 +537,19 @@ impl Builder<'_> {
         out
     }
 
+    /// The style `el` names in `resolver`, when it is not the document's own.
+    fn style(&self, el: &El) -> Option<&'a El> {
+        let name = el.attr("resolver").filter(|r| *r != self.default)?;
+        self.styles.iter().find(|s| s.attr("name") == Some(name)).copied()
+    }
+
     fn paragraph(&mut self, p: &El) -> Paragraph {
         let mut para = Paragraph::new();
+        // The paragraph's own style (when it names one other than the document's) comes first.
+        let own_style = self.style(p);
+        if let Some(st) = own_style {
+            apply_para(st, &mut para.props);
+        }
         apply_para(p, &mut para.props);
         if std::mem::take(&mut self.page_break) {
             para.props.page_break_before = Some(true);
@@ -535,18 +559,19 @@ impl Builder<'_> {
         {
             para.props.numbering = Some(NumRef { num, level: UdfList::level(p) });
         }
-        // The paragraph's own style (when it names one other than the document's) and its
-        // character attributes are the base of its runs.
+        // That style and the paragraph's character attributes are the base of its runs.
         let mut base = CharProps::default();
-        if let Some(name) = p.attr("resolver").filter(|r| *r != self.default)
-            && let Some(st) = self.styles.iter().find(|s| s.attr("name") == Some(name))
-        {
+        if let Some(st) = own_style {
             apply_char(st, &mut base);
         }
         apply_char(p, &mut base);
         let mut mark: Option<CharProps> = None;
         for r in &p.kids {
             let mut props = base.clone();
+            // A run can name a style of its own (`resolver`).
+            if let Some(st) = self.style(r) {
+                apply_char(st, &mut props);
+            }
             apply_char(r, &mut props);
             if r.name == "image" {
                 if let Some(obj) = self.image(r) {

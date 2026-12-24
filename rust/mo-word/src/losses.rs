@@ -418,6 +418,7 @@ const UDF_PARA: &[&str] = &[
     "SpaceAbove",
     "SpaceBelow",
     "LineSpacing",
+    "Hanging",
     "resolver",
     "TabSet",
     "Bulleted",
@@ -444,12 +445,12 @@ fn udf_elements(els: &[crate::udf::El], out: &mut Vec<Loss>, depth: usize) {
                 for run in &el.kids {
                     match run.name.as_str() {
                         "content" | "tab" | "space" => {
-                            if !known(run, &["startOffset", "length"]) {
+                            if !known(run, &["startOffset", "length", "resolver"]) {
                                 out.push(Loss::Formatting);
                             }
                         }
                         "image" => {
-                            if !known(run, &["imageData", "width", "height", "startOffset", "length"]) {
+                            if !known(run, &["imageData", "width", "height", "startOffset", "length", "resolver"]) {
                                 out.push(Loss::Formatting);
                             }
                             let data: String = run.attr("imageData").unwrap_or("").chars().filter(|c| !c.is_ascii_whitespace()).collect();

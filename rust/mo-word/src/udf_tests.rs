@@ -260,7 +260,7 @@ fn paragraph_and_character_formatting_tables_pictures_and_the_page() {
     assert!(out.contains("<style name=\"hvl-default\" family=\"Times New Roman\" size=\"12\" description=\"Gövde\" />"), "{out}");
     assert!(out.contains("paperOrientation=\"2\""), "{out}");
     assert!(out.contains("border=\"borderNone\"") && out.contains("columnSpans=\"") && out.contains("<cell colspan=\"2\" >"), "{out}");
-    assert!(out.contains("<page-break />"), "{out}");
+    assert!(out.contains("<page-break><content startOffset="), "{out}");
     assert!(out.contains(&format!("imageData=\"{PNG}\"")), "{out}");
     let units: Vec<u16> = out.split("<![CDATA[").nth(1).unwrap().split("]]>").next().unwrap().encode_utf16().collect();
     let header = out.split("<header>").nth(1).unwrap();
@@ -383,4 +383,38 @@ fn damaged_udf_files_that_open_also_save_and_open_again() {
         let again = WordDoc::open("a.udf", &saved, None).expect("a saved UDF opens");
         assert_eq!(again.page_texts().concat().replace(['\n', ' '], ""), doc.page_texts().concat().replace(['\n', ' '], ""));
     }
+}
+
+/// What UYAP's editor is known to do with a file, each case as its files have it.
+#[test]
+fn a_udf_is_written_the_way_uyaps_editor_takes_it() {
+    let text = "KONU\tuzun değer\nBoşluksuz\nStilli\n";
+    let file = |elements: &str, body: &str| {
+        udf_file(&format!(
+            "<template format_id=\"1.8\"><content><![CDATA[{text}]]></content><properties><pageFormat mediaSizeName=\"1\" leftMargin=\"56.7\" rightMargin=\"56.7\" topMargin=\"56.7\" bottomMargin=\"56.7\" paperOrientation=\"0\"/></properties><{elements}>{body}</elements><styles><style name=\"hvl-default\" family=\"Times New Roman\" size=\"12\" bold=\"true\" SpaceAbove=\"2.0\" SpaceBelow=\"2.0\"/><style name=\"edf_1\" family=\"Arial\" size=\"9\" italic=\"true\"/></styles></template>"
+        ))
+    };
+    let body = "<paragraph LeftIndent=\"0.0\" Hanging=\"130.4\" TabSet=\"130.4:0:0\"><content startOffset=\"0\" length=\"16\" size=\"10.5\"/></paragraph><paragraph SpaceAbove=\"0.0\" SpaceBelow=\"0.0\"><content startOffset=\"16\" length=\"10\" bold=\"false\"/></paragraph><paragraph><content startOffset=\"26\" length=\"7\" resolver=\"edf_1\"/></paragraph>";
+    let doc = WordDoc::open("a.udf", &file("elements", body), None).unwrap();
+    assert!(doc.losses().is_empty(), "{:?}", doc.losses());
+    // A size the editor would show as 12 is rounded, and said so.
+    assert_eq!(doc.save_losses("a.udf"), vec![Loss::Formatting]);
+    let s = summary(doc.doc());
+    // The hanging indent, the style's spacing and boldness, a run's own style, the page on its side.
+    assert!(s[0].starts_with("¶ Left 130.4 0.0 -130.4 2.0 2.0"), "{s:?}");
+    assert!(s[1].starts_with("¶ Left 0.0 0.0 0.0 0.0 0.0") && s[1].contains("b=false"), "{s:?}");
+    assert!(s[2].contains("\"Stilli\" Arial 9 b=true i=true"), "{s:?}");
+    assert!(s.last().unwrap().starts_with("page 842×595 true"), "{s:?}");
+    let saved = doc.export("a.udf").unwrap();
+    let out = String::from_utf8(entry(&saved, "content.xml")).unwrap();
+    assert!(out.contains("<elements >"), "no style named where the file names none: {out}");
+    assert!(out.contains("LeftIndent=\"0.0\"") || !out.contains("LeftIndent"), "{out}");
+    assert!(out.contains("Hanging=\"130.4\"") && !out.contains("FirstLineIndent"), "{out}");
+    assert!(out.contains("TabSet=\"130.4:0:0\"") && !out.contains("10.5"), "{out}");
+    assert!(out.contains("SpaceAbove=\"0.0\" SpaceBelow=\"0.0\"") && out.contains("bold=\"false\""), "{out}");
+    assert!(out.contains("paperOrientation=\"0\""), "{out}");
+    // Read again it looks the same, but for the rounded size.
+    let again = summary(WordDoc::open("a.udf", &saved, None).unwrap().doc());
+    assert_eq!(again[1..], s[1..]);
+    assert!(again[0].starts_with("¶ Left 130.4 0.0 -130.4 2.0 2.0"), "{again:?}");
 }

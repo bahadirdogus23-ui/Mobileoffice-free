@@ -1,4 +1,7 @@
 [
+  {"at": "2026-12-24T12:23:52Z", "kind": "düzeltme",
+   "tr": "Kaydettiğiniz UDF dosyaları UYAP Doküman Editörü'ne daha uygun yazılıyor: sayfa sonları, asılı girintiler, paragraf boşlukları, yatay sayfa ve yazı boyutları korunuyor. UYAP küsuratlı yazı boyutunu tanımadığı için 10,5 gibi boyutlar tam sayıya yuvarlanır ve bu kaydetmeden önce size söylenir.",
+   "en": "The UDF files you save are written closer to what UYAP's document editor expects: page breaks, hanging indents, paragraph spacing, landscape pages and font sizes are kept. UYAP does not take fractional font sizes, so a size such as 10.5 is rounded to a whole number, and you are told before saving."},
   {"at": "2026-12-23T08:48:09Z", "kind": "düzeltme",
    "tr": "Excel'de hücrenin içine uzun bir yazı yazarken yazı artık ekrandan taşmıyor: yazı kutusu ekrana sığıyor, alt satıra geçerek büyüyor ve imleç hep görünüyor. Alt+Enter hücrede yeni satır açar.",
    "en": "Long text typed in a spreadsheet cell no longer runs off the screen: the box fits the screen, wraps onto new lines as it grows, and the cursor stays in sight. Alt+Enter starts a new line in the cell."},
