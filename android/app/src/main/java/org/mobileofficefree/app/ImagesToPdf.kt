@@ -1,5 +1,6 @@
 package org.mobileofficefree.app
 
+import android.content.ContentResolver
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,8 +61,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
-import org.mobileofficefree.engine.NamedFile
-import org.mobileofficefree.engine.imagesToPdf
+import org.mobileofficefree.engine.FileBytes
+import org.mobileofficefree.engine.picturesToPdfFile
 
 /**
  * "Pictures to PDF": pick pictures, choose A4 pages or the pictures' own size, save the new PDF
@@ -84,18 +85,14 @@ fun rememberImagesToPdf(onOpen: (Uri) -> Unit): () -> Unit {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val resolver = context.contentResolver
-                    val files = images.map { uri ->
-                        val name = runCatching { FileInfo.of(resolver, uri).name }.getOrDefault("resim")
-                        NamedFile(name, resolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no data"))
-                    }
-                    val pdf = imagesToPdf(files, fitA4)
-                    resolver.openOutputStream(dest, "wt")?.use { it.write(pdf) } ?: error("cannot write")
+                    val names = images.map { runCatching { FileInfo.of(resolver, it).name }.getOrDefault("resim") }
+                    writePicturesPdf(resolver, dest, names, fitA4) { resolver.wholeFile(images[it]) }
                 }
             }
             working = false
             result.fold(
                 onSuccess = { onOpen(dest) },
-                onFailure = { Toast.makeText(context, resources.getString(R.string.save_failed, it.message ?: ""), Toast.LENGTH_LONG).show() },
+                onFailure = { Toast.makeText(context, resources.getString(R.string.save_failed, saveProblem(context, it)), Toast.LENGTH_LONG).show() },
             )
         }
     }
@@ -152,6 +149,22 @@ fun rememberImagesToPdf(onOpen: (Uri) -> Unit): () -> Unit {
         )
     }
     return { if (!working) pick.launch(arrayOf("image/*")) }
+}
+
+/**
+ * A PDF of pictures ([names], each given by [read]), one per page, written into the new file [dest].
+ * Phone photos are up to tens of megabytes each: all of them together never fit the Java heap.
+ */
+internal fun writePicturesPdf(resolver: ContentResolver, dest: Uri, names: List<String>, fitA4: Boolean, read: (Int) -> FileBytes) {
+    val files = ArrayList<FileBytes>(names.size)
+    try {
+        for (i in names.indices) files += read(i)
+        picturesToPdfFile(names, files, fitA4).use { pdf ->
+            resolver.openOutputStream(dest, "wt")?.use(pdf::writeTo) ?: error("cannot write")
+        }
+    } finally {
+        files.forEach { it.close() }
+    }
 }
 
 /** [list] with the item at [from] moved to [to]. */

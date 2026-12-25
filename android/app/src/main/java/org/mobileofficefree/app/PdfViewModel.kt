@@ -21,6 +21,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.SecureRandom
+import org.mobileofficefree.engine.FileBytes
 import org.mobileofficefree.engine.FormFieldKind
 import org.mobileofficefree.engine.MoException
 import org.mobileofficefree.engine.PdfDocument
@@ -58,10 +59,10 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     /** Whether what the engine repaired on opening has been told. Engine thread only. */
     private var repairsTold = false
 
-    /** The opened file's size in bytes (-1: unknown), for [recoveryBytes]. */
+    /** The opened file's size in bytes (-1: unknown), for [recoveryFile]. */
     @Volatile private var openedSize = -1L
 
-    /** The size of the latest preview of the edits (about what saving makes), for [recoveryBytes]. Engine thread only. */
+    /** The size of the latest preview of the edits (about what saving makes), for [recoveryFile]. Engine thread only. */
     private var editedSize = 0L
 
     var edited by mutableStateOf(false)
@@ -768,7 +769,10 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
             if (state?.uri != opened.uri || loading) return@launch
             val completed = result ?: return@launch
             // The engine's edit is still unsaved if rebuilding its preview fails.
-            if (applied) edited = true
+            if (applied) {
+                edited = true
+                changed()
+            }
             completed.fold(
                 onSuccess = {
                     edited = true
@@ -823,41 +827,42 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     /**
      * The edited document as the engine would save it, kept in the app's private recovery folder
      * (see [RecoveryStore]; the opened file is never written). Pending black-out marks stay marks
-     * in the copy, as they do in the document. A copy passes through the Java heap, so documents
-     * larger than [MAX_RECOVERY_BYTES] (opened or as edited) get none: that memory would risk the
-     * edits themselves. Engine thread.
+     * in the copy, as they do in the document. The engine holds the document twice while it makes
+     * the copy, so those larger than [MAX_RECOVERY_BYTES] (opened or as edited) get none: running
+     * out of memory would risk the edits themselves. Engine thread.
      */
-    override fun recoveryBytes(): Pair<String, ByteArray>? {
+    override fun recoveryFile(): Pair<String, FileBytes>? {
         val doc = editor ?: return null
         if (openedSize > MAX_RECOVERY_BYTES || editedSize > MAX_RECOVERY_BYTES) return null
-        return "recovery.pdf" to doc.save()
+        return "recovery.pdf" to doc.saveFile()
     }
 
     /**
-     * Opens the recovery copy [bytes] as the document being edited. The opened file stays the
+     * Opens the recovery copy [file] as the document being edited. The opened file stays the
      * source ([source], the state's URI): it is still never written, the person saves to a new
      * file as after any edit, and the recovery copy keeps its key. Engine thread.
      */
-    override fun restoreFrom(name: String, bytes: ByteArray): List<Pair<Float, Float>> {
+    override fun restoreFrom(name: String, file: File): List<Pair<Float, Float>> {
         check(source != null) { "no document" }
         val app = getApplication<Application>()
+        fun copy(pass: String?) = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { PdfDocument.openFd(it.fd, pass) }
         // The copy is saved encrypted when the document was: with the password it opened with.
         val next = try {
-            PdfDocument.open(bytes, filePassword)
+            copy(filePassword)
         } catch (e: MoException.WrongPassword) {
             if (filePassword == null) throw e
-            PdfDocument.open(bytes, null)
+            copy(null)
         }
         try {
             if (next.pageCount() == 0u) error(app.getString(R.string.pdf_no_pages))
             // A new cache file: the renderer still has the previous one open.
             val dir = File(app.cacheDir, "pdf-edit").apply { mkdirs() }
-            val file = File(dir, "edit-${++editCount}.pdf")
-            writeShown(file, next)
+            val shown = File(dir, "edit-${++editCount}.pdf")
+            writeShown(shown, next)
             // From here on the document is no longer the opened file (sharing and printing know).
             sourceRevision++
             previewCurrent = false
-            editedSize = file.length()
+            editedSize = shown.length()
             closeRenderer()
             editor?.close()
             editor = next
@@ -871,18 +876,18 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
                 clearSelection()
                 formFields = null
             }
-            dir.listFiles()?.filter { it != file }?.forEach { it.delete() }
+            dir.listFiles()?.filter { it != shown }?.forEach { it.delete() }
             isProtected = next.isProtected()
             restricted = next.isRestricted()
             redactionMarks = next.redactionMarks().toInt()
-            return openRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).also { previewCurrent = true }
+            return openRenderer(ParcelFileDescriptor.open(shown, ParcelFileDescriptor.MODE_READ_ONLY)).also { previewCurrent = true }
         } catch (e: Throwable) {
             if (editor !== next) next.close()
             throw e
         }
     }
 
-    override fun load(uri: Uri, name: String): List<Pair<Float, Float>> {
+    override fun load(uri: Uri, name: String, size: Long): List<Pair<Float, Float>> {
         source = uri
         isProtected = false
         restricted = false
@@ -1007,10 +1012,10 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
 
     override val exportFormats = PDF_EXPORT_FORMATS
 
-    override fun export(ext: String, name: String): ByteArray {
+    override fun export(ext: String, name: String): FileBytes {
         requireAppliedRedactions(editor())
         return when (ext) {
-            "txt" -> pageTexts().joinToString("\n\n").toByteArray(Charsets.UTF_8)
+            "txt" -> pageTexts().joinToString("\n\n").toByteArray(Charsets.UTF_8).wholeFile()
             "zip" -> {
                 check(previewCurrent) { getApplication<Application>().getString(R.string.pdf_preview_changed) }
                 pagesAsJpegs(name.substringBeforeLast('.'))
@@ -1020,23 +1025,29 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     }
 
     /** Every page drawn at [EXPORT_DPI] as a JPEG, in a ZIP (one picture per page). */
-    private fun pagesAsJpegs(stem: String): ByteArray {
+    private fun pagesAsJpegs(stem: String): FileBytes {
         val sizes = state?.pages ?: error("no document")
-        val out = java.io.ByteArrayOutputStream()
-        java.util.zip.ZipOutputStream(out).use { zip ->
-            sizes.forEachIndexed { i, (w, _) ->
-                val px = (w * EXPORT_DPI / 72f).toInt().coerceIn(16, MAX_EXPORT_SIDE)
-                val bmp = renderPage(i, px, false) ?: return@forEachIndexed
-                try {
-                    zip.putNextEntry(java.util.zip.ZipEntry("%s-%03d.jpg".format(java.util.Locale.ROOT, stem, i + 1)))
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 88, zip)
-                    zip.closeEntry()
-                } finally {
-                    bmp.recycle()
+        // A picture of every page of a long document is more than the Java heap may hold.
+        val out = FileBytes(0UL)
+        try {
+            java.util.zip.ZipOutputStream(out.output()).use { zip ->
+                sizes.forEachIndexed { i, (w, _) ->
+                    val px = (w * EXPORT_DPI / 72f).toInt().coerceIn(16, MAX_EXPORT_SIDE)
+                    val bmp = renderPage(i, px, false) ?: return@forEachIndexed
+                    try {
+                        zip.putNextEntry(java.util.zip.ZipEntry("%s-%03d.jpg".format(java.util.Locale.ROOT, stem, i + 1)))
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 88, zip)
+                        zip.closeEntry()
+                    } finally {
+                        bmp.recycle()
+                    }
                 }
             }
+        } catch (e: Throwable) {
+            out.close()
+            throw e
         }
-        return out.toByteArray()
+        return out
     }
 
     override fun pageText(index: Int): String = editor().pageText(index.toUInt())
@@ -1138,8 +1149,8 @@ private const val MAX_MATCHES = 2_000
 private const val EXPORT_DPI = 150f
 private const val MAX_EXPORT_SIDE = 3_000
 
-/** PDFs up to this size (opened or as edited) get recovery copies; see [PdfViewModel.recoveryBytes]. */
-private const val MAX_RECOVERY_BYTES = 40L * 1024 * 1024
+/** PDFs up to this size (opened or as edited) get recovery copies; see [PdfViewModel.recoveryFile]. */
+private const val MAX_RECOVERY_BYTES = 300L * 1024 * 1024
 
 /** Files up to this size are checked for annotations to show, and for repairs, when opened. */
 private const val MAX_ANNOTATED_BYTES = 40L * 1024 * 1024
@@ -1153,12 +1164,12 @@ private const val PDF_MIME = "application/pdf"
 private const val OUT_DIR = "pdf-out"
 private const val COPY_BUFFER = 256 * 1024
 
-/** Whether this, or what caused it, is the Java heap running out. */
+/** Whether this, or what caused it, is memory running out (the Java heap's, or the engine's for a file). */
 internal fun Throwable.isOutOfMemory(): Boolean {
     var e: Throwable? = this
     var depth = 0
     while (e != null && depth < 8) {
-        if (e is OutOfMemoryError) return true
+        if (e is OutOfMemoryError || e is MoException.TooLarge) return true
         e = e.cause
         depth++
     }

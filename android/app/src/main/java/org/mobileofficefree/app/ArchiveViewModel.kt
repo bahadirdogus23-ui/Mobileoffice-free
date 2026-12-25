@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.mobileofficefree.engine.sevenZipExtractFile
 
 /** Where unpacked archive files live, and the provider that hands them to the viewers. */
 object ArchiveFiles {
@@ -107,9 +108,15 @@ class ArchiveViewModel(app: Application) : AndroidViewModel(app) {
                     val seven = s.sevenZip
                     val file = File(dir, ArchiveReader.safeName(entry.name)).takeIf { it.exists() }
                         ?: if (seven != null) {
-                            val bytes = org.mobileofficefree.engine.sevenZipExtract(seven.path, entry.path, ArchiveReader.MAX_ENTRY_BYTES.toULong())
                             dir.mkdirs()
-                            File(dir, ArchiveReader.safeName(entry.name)).apply { writeBytes(bytes) }
+                            val unpacked = File(dir, ArchiveReader.safeName(entry.name))
+                            // Beside it first: one cut short (no room) must not be taken for the entry later.
+                            val part = File(dir, "bado-part")
+                            sevenZipExtractFile(seven.path, entry.path, ArchiveReader.MAX_ENTRY_BYTES.toULong()).use { bytes ->
+                                part.outputStream().use(bytes::writeTo)
+                            }
+                            check(part.renameTo(unpacked)) { "cannot write" }
+                            unpacked
                         } else {
                             ArchiveReader.extract({ context.contentResolver.openInputStream(s.uri) ?: error("no data") }, s.charset, entry.index, dir)
                         }
@@ -137,7 +144,7 @@ class ArchiveViewModel(app: Application) : AndroidViewModel(app) {
             result.fold(
                 onSuccess = { savedFile = SavedFile.at(context, dest, entry.name, Share.mimeFromName(entry.name)) },
                 onFailure = {
-                    val why = context.getString(R.string.save_failed, it.message ?: it.javaClass.simpleName)
+                    val why = context.getString(R.string.save_failed, saveProblem(context, it))
                     android.widget.Toast.makeText(context, why, android.widget.Toast.LENGTH_LONG).show()
                 },
             )

@@ -630,7 +630,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                 }
             },
         )
-        if (pdf?.busy == true || tiff?.busy == true) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (pdf?.busy == true || tiff?.busy == true || vm.slowWork.on) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (showSearch) {
             DocumentFindBar(
                 query = vm.query,

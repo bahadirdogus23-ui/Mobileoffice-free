@@ -44,7 +44,10 @@ internal object CadMemory {
 
     private val BINARY_SENTINEL = "AutoCAD Binary DXF\r\n".toByteArray(Charsets.US_ASCII)
 
-    /** The format the engine will read [bytes] as (the same test the engine makes). */
+    /** How much of a file's start tells its [format]. */
+    val HEAD_BYTES: UInt = 64u
+
+    /** The format the engine will read a file starting with [bytes] as (the same test the engine makes). */
     fun format(bytes: ByteArray): CadFormat = when {
         isDwg(bytes) -> CadFormat.DWG
         startsWith(bytes, BINARY_SENTINEL) -> CadFormat.BINARY_DXF

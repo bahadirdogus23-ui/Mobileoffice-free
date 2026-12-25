@@ -12,6 +12,7 @@
     <string name="save_failed_backup_kept">The file as it was before saving is kept in the app; you can put it back.</string>
     <string name="backup_title">Saving did not finish</string>
     <string name="backup_body">Writing “%1$s” stopped partway, so that file may now be incomplete. The app kept a copy of it as it was before saving, and your changes are still open here.</string>
+    <string name="backup_body_app_ended">The app closed while “%1$s” was being written, so that file may now be incomplete. The app kept a copy of it as it was before saving.</string>
     <string name="backup_restore">Put the original back</string>
     <string name="backup_save_elsewhere">Save the original elsewhere…</string>
     <string name="backup_restored">The original is back in place.</string>
@@ -787,11 +788,10 @@
     <string name="a11y_scan_photo">Page photo: drag its corners onto the paper\'s corners</string>
     <string name="a11y_signature_n">Saved signature %1$d</string>
     <string name="a11y_signature_pad">Signature area: draw with your finger</string>
-    <string name="cad_memory_title">Drawing may be too large</string>
-    <string name="cad_memory_body">“%1$s” is probably too large for this phone\'s free memory. Opening it may need about %2$s; about %3$s is free now. If memory runs out, Android closes the app while the drawing opens.</string>
-    <string name="cad_memory_recovery">Before opening, a recovery copy of your other open documents\' unsaved changes is made.</string>
-    <string name="cad_memory_open_anyway">Open anyway</string>
-    <string name="cad_memory_cancel">Cancel</string>
+    <string name="memory_title">File may be too large</string>
+    <string name="memory_body">“%1$s” is probably too large for this phone\'s free memory. Opening it may need about %2$s; about %3$s is free now. If memory runs out, Android closes the app while the file opens. Closing other apps may make room.</string>
+    <string name="memory_recovery">Before opening, a recovery copy of your other open documents\' unsaved changes is made.</string>
+    <string name="memory_open_anyway">Open anyway</string>
     <!-- Home list: file management (rename, copy, delete, details). -->
     <string name="file_open">Open</string>
     <string name="file_rename">Rename</string>
@@ -1504,6 +1504,9 @@
     <string name="open_problem_denied">the app may not read the file. Pick it again with “Open”.</string>
     <string name="open_problem_memory">the file does not fit in this phone\'s memory.</string>
     <string name="open_problem_password">the file is password-protected.</string>
+    <string name="save_problem_memory">not enough free memory on the phone. Close other apps and try again.</string>
+    <string name="save_problem_no_space">not enough free space. Make room, or save somewhere else.</string>
+    <string name="save_problem_denied">the app may not write this file. Save it somewhere else.</string>
     <string name="locked_title">This file is password-protected</string>
     <string name="locked_body">Enter the password to open it.</string>
     <string name="locked_body_named">Enter the password to open “%1$s”.</string>

@@ -79,8 +79,6 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.mobileofficefree.engine.NamedFile
-import org.mobileofficefree.engine.imagesToPdf
 
 /** One photographed page: the photo, a small copy to edit on, where the page is and its look. */
 private data class ScanPage(
@@ -176,9 +174,7 @@ private fun ScanDialog(onClose: () -> Unit, onOpen: (Uri) -> Unit) {
         scope.launch {
             val result = withContext(Dispatchers.Default) {
                 runCatching {
-                    val files = all.mapIndexed { i, p -> NamedFile("sayfa-${i + 1}.jpg", finished(p)) }
-                    val pdf = imagesToPdf(files, true)
-                    context.contentResolver.openOutputStream(dest, "wt")?.use { it.write(pdf) } ?: error("cannot write")
+                    writePicturesPdf(context.contentResolver, dest, all.indices.map { "sayfa-${it + 1}.jpg" }, fitA4 = true) { finished(all[it]).wholeFile() }
                 }
             }
             working = false
@@ -187,7 +183,7 @@ private fun ScanDialog(onClose: () -> Unit, onOpen: (Uri) -> Unit) {
                     close()
                     onOpen(dest)
                 },
-                onFailure = { Toast.makeText(context, resources.getString(R.string.save_failed, it.message ?: ""), Toast.LENGTH_LONG).show() },
+                onFailure = { Toast.makeText(context, resources.getString(R.string.save_failed, saveProblem(context, it)), Toast.LENGTH_LONG).show() },
             )
         }
     }

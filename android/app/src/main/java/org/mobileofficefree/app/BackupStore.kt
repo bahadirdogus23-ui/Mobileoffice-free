@@ -68,7 +68,13 @@ internal fun copyAtMost(input: InputStream, output: OutputStream, limit: Long): 
  * kept original is then the whole file as it was, and is not replaced by what the failed write
  * left behind). No Android types, so it is tested on the JVM.
  */
-internal class BackupStore(private val dir: File, private val maxOneBytes: Long = MAX_ONE_BYTES) {
+internal class BackupStore(
+    private val dir: File,
+    /** The largest original kept at all; null: half the room there is, as the file itself may grow. */
+    private val maxOneBytes: Long? = null,
+    /** An original larger than this goes as soon as the write over it has worked. */
+    private val maxStayingBytes: Long = MAX_STAYING_BYTES,
+) {
     /** A kept original: the file holding it and when it was made. */
     class Backup(val key: String, val file: File, val madeAt: Long)
 
@@ -76,20 +82,24 @@ internal class BackupStore(private val dir: File, private val maxOneBytes: Long 
 
     private fun failedMarker(key: String) = File(dir, "$key.failed")
 
+    /** There while a write over the file of [key] is under way; it holds the file's address. */
+    private fun writingMarker(key: String) = File(dir, "$key.writing")
+
     /** The original kept under [key], if any. */
     fun current(key: String): Backup? {
         val file = folder(key).listFiles()?.firstOrNull { it.isFile && it.length() > 0 } ?: return null
         return Backup(key, file, file.lastModified())
     }
 
-    /** Whether a write over the file of [key] failed and was not followed by one that worked. */
-    fun failed(key: String): Boolean = failedMarker(key).isFile
+    /** Whether a write over the file of [key] failed (or never ended) and was not followed by one that worked. */
+    fun failed(key: String): Boolean = failedMarker(key).isFile || writingMarker(key).isFile
 
     /**
      * Keeps what [open] reads (the file about to be written over, named [name]) under [key], and
      * returns it. Null when there is nothing to keep (no such file yet, or empty) or it cannot be
-     * kept (larger than the limit, the app's storage full). While a failed write is marked, the
-     * original kept before it stays and is returned instead.
+     * kept (larger than the limit, the phone's storage nearly full). One larger than
+     * [maxStayingBytes] is kept only until the write has worked ([clearFailed]). While a failed
+     * write is marked, the original kept before it stays and is returned instead.
      */
     fun keep(key: String, name: String, now: Long, open: () -> InputStream?): Backup? {
         if (failed(key)) current(key)?.let { return it }
@@ -97,7 +107,7 @@ internal class BackupStore(private val dir: File, private val maxOneBytes: Long 
         dir.mkdirs()
         val tmp = File(dir, "$key.tmp")
         val copied = try {
-            open()?.use { input -> tmp.outputStream().use { copyAtMost(input, it, maxOneBytes) } } ?: 0L
+            open()?.use { input -> tmp.outputStream().use { copyAtMost(input, it, maxOneBytes ?: (dir.usableSpace / 2)) } } ?: 0L
         } catch (e: Exception) {
             tmp.delete()
             throw e
@@ -121,14 +131,44 @@ internal class BackupStore(private val dir: File, private val maxOneBytes: Long 
         return Backup(key, target, now)
     }
 
+    /** A write over the file of [key], at the address [dest], begins: that empties it until it is written whole. */
+    fun markWriting(key: String, dest: String) {
+        runCatching { writingMarker(key).writeText(dest) }
+    }
+
+    /** The write [markWriting] announced did not get as far as touching the file. */
+    fun notWritten(key: String) {
+        writingMarker(key).delete()
+    }
+
     /** A write over the file of [key] failed: its kept original stays as it is until one works. */
     fun markFailed(key: String) {
         runCatching { failedMarker(key).writeText("failed") }
+        writingMarker(key).delete()
     }
 
-    /** A write over the file of [key] worked (or the original was put back): the mark goes, the copy stays a while. */
+    /**
+     * A write over the file of [key] worked (or the original was put back): the marks go. The copy
+     * stays a while, except a large one: the storage is the person's.
+     */
     fun clearFailed(key: String) {
         failedMarker(key).delete()
+        writingMarker(key).delete()
+        if ((current(key)?.file?.length() ?: 0L) > maxStayingBytes) folder(key).deleteRecursively()
+    }
+
+    /**
+     * A file whose write never ended, because the app did: its address and its kept original (the
+     * latest, when there are several). From here on it counts as a write that failed, so it is told once.
+     */
+    fun takeInterrupted(): Pair<String, Backup>? {
+        val cut = dir.listFiles { f -> f.name.endsWith(".writing") }.orEmpty().mapNotNull { marker ->
+            val key = marker.name.removeSuffix(".writing")
+            val dest = runCatching { marker.readText() }.getOrDefault("")
+            markFailed(key)
+            current(key)?.takeIf { dest.isNotEmpty() }?.let { dest to it }
+        }
+        return cut.maxByOrNull { it.second.madeAt }
     }
 
     /** Drops what [backupsToPrune] says, except [except] (about to be replaced anyway). */
@@ -140,12 +180,13 @@ internal class BackupStore(private val dir: File, private val maxOneBytes: Long 
         for (key in backupsToPrune(entries, now)) {
             folder(key).deleteRecursively()
             failedMarker(key).delete()
+            writingMarker(key).delete()
         }
     }
 
     companion object {
-        /** A file larger than this is written over without a kept original (the app's storage is not the person's). */
-        const val MAX_ONE_BYTES = 100L * 1024 * 1024
+        /** Originals up to this size stay a while after a write that worked (the storage is the person's). */
+        const val MAX_STAYING_BYTES = 100L * 1024 * 1024
 
         /** All kept originals together (those of failed writes aside). */
         const val MAX_TOTAL_BYTES = 300L * 1024 * 1024

@@ -185,7 +185,8 @@ fun OcrDialog(name: String, source: suspend () -> Bitmap?, onDone: () -> Unit) {
         val t = text ?: return@rememberLauncherForActivityResult
         if (dest != null) scope.launch {
             val ok = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openOutputStream(dest, "wt")?.use { it.write(t.toByteArray()) } ?: error("cannot write") } }
-            Toast.makeText(context, if (ok.isSuccess) resources.getString(R.string.saved) else resources.getString(R.string.save_failed, ok.exceptionOrNull()?.message ?: ""), Toast.LENGTH_SHORT).show()
+            val said = ok.fold(onSuccess = { resources.getString(R.string.saved) }, onFailure = { resources.getString(R.string.save_failed, saveProblem(context, it)) })
+            Toast.makeText(context, said, Toast.LENGTH_SHORT).show()
         }
     }
     AlertDialog(

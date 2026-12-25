@@ -12,6 +12,7 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.security.MessageDigest
+import org.mobileofficefree.engine.FileBytes
 
 /** Logcat tag of the originals kept before saving (kept, write failed, put back). */
 internal const val BACKUP_LOG_TAG = "BadoBackup"
@@ -38,6 +39,11 @@ object SafeSave {
         writeStream(context, dest, name) { it.write(bytes) }
     }
 
+    /** Writes [file], which is not in the Java heap (see [FileBytes]), as the whole file at [dest]. */
+    fun write(context: Context, dest: Uri, name: String, file: FileBytes) {
+        writeStream(context, dest, name, file::writeTo)
+    }
+
     /** Writes what [block] puts into the stream as the whole file at [dest], keeping its original first. */
     fun writeStream(context: Context, dest: Uri, name: String, block: (OutputStream) -> Unit) {
         guarded(context, dest, name) { opened ->
@@ -57,7 +63,7 @@ object SafeSave {
     fun <T> guarded(context: Context, dest: Uri, name: String, write: (opened: () -> Unit) -> T): T {
         val store = OriginalBackups.store(context)
         val key = OriginalBackups.key(dest)
-        // No original kept (a new file, too large, the app's storage full) is no reason not to save:
+        // No original kept (a new file, the phone's storage full) is no reason not to save:
         // the write goes on as it did before there were backups.
         val backup = try {
             store.keep(key, name, System.currentTimeMillis()) { context.contentResolver.openInputStream(dest) }
@@ -67,10 +73,16 @@ object SafeSave {
         }
         if (backup != null) Log.i(BACKUP_LOG_TAG, "original kept: $name, ${backup.file.length()} bytes")
         var touched = false
+        // Android may end the app while it writes: the next start then offers the original.
+        if (backup != null) store.markWriting(key, dest.toString())
         val result = try {
             write { touched = true }
         } catch (e: Throwable) {
-            if (backup == null || !touched) throw e
+            if (backup == null) throw e
+            if (!touched) {
+                store.notWritten(key)
+                throw e
+            }
             store.markFailed(key)
             Log.w(BACKUP_LOG_TAG, "write failed over $name; its original is kept", e)
             OriginalBackups.offer(dest, name, backup.file)
@@ -86,13 +98,16 @@ object SafeSave {
      * (the dialog offering it back is shown by the app's root screen).
      */
     fun failedText(context: Context, e: Throwable): String {
-        val reason = context.getString(R.string.save_failed, e.message ?: e.javaClass.simpleName)
+        val reason = context.getString(R.string.save_failed, saveProblem(context, e))
         return if (e is BackedUpSaveFailed) reason + "\n" + context.getString(R.string.save_failed_backup_kept) else reason
     }
 }
 
-/** A write over [dest] (named [name]) failed; [backup] holds the file as it was before. */
-class FailedSave(val dest: Uri, val name: String, val backup: File)
+/**
+ * A write over [dest] (named [name]) failed; [backup] holds the file as it was before. [ended]: the
+ * app itself was ended in the middle of it, so the document is not open any more.
+ */
+class FailedSave(val dest: Uri, val name: String, val backup: File, val ended: Boolean = false)
 
 /** The originals [SafeSave] keeps, and the offer shown after a write over one failed. */
 object OriginalBackups {
@@ -108,9 +123,25 @@ object OriginalBackups {
         private set
 
     /** Offers the original of a failed write; posted to the main thread, where the screen reads it. */
-    fun offer(dest: Uri, name: String, backup: File) {
-        Handler(Looper.getMainLooper()).post { offered = FailedSave(dest, name, backup) }
+    fun offer(dest: Uri, name: String, backup: File) = offer(FailedSave(dest, name, backup))
+
+    fun offer(failed: FailedSave) {
+        Handler(Looper.getMainLooper()).post { offered = failed }
     }
+
+    /**
+     * Offers back the original of a file the app was ended in the middle of writing (memory ran out,
+     * the battery did): that file is most likely cut short. Off the main thread, as the app starts;
+     * only the first call looks, before this process can have a write of its own under way.
+     */
+    fun offerInterrupted(context: Context) {
+        if (!lookedForInterrupted.compareAndSet(false, true)) return
+        val (dest, original) = store(context).takeInterrupted() ?: return
+        Log.w(BACKUP_LOG_TAG, "the app ended while writing ${original.file.name}; its original is kept")
+        offer(FailedSave(Uri.parse(dest), original.file.name, original.file, ended = true))
+    }
+
+    private val lookedForInterrupted = java.util.concurrent.atomic.AtomicBoolean()
 
     /** The person closed the offer (the original stays kept for a while). Main thread. */
     fun dismiss() {

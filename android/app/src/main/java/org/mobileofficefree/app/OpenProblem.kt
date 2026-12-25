@@ -27,7 +27,7 @@ internal fun openProblemOf(e: Throwable): Int? {
     val said = e.message.orEmpty()
     fun says(vararg words: String) = words.any { said.contains(it, ignoreCase = true) }
     return when {
-        e is OutOfMemoryError -> R.string.open_problem_memory
+        e is OutOfMemoryError || e is MoException.TooLarge -> R.string.open_problem_memory
         e is SecurityException || says("EACCES", "Permission denied", "Permission Denial") -> R.string.open_problem_denied
         // "no data": the app that keeps the file gave nothing for its address.
         e is FileNotFoundException || said == "no data" || says("ENOENT", "No such file") -> R.string.open_problem_gone
@@ -35,6 +35,28 @@ internal fun openProblemOf(e: Throwable): Int? {
         e is MoException.Open && says("encrypt") -> R.string.open_problem_encryption
         e is MoException.NeedsPassword || e is MoException.WrongPassword || says("password") -> R.string.open_problem_password
         e is ZipException || e is EOFException || e is MoException.Open -> R.string.open_problem_damaged
+        else -> null
+    }
+}
+
+/**
+ * Why a file could not be written, in the person's words: "Failed to allocate a 159787824 byte
+ * allocation…" and "ENOSPC" tell them nothing. The message itself goes to the log.
+ */
+internal fun saveProblem(context: Context, e: Throwable): String {
+    android.util.Log.w("BadoSave", "write failed", e)
+    return saveProblemOf(e)?.let(context::getString) ?: e.message ?: e.javaClass.simpleName
+}
+
+/** The app's own words for [e] (a string), or null when there are none and its message has to do. */
+internal fun saveProblemOf(e: Throwable): Int? {
+    if (e.isOutOfMemory()) return R.string.save_problem_memory
+    val said = generateSequence(e) { it.cause }.take(8).joinToString(" ") { it.message.orEmpty() }
+    fun says(vararg words: String) = words.any { said.contains(it, ignoreCase = true) }
+    return when {
+        says("ENOSPC", "No space left", "EDQUOT", "quota exceeded") -> R.string.save_problem_no_space
+        e is SecurityException || says("EACCES", "EPERM", "EROFS", "Permission denied", "Permission Denial", "Read-only") -> R.string.save_problem_denied
+        says("ENOENT", "No such file") -> R.string.open_problem_gone
         else -> null
     }
 }

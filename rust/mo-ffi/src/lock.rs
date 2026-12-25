@@ -1,7 +1,6 @@
 //! Passwords of Word, Excel and PowerPoint files. A document opened with one goes back into its
 //! file locked with it: saving never takes a file's protection away unasked.
 
-use std::borrow::Cow;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mo_word::locked;
@@ -57,9 +56,10 @@ impl Lock {
     }
 }
 
-/// The package in `bytes`, unlocked with `password` when it is a locked one, and whether it was.
-pub(crate) fn unlocked<'a>(bytes: &'a [u8], password: Option<&str>) -> Result<(Cow<'a, [u8]>, bool), MoError> {
-    if locked::is_locked(bytes) { Ok((Cow::Owned(locked::unlock(bytes, password)?), true)) } else { Ok((Cow::Borrowed(bytes), false)) }
+/// The package in `bytes`, unlocked with `password` when it is a locked one (the locked bytes are
+/// let go of), and whether it was.
+pub(crate) fn unlocked(bytes: Vec<u8>, password: Option<&str>) -> Result<(Vec<u8>, bool), MoError> {
+    if locked::is_locked(&bytes) { Ok((locked::unlock(&bytes, password)?, true)) } else { Ok((bytes, false)) }
 }
 
 #[cfg(test)]

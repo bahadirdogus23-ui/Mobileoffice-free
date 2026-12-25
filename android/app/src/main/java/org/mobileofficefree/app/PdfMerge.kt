@@ -78,8 +78,9 @@ fun rememberPdfMerge(onOpen: (Uri) -> Unit): PdfMergeAction {
                             direct.use { merged.saveToFd(it.fd) }
                         } else {
                             // An app that hands out no descriptor: written as a stream, as before.
-                            val out = merged.save()
-                            resolver.openOutputStream(dest, "wt")?.use { it.write(out) } ?: error("cannot write")
+                            merged.saveFile().use { file ->
+                                resolver.openOutputStream(dest, "wt")?.use(file::writeTo) ?: error("cannot write")
+                            }
                         }
                     } finally {
                         merged.close()

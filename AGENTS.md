@@ -32,6 +32,8 @@ User-facing text is Turkish first, English second; code, comments and commit mes
 5. **Upstream engines are pinned by commit** in `rust/Cargo.toml`. Bump them deliberately, in their own PR, with tests.
    Do not use ArtCraft names or logos anywhere in the app.
 6. **Case conversions for identifiers use `Locale.ROOT`** (Turkish `i`/`İ`), never the default locale.
+7. **A document never sits whole in the Java heap** (Android gives an app about 256 MB of it, and one presentation can
+   be larger): files go to the engines and come back as `FileBytes`, in chunks (`WholeFile.kt`, ADR-0010).
 
 ## Change log
 

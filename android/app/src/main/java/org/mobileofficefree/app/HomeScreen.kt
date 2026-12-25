@@ -401,7 +401,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
             }
             ok.fold(
                 onSuccess = { onOpen(dest) },
-                onFailure = { android.widget.Toast.makeText(context, resources.getString(R.string.save_failed, it.message ?: ""), android.widget.Toast.LENGTH_LONG).show() },
+                onFailure = { android.widget.Toast.makeText(context, resources.getString(R.string.save_failed, saveProblem(context, it)), android.widget.Toast.LENGTH_LONG).show() },
             )
         }
     }

@@ -62,6 +62,8 @@
 #     "Apply" (a new text box on the first slide), then the top bar's "Save". The pulled file must
 #     differ, be a valid ZIP with as many slides as before, hold the typed word on one slide and
 #     every old text (taking the typed word away gives the old texts back).
+#   - save-pptx-huge: the same on a presentation of 160 MB (six pictures of 27 MB), more than the
+#     Java heap Android gives an app has room for: it did not open while files were read into it.
 #   - save-txt-utf8, save-txt-1254: "Edit", a tap in the text, a word typed, "Save". Removing the
 #     typed word from the pulled file must give back the original bytes: the same encoding
 #     (Windows-1254 letters stay single bytes), no byte order mark added, CRLF kept.
@@ -1702,12 +1704,13 @@ slide_edit() {
     save_note "\"Edit\", \"Text box\", typed \"$TYPED_WORD\", \"Apply\""
 }
 
-# save_slides STEP NAME HASH: slide_edit, then the top bar's Save must write the file.
+# save_slides STEP NAME HASH [SECONDS]: slide_edit, then the top bar's Save must write the file
+# within SECONDS (default 20).
 save_slides() {
-    local step=$1 name=$2 old=$3 picker
+    local step=$1 name=$2 old=$3 seconds=${4:-20} picker
     slide_edit "$step" || return 0
     tap_label "$step" center-enabled "${SAVE_LABELS[@]}" || { save_outcome SKIP "the \"Save\" button went away before it could be tapped"; return; }
-    if wait_written "$name" "$old" 20; then
+    if wait_written "$name" "$old" "$seconds"; then
         save_outcome WRITTEN "saved with the top bar's Save"
         return
     fi
@@ -1716,7 +1719,7 @@ save_slides() {
         close_picker
         save_outcome FAIL "Save opened \"Save as\" ($picker) instead of saving over the file: in-place save is off for a clean .pptx"
     else
-        save_outcome FAIL "the file did not change within 20 s of tapping Save"
+        save_outcome FAIL "the file did not change within $seconds s of tapping Save"
     fi
 }
 
@@ -2179,6 +2182,7 @@ save_case() {
         docx | udf) save_word "$step" "$name" "$old" ;;
         xlsx) save_sheet "$step" "$name" "$old" ;;
         pptx) save_slides "$step" "$name" "$old" ;;
+        pptx-huge) save_slides "$step" "$name" "$old" 60 ;;
         txt-utf8 | txt-1254) save_text "$step" "$name" "$old" ;;
         block-xlsx) block_sheet "$step" "$name" "$old" ;;
         block-docx) block_word "$step" "$name" "$old" ;;
@@ -2190,9 +2194,11 @@ save_case() {
         *) save_outcome SKIP "unknown case \"$case\" in samples-save.tsv" ;;
     esac
     if [ "$S_RESULT" = WRITTEN ]; then
-        if found=$(verify_saved "$case" "$SAMPLES/$name" "$S_COPY" 2>&1); then S_RESULT=PASS; else S_RESULT=FAIL; fi
+        if found=$(verify_saved "${case%-huge}" "$SAMPLES/$name" "$S_COPY" 2>&1); then S_RESULT=PASS; else S_RESULT=FAIL; fi
         save_note "pulled file: $found"
     fi
+    # 160 MB are not kept with the logs.
+    if [[ "$case" = *-huge ]]; then rm -f "$S_COPY"; fi
     if ! alive; then
         S_RESULT=FAIL
         save_note "the app process is gone after saving"
@@ -2204,7 +2210,7 @@ save_case() {
     fi
     if [ "$S_RESULT" = FAIL ]; then
         case "$case" in
-            docx | udf | pptx | block-docx | block-pptx | pdf | redact-scan | block-pdf-open)
+            docx | udf | pptx | pptx-huge | block-docx | block-pptx | pdf | redact-scan | block-pdf-open)
                 why=$(app_log "$SAVE_LOG_TAG" "$name")
                 [ -z "$why" ] || save_note "app log: $why"
                 ;;

@@ -102,6 +102,8 @@ Uygulama çökerse bir sonraki açılışta **çökme raporu** penceresi çıkar
 | E9 | Office'te parola konmuş bir Word, Excel ve PowerPoint dosyası açın | Parola sorulur; yanlışta "Parola yanlış"; doğruda açılır |
 | E10 | Parolalı dosyayı değiştirip **Kaydet**, sonra Office'te açın | Aynı parolayı sorar, değişiklikler var |
 | E11 | **⋮ → Parola koy…** (iki kez yazılır) → **Kaydet**; sonra **⋮ → Parolayı kaldır…** → **Kaydet** | İlkinde dosya parola sorar, ikincisinde sormaz |
+| E12 | 100 MB'tan büyük, bol fotoğraflı bir sunum açın, sonuna kadar kaydırın | Açılır, bütün slaytlar çizilir, uygulama kapanmaz |
+| E13 | Aynı sunuma metin kutusu ekleyip **Kaydet**, kapatıp yeniden açın | "Kaydedildi" görünür; kutu ve bütün slaytlar yerinde |
 
 ## F. PDF
 

@@ -16,6 +16,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.mobileofficefree.engine.FileBytes
 import org.mobileofficefree.engine.OcrPage
 import org.mobileofficefree.engine.TiffDocument
 
@@ -39,10 +40,8 @@ class TiffViewModel(app: Application) : PagedViewModel(app, DocumentKind.TIFF) {
         private set
     private var ocrJob: Job? = null
 
-    override fun load(uri: Uri, name: String): List<Pair<Float, Float>> {
-        val resolver = getApplication<Application>().contentResolver
-        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no data")
-        val next = TiffDocument.open(bytes)
+    override fun load(uri: Uri, name: String, size: Long): List<Pair<Float, Float>> {
+        val next = getApplication<Application>().contentResolver.wholeFile(uri, size).use(TiffDocument::openFile)
         val count = next.pageCount().toInt()
         sizes = List(count) { i ->
             val info = next.pageInfo(i.toUInt())
@@ -88,13 +87,13 @@ class TiffViewModel(app: Application) : PagedViewModel(app, DocumentKind.TIFF) {
 
     private fun title(): String = state?.fileName?.substringBeforeLast('.') ?: "tarama"
 
-    /** Writes [bytes] over the new file [uri] ("wt" truncates what a provider kept before). */
-    private fun write(uri: Uri, bytes: ByteArray) {
-        getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("cannot write")
+    /** Writes [file] over the new file [uri] ("wt" truncates what a provider kept before). */
+    private fun write(uri: Uri, file: FileBytes) = file.use {
+        getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use(it::writeTo) ?: error("cannot write")
     }
 
     private fun failed(e: Throwable): String =
-        getApplication<Application>().getString(R.string.save_failed, e.message ?: e.javaClass.simpleName)
+        getApplication<Application>().getString(R.string.save_failed, saveProblem(getApplication(), e))
 
     /** [pages] (all when empty) as a new PDF in [uri], each page at the scan's size and resolution, turned as shown. */
     fun savePdf(uri: Uri, pages: List<Int>) {
@@ -107,8 +106,7 @@ class TiffViewModel(app: Application) : PagedViewModel(app, DocumentKind.TIFF) {
                 runCatching {
                     val d = doc ?: error("closed")
                     val picked = pages.ifEmpty { opened.pages.indices.toList() }
-                    val bytes = d.toPdf(title(), picked.map { it.toUInt() }, picked.map { turns.getOrElse(it) { 0 }.toUInt() }, emptyList())
-                    write(uri, bytes)
+                    write(uri, d.toPdfFile(title(), picked.map { it.toUInt() }, picked.map { turns.getOrElse(it) { 0 }.toUInt() }, emptyList()))
                     picked.size
                 }
             }
@@ -162,7 +160,7 @@ class TiffViewModel(app: Application) : PagedViewModel(app, DocumentKind.TIFF) {
                 val words = found.sumOf { it.words.size }
                 withContext(engine) {
                     val d = doc ?: error("closed")
-                    write(uri, d.toPdf(title(), picked.map { it.toUInt() }, picked.map { turns.getOrElse(it) { 0 }.toUInt() }, found))
+                    write(uri, d.toPdfFile(title(), picked.map { it.toUInt() }, picked.map { turns.getOrElse(it) { 0 }.toUInt() }, found))
                 }
                 val what = if (found.isEmpty()) app.getString(R.string.tiff_ocr_saved_no_text) else app.getString(R.string.tiff_ocr_saved, found.size, words)
                 offerSaved(SavedFile.at(app, uri, title() + ".pdf", "application/pdf", note = what))
@@ -192,7 +190,7 @@ class TiffViewModel(app: Application) : PagedViewModel(app, DocumentKind.TIFF) {
             val result = withContext(engine) {
                 runCatching {
                     val d = doc ?: error("closed")
-                    write(uri, d.pagePng(page.toUInt(), turns.getOrElse(page) { 0 }.toUInt()))
+                    write(uri, d.pagePng(page.toUInt(), turns.getOrElse(page) { 0 }.toUInt()).wholeFile())
                 }
             }
             busy = false

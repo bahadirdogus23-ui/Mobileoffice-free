@@ -67,7 +67,10 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
     }
     // Originals kept before saves (SafeSave) go once old, also when nothing is saved for a while.
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { runCatching { OriginalBackups.store(context).prune(System.currentTimeMillis()) } }
+        withContext(Dispatchers.IO) {
+            runCatching { OriginalBackups.offerInterrupted(context) }
+            runCatching { OriginalBackups.store(context).prune(System.currentTimeMillis()) }
+        }
     }
     // The kept update offer, old downloads and the daily update check (off the main thread; ADR-0007).
     LaunchedEffect(Unit) { UpdateController.start(context) }
@@ -130,12 +133,12 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
     }
     val openAny: (Uri) -> Unit = { openDocument(it, false, null) }
     val anyLoading = word.loading || slides.loading || text.loading
-    val waitsForPassword = editRequest.let { it != null && (it == word.locked || it == slides.locked) }
-    LaunchedEffect(editRequest, anyLoading, waitsForPassword, word.state?.uri, slides.state?.uri, text.state?.uri) {
+    val waitsForAnswer = editRequest.let { it != null && it in listOf(word.locked, slides.locked, word.memoryWarning?.uri, slides.memoryWarning?.uri) }
+    LaunchedEffect(editRequest, anyLoading, waitsForAnswer, word.state?.uri, slides.state?.uri, text.state?.uri) {
         val wanted = editRequest ?: return@LaunchedEffect
         if (anyLoading) return@LaunchedEffect
-        // Waiting for its password: edited once it opens.
-        if (waitsForPassword) return@LaunchedEffect
+        // Waiting for its password, or for "Open anyway": edited once it opens.
+        if (waitsForAnswer) return@LaunchedEffect
         // Opened (or failed to open: then nothing matches and the request is dropped).
         when (wanted) {
             word.state?.uri -> if (!word.editing) word.startEditing(word.startPage, shown = word.startPage..word.startPage)
@@ -354,22 +357,11 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
             text = { Text(notes.take(5).joinToString("\n\n")) },
         )
     }
-    cad.memoryWarning?.let { warning ->
-        val locale = LocalConfiguration.current.locales[0]
-        AlertDialog(
-            onDismissRequest = cad::cancelOpen,
-            title = { Text(stringResource(R.string.cad_memory_title)) },
-            text = {
-                Column {
-                    Text(stringResource(R.string.cad_memory_body, warning.fileName, CadMemory.label(warning.estimate, locale), CadMemory.label(warning.available, locale)))
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.cad_memory_recovery))
-                }
-            },
-            confirmButton = { TextButton(onClick = cad::openAnyway) { Text(stringResource(R.string.cad_memory_open_anyway)) } },
-            dismissButton = { TextButton(onClick = cad::cancelOpen) { Text(stringResource(R.string.cad_memory_cancel)) } },
-        )
+    cad.memoryWarning?.let { MemoryDialog(it, onOpen = cad::openAnyway, onCancel = cad::cancelOpen) }
+    for (paged in listOf(word, slides, tiff)) {
+        paged.memoryWarning?.let { MemoryDialog(it, onOpen = paged::openAnyway, onCancel = paged::cancelMemoryWarning) }
     }
+    sheet.memoryWarning?.let { MemoryDialog(it, onOpen = sheet::openAnyway, onCancel = sheet::cancelMemoryWarning) }
     for (paged in listOf(pdf, word, slides)) {
         if (paged.locked != null) UnlockDialog(openingName, paged.wrongPassword, paged::cancelUnlock, paged::unlock)
     }
@@ -405,7 +397,7 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
                 val written = withContext(Dispatchers.IO) { runCatching { OriginalBackups.saveCopy(context, failed, dest) } }
                 notice = written.fold(
                     onSuccess = { resources.getString(R.string.saved) },
-                    onFailure = { resources.getString(R.string.save_failed, it.message ?: it.javaClass.simpleName) },
+                    onFailure = { resources.getString(R.string.save_failed, saveProblem(context, it)) },
                 )
                 if (written.isSuccess) OriginalBackups.dismiss()
             }
@@ -414,16 +406,17 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
     OriginalBackups.offered?.let { failed ->
         BackupOfferDialog(
             name = failed.name,
+            appEnded = failed.ended,
             onRestore = {
                 OriginalBackups.dismiss()
                 scope.launch {
                     val restored = withContext(Dispatchers.IO) { runCatching { OriginalBackups.restore(context, failed) } }
                     notice = restored.fold(
                         onSuccess = { resources.getString(R.string.backup_restored) },
-                        onFailure = { resources.getString(R.string.backup_restore_failed, it.message ?: it.javaClass.simpleName) },
+                        onFailure = { resources.getString(R.string.backup_restore_failed, saveProblem(context, it).trimEnd('.')) },
                     )
                     // Still not back: the offer stays.
-                    if (restored.isFailure) OriginalBackups.offer(failed.dest, failed.name, failed.backup)
+                    if (restored.isFailure) OriginalBackups.offer(failed)
                 }
             },
             onSaveElsewhere = {
@@ -448,6 +441,25 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
             text = { Text(sheet.importNotes.take(5).joinToString("\n\n")) },
         )
     }
+}
+
+/** A file whose opening probably needs more memory than is free: opened only if the person says so. */
+@Composable
+private fun MemoryDialog(warning: MemoryWarning, onOpen: () -> Unit, onCancel: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.memory_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.memory_body, warning.fileName, CadMemory.label(warning.estimate, locale), CadMemory.label(warning.available, locale)))
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.memory_recovery))
+            }
+        },
+        confirmButton = { TextButton(onClick = onOpen) { Text(stringResource(R.string.memory_open_anyway)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /** A document being opened: its [name], and (once it takes a while) "Cancel"; Back cancels too, instead of leaving the app. */

@@ -38,6 +38,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -450,6 +451,7 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
         ) {
             // Below the status bar (or, full screen, the camera cut-out), with the bars or without.
             Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars.union(WindowInsets.displayCutout)))
+            if (vm.slowWork.on) LinearProgressIndicator(Modifier.fillMaxWidth())
             val formulaRow: @Composable (Modifier) -> Unit = { m ->
                 FormulaRow(
                     state = state,

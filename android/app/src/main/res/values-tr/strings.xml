@@ -11,6 +11,7 @@
     <string name="save_failed_backup_kept">Dosyanın kaydetmeden önceki hâli uygulamada saklanıyor; geri koyabilirsiniz.</string>
     <string name="backup_title">Kayıt tamamlanamadı</string>
     <string name="backup_body">“%1$s” yazılırken işlem yarıda kaldı; o dosya artık eksik olabilir. Uygulama dosyanın kaydetmeden önceki hâlinin bir kopyasını sakladı; değişiklikleriniz burada hâlâ açık.</string>
+    <string name="backup_body_app_ended">“%1$s” yazılırken uygulama kapandı; o dosya artık eksik olabilir. Uygulama dosyanın kaydetmeden önceki hâlinin bir kopyasını sakladı.</string>
     <string name="backup_restore">Orijinali geri koy</string>
     <string name="backup_save_elsewhere">Orijinali başka yere kaydet…</string>
     <string name="backup_restored">Orijinal yerine kondu.</string>
@@ -786,11 +787,10 @@
     <string name="a11y_scan_photo">Sayfa fotoğrafı: köşelerini kâğıdın köşelerine sürükleyin</string>
     <string name="a11y_signature_n">Kayıtlı imza %1$d</string>
     <string name="a11y_signature_pad">İmza alanı: parmağınızla çizin</string>
-    <string name="cad_memory_title">Çizim çok büyük olabilir</string>
-    <string name="cad_memory_body">“%1$s” bu telefonun boş belleği için büyük olasılıkla çok büyük. Açmak yaklaşık %2$s bellek gerektirebilir; şu anda yaklaşık %3$s boş. Bellek yetmezse Android, çizim açılırken uygulamayı kapatır.</string>
-    <string name="cad_memory_recovery">Açmadan önce diğer açık belgelerinizdeki kaydedilmemiş değişikliklerin kurtarma kopyası alınır.</string>
-    <string name="cad_memory_open_anyway">Yine de aç</string>
-    <string name="cad_memory_cancel">İptal</string>
+    <string name="memory_title">Dosya çok büyük olabilir</string>
+    <string name="memory_body">“%1$s” bu telefonun boş belleği için büyük olasılıkla çok büyük. Açmak yaklaşık %2$s bellek gerektirebilir; şu anda yaklaşık %3$s boş. Bellek yetmezse Android, dosya açılırken uygulamayı kapatır. Diğer uygulamaları kapatmak yer açabilir.</string>
+    <string name="memory_recovery">Açmadan önce diğer açık belgelerinizdeki kaydedilmemiş değişikliklerin kurtarma kopyası alınır.</string>
+    <string name="memory_open_anyway">Yine de aç</string>
     <!-- Ana liste: dosya yönetimi (yeniden adlandırma, kopya, silme, bilgi). -->
     <string name="file_open">Aç</string>
     <string name="file_rename">Yeniden adlandır</string>
@@ -1503,6 +1503,9 @@
     <string name="open_problem_denied">dosyayı okuma izni yok. Dosyayı “Aç” düğmesiyle yeniden seçin.</string>
     <string name="open_problem_memory">dosya bu telefonun belleğine sığmıyor.</string>
     <string name="open_problem_password">dosya parolalı.</string>
+    <string name="save_problem_memory">telefonda yeterli boş bellek yok. Diğer uygulamaları kapatıp yeniden deneyin.</string>
+    <string name="save_problem_no_space">yeterli boş yer yok. Yer açın ya da başka bir yere kaydedin.</string>
+    <string name="save_problem_denied">bu dosyaya yazma izni yok. Başka bir yere kaydedin.</string>
     <string name="locked_title">Bu dosya parolayla korunuyor</string>
     <string name="locked_body">Açmak için parolayı girin.</string>
     <string name="locked_body_named">“%1$s” dosyasını açmak için parolayı girin.</string>

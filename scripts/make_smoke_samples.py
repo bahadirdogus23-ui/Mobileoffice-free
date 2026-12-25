@@ -524,13 +524,18 @@ def write_pdf(path, objects):
     path.write_bytes(bytes(out))
 
 
-def png_bytes(width, height, pixel):
+def png_file(width, height, rows, level=9):
+    """An RGB PNG of `rows` (each line's bytes after a 0, the "no filter" byte)."""
+
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
 
-    rows = b"".join(b"\x00" + b"".join(bytes(pixel(x, y)) for x in range(width)) for y in range(height))
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(rows, level)) + chunk(b"IEND", b"")
+
+
+def png_bytes(width, height, pixel):
+    return png_file(width, height, b"".join(b"\x00" + b"".join(bytes(pixel(x, y)) for x in range(width)) for y in range(height)))
 
 
 def make_png(path):
@@ -645,6 +650,7 @@ SAVE_CASES = [
     ("mo-save-udf.udf", "application/octet-stream", "save-udf", "udf"),
     ("mo-save-xlsx.xlsx", XLSX_MIME, "save-xlsx", "xlsx"),
     ("mo-save-pptx.pptx", PPTX_MIME, "save-pptx", "pptx"),
+    ("mo-save-huge.pptx", PPTX_MIME, "save-pptx-huge", "pptx-huge"),
     ("mo-save-utf8.txt", "text/plain", "save-txt-utf8", "txt-utf8"),
     ("mo-save-1254.txt", "text/plain", "save-txt-1254", "txt-1254"),
     ("mo-save-pdf.pdf", "application/pdf", "save-pdf", "pdf"),
@@ -856,6 +862,8 @@ def make_save_samples(out):
     make_xlsx(out / "mo-save-xlsx.xlsx")
     # Three slides, so the check can tell that the slides not edited were kept.
     make_big_pptx(out / "mo-save-pptx.pptx", REPO / "rust/mo-deck/testdata/grouped-text.pptx", slides=3)
+    # Larger than the Java heap Android gives an app: it did not open while files were read into it.
+    make_huge_pptx(out / "mo-save-huge.pptx", REPO / "rust/mo-deck/testdata/grouped-text.pptx")
     # LF line ends and no byte order mark: saving must add neither.
     (out / "mo-save-utf8.txt").write_bytes(f"Duman testi\n\n{TURKISH}\nSatır 4\n".encode("utf-8"))
     # Windows-1254 with CRLF, as old Turkish Windows programs write it. No em dash: its byte (0x97)
@@ -1101,6 +1109,42 @@ def make_big_pptx(path, source, slides=60):
     parts["ppt/presentation.xml"] = presentation.encode("utf-8")
     # [Content_Types].xml first, as Office writes it; the other parts in the source's order.
     write_zip(path, sorted(parts.items(), key=lambda item: item[0] != "[Content_Types].xml"))
+
+
+def make_huge_pptx(path, source, pictures=6, side=3000):
+    """make_big_pptx's `pictures` slides, each with a photo of its own (27 MB: noise, which does not
+    compress), 160 MB in all, as a presentation of site photos a person reported."""
+    make_big_pptx(path, source, slides=pictures)
+    with zipfile.ZipFile(path) as z:
+        parts = {info.filename: z.read(info.filename) for info in z.infolist()}
+    rng = random.Random(160)
+    row = side * 3
+    for number in range(1, pictures + 1):
+        noise = rng.randbytes(row * side)
+        rows = b"".join(b"\x00" + noise[y * row : (y + 1) * row] for y in range(side))
+        parts[f"ppt/media/foto{number}.png"] = png_file(side, side, rows, level=0)
+        rels = f"ppt/slides/_rels/slide{number}.xml.rels"
+        parts[rels] = parts[rels].replace(
+            b"</Relationships>",
+            b'<Relationship Id="rIdFoto" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" '
+            + f'Target="../media/foto{number}.png"/></Relationships>'.encode(),
+        )
+        slide = f"ppt/slides/slide{number}.xml"
+        parts[slide] = parts[slide].replace(
+            b"</p:spTree>",
+            b'<p:pic><p:nvPicPr><p:cNvPr id="900" name="Foto"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill>'
+            b'<a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rIdFoto"/>'
+            b"<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm>"
+            b'<a:off x="5000000" y="1500000"/><a:ext cx="3000000" cy="3000000"/></a:xfrm>'
+            b'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic></p:spTree>',
+        )
+    types = parts["[Content_Types].xml"]
+    if b'Extension="png"' not in types:
+        parts["[Content_Types].xml"] = types.replace(b"<Default ", b'<Default Extension="png" ContentType="image/png"/><Default ', 1)
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in parts.items():
+            # Pictures are stored, as Office does: they are compressed already.
+            z.writestr(name, data, zipfile.ZIP_STORED if name.startswith("ppt/media/") else zipfile.ZIP_DEFLATED)
 
 
 # --------------------------------------------------------------------------------------------

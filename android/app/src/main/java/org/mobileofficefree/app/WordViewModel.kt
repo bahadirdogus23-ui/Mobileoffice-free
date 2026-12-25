@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.graphics.createBitmap
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import java.nio.ByteBuffer
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.mobileofficefree.engine.DocTable
+import org.mobileofficefree.engine.FileBytes
 import org.mobileofficefree.engine.SearchHit
 import org.mobileofficefree.engine.WordCaret
 import org.mobileofficefree.engine.WordDocument
@@ -380,14 +382,19 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
                     return@launch
                 }
             }
-            val result = withContext(engine) {
-                runCatching {
-                    val bytes = Measurements.time("Word: kaydetme") { d.export(name) }
-                    Diagnostics.event("Word kaydedildi: ${bytes.size / 1024} KB")
-                    SafeSave.write(app, dest, name, bytes)
-                    android.util.Log.i(SAVE_LOG_TAG, "Word save written: $name, ${bytes.size} bytes")
-                    d.markSaved()
-                    newOpenedFile(dest, name, bytes.size.toLong())
+            val result = slowWork.showing {
+                withContext(engine) {
+                    runCatching {
+                        // Made whole before the file is touched: a failure here leaves it as it was.
+                        Measurements.time("Word: kaydetme") { d.exportFile(name) }.use { file ->
+                            val size = file.size().toLong()
+                            Diagnostics.event("Word kaydedildi: ${size / 1024} KB")
+                            SafeSave.write(app, dest, name, file)
+                            android.util.Log.i(SAVE_LOG_TAG, "Word save written: $name, $size bytes")
+                            d.markSaved()
+                            newOpenedFile(dest, name, size)
+                        }
+                    }
                 }
             }
             result.exceptionOrNull()?.let { android.util.Log.w(SAVE_LOG_TAG, "Word save failed: $name", it) }
@@ -419,12 +426,13 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
         return shown to size
     }
 
-    override fun load(uri: Uri, name: String): List<Pair<Float, Float>> {
-        val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: error("no data")
-        OfficeFonts.forWord(getApplication<Application>())
+    override fun load(uri: Uri, name: String, size: Long): List<Pair<Float, Float>> {
+        val app = getApplication<Application>()
         val pass = takePassword()
-        val next = WordDocument.open(name, bytes, pass)
+        val next = app.contentResolver.wholeFile(uri, size).use { file ->
+            OfficeFonts.forWord(app)
+            WordDocument.openFile(name, file, pass)
+        }
         doc = next
         isProtected = next.hasPassword()
         filePassword = pass.takeIf { isProtected }
@@ -444,13 +452,14 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
         it.setPassword(pass)
         filePassword = pass
         isProtected = it.hasPassword()
+        viewModelScope.launch { changed() }
     }
 
-    override fun recoveryBytes(): Pair<String, ByteArray>? = doc?.let { "recovery.docx" to it.export("recovery.docx") }
+    override fun recoveryFile(): Pair<String, FileBytes>? = doc?.let { "recovery.docx" to it.exportFile("recovery.docx") }
 
-    override fun restoreFrom(name: String, bytes: ByteArray): List<Pair<Float, Float>> {
+    override fun restoreFrom(name: String, file: File): List<Pair<Float, Float>> {
         OfficeFonts.forWord(getApplication<Application>())
-        val next = WordDocument.open(name, bytes, filePassword)
+        val next = file.wholeFile().use { WordDocument.openFile(name, it, filePassword) }
         // The recovered edits go on over the opened file: a UDF keeps its other parts and says
         // again that its e-signature would go.
         doc?.let { runCatching { next.adoptOriginal(it) } }
@@ -509,7 +518,7 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
 
     override val exportFormats = WORD_FORMATS
 
-    override fun export(ext: String, name: String): ByteArray = doc?.export(name) ?: error("no document")
+    override fun export(ext: String, name: String): FileBytes = doc?.exportFile(name) ?: error("no document")
 
     override fun pageTexts(): List<String> = doc?.pageTexts().orEmpty()
 

@@ -5,7 +5,7 @@
 //! the Kotlin side, so the lock is uncontended; it only makes the object `Send + Sync` as UniFFI
 //! requires. A panic that escapes an engine reaches Kotlin as an exception, not a crash.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use mo_cad::{CadDoc, CadError};
 use mo_deck::{DeckDoc, DeckError};
@@ -19,11 +19,14 @@ uniffi::setup_scaffolding!();
 
 #[cfg(test)]
 mod brand_tests;
+mod bytes;
 mod lock;
 mod search;
 mod templates;
 mod tiff;
 mod xlsx_export;
+
+pub use bytes::FileBytes;
 
 pub use tiff::{TiffDocument, TiffPageInfo};
 
@@ -60,6 +63,9 @@ pub enum MoError {
     /// out (removing them would lose what lies outside the marks); the message is their number.
     #[error("{0}")]
     Unredactable(String),
+    /// The phone has no memory left for a file this large.
+    #[error("{0}")]
+    TooLarge(String),
 }
 
 impl From<GridError> for MoError {
@@ -175,6 +181,17 @@ pub fn images_to_pdf(images: Vec<NamedFile>, fit_a4: bool) -> Result<Vec<u8>, Mo
     Ok(mo_pdf::images_to_pdf(&images, fit_a4)?)
 }
 
+/// [`images_to_pdf`] of `files` (named `names`, in the same order) without the Java heap: phone
+/// photos are tens of megabytes each. The files are let go of; the new PDF is given.
+#[uniffi::export]
+pub fn pictures_to_pdf_file(names: Vec<String>, files: Vec<Arc<FileBytes>>, fit_a4: bool) -> Result<Arc<FileBytes>, MoError> {
+    if names.len() != files.len() {
+        return Err(MoError::Command(format!("{} names for {} pictures", names.len(), files.len())));
+    }
+    let images: Vec<(String, Vec<u8>)> = names.into_iter().zip(files.iter().map(|f| f.take())).collect();
+    Ok(FileBytes::of(mo_pdf::images_to_pdf(&images, fit_a4)?))
+}
+
 /// A new, empty document as the bytes of a file of kind `ext`: "docx" (an A4 page), "xlsx" or
 /// "pptx" (one title slide).
 #[uniffi::export]
@@ -263,6 +280,12 @@ pub fn seven_zip_extract(path: String, name: String, max: u64) -> Result<Vec<u8>
     mo_archive::extract(std::path::Path::new(&path), &name, max).map_err(archive_error)
 }
 
+/// [`seven_zip_extract`] without the Java heap: an entry may be as large as the app allows.
+#[uniffi::export]
+pub fn seven_zip_extract_file(path: String, name: String, max: u64) -> Result<Arc<FileBytes>, MoError> {
+    Ok(FileBytes::of(seven_zip_extract(path, name, max)?))
+}
+
 /// A spreadsheet open in the GridCraft engine.
 #[derive(uniffi::Object)]
 pub struct SheetDocument {
@@ -284,9 +307,15 @@ impl SheetDocument {
     /// asks for its `password` ([`MoError::NeedsPassword`]) and is saved locked with it again.
     #[uniffi::constructor]
     pub fn open(name: String, bytes: Vec<u8>, password: Option<String>) -> Result<Self, MoError> {
-        let (package, locked) = unlocked(&bytes, password.as_deref())?;
+        let (package, locked) = unlocked(bytes, password.as_deref())?;
         let doc = GridDoc::open(&name, &package, password.as_deref())?;
         Ok(SheetDocument { doc: Mutex::new(doc), lock: Lock::new(password.filter(|_| locked)) })
+    }
+
+    /// [`SheetDocument::open`] of a `file` handed over in native memory (nothing is left in it).
+    #[uniffi::constructor]
+    pub fn open_file(name: String, file: Arc<FileBytes>, password: Option<String>) -> Result<Self, MoError> {
+        Self::open(name, file.take(), password)
     }
 
     /// Whether the file asks for a password (as it would be saved now).
@@ -493,6 +522,19 @@ impl SheetDocument {
         fit_to_page: bool,
     ) -> Result<Vec<u8>, MoError> {
         Ok(self.doc().export_pdf_with(&sheets, &page_setup, &margins, all_sheets, range.as_deref(), fit_to_page)?)
+    }
+
+    /// [`SheetDocument::export_pdf_with`] into native memory.
+    pub fn export_pdf_with_file(
+        &self,
+        sheets: Vec<u32>,
+        page_setup: String,
+        margins: String,
+        all_sheets: bool,
+        range: Option<String>,
+        fit_to_page: bool,
+    ) -> Result<Arc<FileBytes>, MoError> {
+        Ok(FileBytes::of(self.export_pdf_with(sheets, page_setup, margins, all_sheets, range, fit_to_page)?))
     }
 
     /// Enters what the person typed in (`row`, `col`) of the active sheet.
@@ -725,10 +767,20 @@ impl SheetDocument {
         self.lock.seal(&file_name, bytes)
     }
 
+    /// [`SheetDocument::save`] into native memory.
+    pub fn save_file(&self, file_name: String) -> Result<Arc<FileBytes>, MoError> {
+        Ok(FileBytes::of(self.save(file_name)?))
+    }
+
     /// The active sheet as CSV for Turkish Excel: `;` between fields, decimal comma, dates day
     /// first, UTF-8 with a byte order mark. `save("x.csv")` keeps the engine's own CSV.
     pub fn save_turkish_csv(&self) -> Result<Vec<u8>, MoError> {
         Ok(self.doc().save_turkish_csv()?)
+    }
+
+    /// [`SheetDocument::save_turkish_csv`] into native memory.
+    pub fn save_turkish_csv_file(&self) -> Result<Arc<FileBytes>, MoError> {
+        Ok(FileBytes::of(self.save_turkish_csv()?))
     }
 }
 
@@ -950,10 +1002,16 @@ impl WordDocument {
     /// its `password` ([`MoError::NeedsPassword`]) and is saved locked with it again.
     #[uniffi::constructor]
     pub fn open(name: String, bytes: Vec<u8>, password: Option<String>) -> Result<Self, MoError> {
-        let (package, locked) = unlocked(&bytes, password.as_deref())?;
+        let (package, locked) = unlocked(bytes, password.as_deref())?;
         let doc = WordDoc::open(&name, &package, password.as_deref())?;
         let kept = password.filter(|_| locked || doc.was_locked());
         Ok(WordDocument { doc: Mutex::new(doc), lock: Lock::new(kept) })
+    }
+
+    /// [`WordDocument::open`] of a `file` handed over in native memory (nothing is left in it).
+    #[uniffi::constructor]
+    pub fn open_file(name: String, file: Arc<FileBytes>, password: Option<String>) -> Result<Self, MoError> {
+        Self::open(name, file.take(), password)
     }
 
     /// Whether the file asks for a password (as it would be saved now).
@@ -999,6 +1057,11 @@ impl WordDocument {
     pub fn export(&self, file_name: String) -> Result<Vec<u8>, MoError> {
         let bytes = self.doc().export(&file_name)?;
         self.lock.seal(&file_name, bytes)
+    }
+
+    /// [`WordDocument::export`] into native memory.
+    pub fn export_file(&self, file_name: String) -> Result<Arc<FileBytes>, MoError> {
+        Ok(FileBytes::of(self.export(file_name)?))
     }
 
     /// The file carries an e-signature (UYAP UDF); it is not verified.
@@ -1501,8 +1564,14 @@ impl SlidesDocument {
     /// ([`MoError::NeedsPassword`]) and is saved locked with it again.
     #[uniffi::constructor(default(password = None))]
     pub fn open(bytes: Vec<u8>, password: Option<String>) -> Result<Self, MoError> {
-        let (package, locked) = unlocked(&bytes, password.as_deref())?;
+        let (package, locked) = unlocked(bytes, password.as_deref())?;
         Ok(SlidesDocument { doc: Mutex::new(DeckDoc::open(&package)?), lock: Lock::new(password.filter(|_| locked)) })
+    }
+
+    /// [`SlidesDocument::open`] of a `file` handed over in native memory (nothing is left in it).
+    #[uniffi::constructor(default(password = None))]
+    pub fn open_file(file: Arc<FileBytes>, password: Option<String>) -> Result<Self, MoError> {
+        Self::open(file.take(), password)
     }
 
     /// Whether the file asks for a password (as it would be saved now).
@@ -1545,12 +1614,17 @@ impl SlidesDocument {
         Ok(self.doc().set_notes(slide, &text)?)
     }
 
-    /// The whole slide at `scale` pixels per point.
     /// The presentation as a PDF, one slide per page.
     pub fn export_pdf(&self) -> Result<Vec<u8>, MoError> {
         Ok(self.doc().export_pdf()?)
     }
 
+    /// [`SlidesDocument::export_pdf`] into native memory.
+    pub fn export_pdf_file(&self) -> Result<Arc<FileBytes>, MoError> {
+        Ok(FileBytes::of(self.export_pdf()?))
+    }
+
+    /// The whole slide at `scale` pixels per point.
     pub fn render_slide(&self, slide: u32, scale: f32) -> Result<Raster, MoError> {
         Ok(self.doc().render_slide(slide, scale)?.into())
     }
@@ -1893,6 +1967,11 @@ impl SlidesDocument {
         let bytes = self.doc().save(&file_name)?;
         self.lock.seal(&file_name, bytes)
     }
+
+    /// [`SlidesDocument::save`] into native memory.
+    pub fn save_file(&self, file_name: String) -> Result<Arc<FileBytes>, MoError> {
+        Ok(FileBytes::of(self.save(file_name)?))
+    }
 }
 
 /// A CAD layer for the layer panel; `color` is 0xRRGGBB.
@@ -2167,6 +2246,12 @@ impl CadDocument {
     pub fn open(name: String, bytes: Vec<u8>) -> Result<Self, MoError> {
         // Handed over: the engine lets the file go once it has read it, before it builds the drawing.
         Ok(CadDocument { doc: Mutex::new(CadDoc::open_owned(&name, bytes)?) })
+    }
+
+    /// [`CadDocument::open`] of a `file` handed over in native memory (nothing is left in it).
+    #[uniffi::constructor]
+    pub fn open_file(name: String, file: Arc<FileBytes>) -> Result<Self, MoError> {
+        Self::open(name, file.take())
     }
 
     /// What reading the file could not keep.
@@ -2861,6 +2946,11 @@ impl PdfDocument {
     /// The whole document as a new file.
     pub fn save(&self) -> Result<Vec<u8>, MoError> {
         Ok(self.doc().save()?)
+    }
+
+    /// [`PdfDocument::save`] into native memory.
+    pub fn save_file(&self) -> Result<Arc<FileBytes>, MoError> {
+        Ok(FileBytes::of(self.save()?))
     }
 
     /// [`PdfDocument::save`] written to `fd` (left open): the whole file is made first, so

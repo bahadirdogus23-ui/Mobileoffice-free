@@ -48,5 +48,5 @@ okuyup düzenleyebildiği; verisini asla kaybettirmeyen, kendine ait bir görün
 - Her derlemede emülatörde gerçek APK ile açma, kaydetme, kurtarma ve dosya yönetimi testleri; yeni özellikler
   (içerikte arama, şablondan belge, PDF'te ölçüm, Excel'e aktarma) da aynı testte denenir.
 - Bozuk ve kötü niyetli dosyalarla fuzz testleri; motor paniği uygulamayı çökertmez.
-- Büyük dosyalarda bellek tahmini ve uyarı; büyük PDF'ler Java belleğine kopyalanmadan işlenir.
+- Büyük dosyalarda bellek tahmini ve uyarı; hiçbir belge Java belleğine bütünüyle kopyalanmaz (ADR-0010).
 - Takılma ve süre ölçümleri telefonda tutulur, kişi isterse raporu kendisi paylaşır.

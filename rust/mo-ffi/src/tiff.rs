@@ -2,11 +2,11 @@
 //! PDF (searchable when recognised words are given) through mo-pdf's picture pages.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use mo_image::{ImageError, TiffDoc};
 
-use crate::{MoError, OcrPage, Raster};
+use crate::{FileBytes, MoError, OcrPage, Raster};
 
 impl From<ImageError> for MoError {
     fn from(e: ImageError) -> MoError {
@@ -58,6 +58,12 @@ impl TiffDocument {
     #[uniffi::constructor]
     pub fn open(bytes: Vec<u8>) -> Result<Self, MoError> {
         guarded("open", || Ok(TiffDocument { doc: Mutex::new(TiffDoc::open(bytes)?) }))
+    }
+
+    /// [`TiffDocument::open`] of a `file` handed over in native memory (nothing is left in it).
+    #[uniffi::constructor]
+    pub fn open_file(file: Arc<FileBytes>) -> Result<Self, MoError> {
+        Self::open(file.take())
     }
 
     pub fn page_count(&self) -> u32 {
@@ -112,6 +118,11 @@ impl TiffDocument {
                 &ocr,
             )?)
         })
+    }
+
+    /// [`TiffDocument::to_pdf`] into native memory.
+    pub fn to_pdf_file(&self, title: String, pages: Vec<u32>, turns: Vec<u32>, ocr: Vec<OcrPage>) -> Result<Arc<FileBytes>, MoError> {
+        Ok(FileBytes::of(self.to_pdf(title, pages, turns, ocr)?))
     }
 }
 

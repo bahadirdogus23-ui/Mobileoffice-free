@@ -1,4 +1,10 @@
 [
+  {"at": "2026-12-25T08:44:43Z", "kind": "düzeltme",
+   "tr": "100 MB'tan büyük sunum, Word, Excel, çizim ve tarama dosyaları artık açılıyor, düzenlenip kaydediliyor ve PDF'e çevriliyor. Eskiden telefonda yer olsa bile bellek hatası çıkıyordu. Çok fazla ya da çok büyük fotoğraftan PDF yaparken de aynı hata giderildi.",
+   "en": "Presentations, Word, Excel, drawing and scan files over 100 MB now open, can be edited and saved, and turned into PDFs. They used to fail with a memory error even when the phone had room. The same error is gone when many or very large photos are made into a PDF."},
+  {"at": "2026-12-25T08:44:43Z", "kind": "iyileştirme",
+   "tr": "Uygulama tam kaydederken kapanırsa, bir sonraki açılışta dosyanın önceki hâlini geri koyabilirsiniz; büyük dosyalar da buna dahil. Kaydetme uzun sürerse ilerleme çizgisi görünüyor; kaydedilemezse nedeni anlaşılır biçimde yazıyor.",
+   "en": "If the app closes while it is saving, the next start lets you put the file back as it was, large files included. Saving that takes a while shows a progress line, and a failed save says why in plain words."},
   {"at": "2026-12-25T01:22:07Z", "kind": "yeni",
    "tr": "Parolalı Word, Excel ve PowerPoint dosyaları artık parolası sorularak açılıyor; değişiklikleri kaydedince parola korunuyor. Açık bir belgeye ⋮ menüsünden parola koyabilir ya da parolasını kaldırabilirsiniz. Yanlış yazıp dosyadan kilitli kalmamanız için yeni parola iki kez soruluyor.",
    "en": "Word, Excel and PowerPoint files with a password now ask for it and open; saving keeps the password. You can add a password to an open document, or remove it, from the ⋮ menu. A new password is asked for twice, so a typing slip does not lock you out."},

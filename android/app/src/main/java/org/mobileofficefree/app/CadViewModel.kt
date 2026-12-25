@@ -25,6 +25,7 @@ import org.mobileofficefree.engine.CadLayer
 import org.mobileofficefree.engine.CadMeasureKind
 import org.mobileofficefree.engine.CadShape
 import org.mobileofficefree.engine.CadSnapModes
+import org.mobileofficefree.engine.FileBytes
 import org.mobileofficefree.engine.cadInsunitsMeters
 
 data class CadUiState(
@@ -44,9 +45,6 @@ data class CadView(val centerX: Double, val centerY: Double, val scale: Double)
 
 /** A drawn view and the view it was drawn for (gestures move it until the next one is ready). */
 class CadFrame(val bitmap: Bitmap, val view: CadView)
-
-/** A drawing that probably needs more memory to open ([estimate]) than is free ([available]), in bytes. */
-class CadMemoryWarning(val fileName: String, val estimate: Long, val available: Long)
 
 /** DWG/DXF viewing through the CADCraft engine (view only, by design: plan §7.6). */
 class CadViewModel(app: Application) : AndroidViewModel(app) {
@@ -84,24 +82,25 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
     private var generation = 0
 
     /** A drawing held back because opening it probably needs more memory than is free; the person decides. */
-    var memoryWarning by mutableStateOf<CadMemoryWarning?>(null)
+    var memoryWarning by mutableStateOf<MemoryWarning?>(null)
         private set
 
     /** The file read for [memoryWarning]: opened as it is on "Open anyway", so it is not read twice. */
     private var held: HeldOpen? = null
 
-    private class HeldOpen(val uri: Uri, val info: FileInfo, val bytes: ByteArray, val note: String)
+    private class HeldOpen(val uri: Uri, val info: FileInfo, val file: FileBytes, val note: String)
 
     /** What reading a file before opening it led to. */
     private sealed interface Checked
     private class Opened(val state: CadUiState) : Checked
-    private class Held(val file: HeldOpen, val warning: CadMemoryWarning) : Checked
+    private class Held(val file: HeldOpen, val warning: MemoryWarning) : Checked
 
     fun open(uri: Uri) {
         val app = getApplication<Application>()
         val resolver = app.contentResolver
         loading = true
         generation++
+        held?.file?.close()
         held = null
         memoryWarning = null
         val gen = generation
@@ -112,29 +111,33 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
                     doc?.close()
                     doc = null
                     val info = FileInfo.of(resolver, uri)
-                    val bytes = readAll(resolver, uri, info.size)
-                    // Checked before the engine sees the bytes: its peak while opening is many
+                    val file = resolver.wholeFile(uri, info.size)
+                    val size = file.size().toLong()
+                    // Checked before the engine sees the file: its peak while opening is many
                     // times the file, all native memory, and running out ends the whole app.
-                    val format = CadMemory.format(bytes)
-                    val estimate = CadMemory.estimate(format, bytes.size.toLong())
+                    val format = CadMemory.format(file.chunk(0UL, CadMemory.HEAD_BYTES))
+                    val estimate = CadMemory.estimate(format, size)
                     val memory = ActivityManager.MemoryInfo()
                     app.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
                     val budget = CadMemory.budget(memory.availMem, memory.threshold)
-                    val note = "CAD bellek tahmini: ${format.label} ${sizeLabel(bytes.size.toLong())} → ${CadMemory.label(estimate, Locale.ROOT)}, " +
+                    val note = "CAD bellek tahmini: ${format.label} ${sizeLabel(size)} → ${CadMemory.label(estimate, Locale.ROOT)}, " +
                         "boş ${CadMemory.label(memory.availMem, Locale.ROOT)} (eşik ${CadMemory.label(memory.threshold, Locale.ROOT)}" +
                         (if (memory.lowMemory) ", bellek az" else "") + ")"
                     // availMem is 0 only when the system could not be asked: then open as before.
                     if (memory.availMem > 0 && CadMemory.tooLarge(estimate, budget)) {
                         Diagnostics.event("$note → soruldu")
-                        Held(HeldOpen(uri, info, bytes, note),CadMemoryWarning(info.name, estimate, memory.availMem))
+                        Held(HeldOpen(uri, info, file, note), MemoryWarning(uri, info.name, estimate, memory.availMem))
                     } else {
                         Diagnostics.event("$note → açıldı")
-                        Opened(openOnEngine(uri, info, bytes, started))
+                        Opened(openOnEngine(uri, info, file, started))
                     }
                 }
             }
-            if (gen != generation) return@launch
             val checked = result.getOrNull()
+            if (gen != generation) {
+                (checked as? Held)?.file?.file?.close()
+                return@launch
+            }
             if (checked is Held) {
                 // The question is asked over the home screen; nothing has reached the engine yet.
                 loading = false
@@ -157,11 +160,11 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // Should Android end the app while the drawing opens, the other documents lose
             // nothing since this copy (a busy engine is waited for a few seconds at most).
-            val copied = RecoveryHub.copyAllAndWait(RECOVERY_WAIT_MS)
+            val copied = RecoveryHub.copyAllAndWait(OpenMemory.RECOVERY_WAIT_MS)
             Diagnostics.event("${h.note} → yine de açıldı" + if (copied) "" else " (kurtarma kopyası zamanında bitmedi)")
             // Timed from here: the time the question was on screen is not the engine's.
             val started = SystemClock.elapsedRealtime()
-            val result = withContext(engine) { runCatching { openOnEngine(h.uri, h.info, h.bytes, started) } }
+            val result = withContext(engine) { runCatching { openOnEngine(h.uri, h.info, h.file, started) } }
             if (gen == generation) shown(result)
         }
     }
@@ -182,18 +185,19 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
         val h = held ?: return
         held = null
         memoryWarning = null
+        h.file.close()
         Diagnostics.event("${h.note} → vazgeçildi")
         close()
     }
 
-    /** Opens [bytes] in the engine; on the engine thread. */
-    private fun openOnEngine(uri: Uri, info: FileInfo, bytes: ByteArray, started: Long): CadUiState {
+    /** Opens [file] in the engine and closes it; on the engine thread. */
+    private fun openOnEngine(uri: Uri, info: FileInfo, file: FileBytes, started: Long): CadUiState {
         doc?.close()
         doc = null
         // The file's bytes are not kept: the engine keeps the drawing it reads, not the file
         // (a large DWG is tens of MB on top of the drawing).
         val peakBefore = CadMemory.peakResident()
-        val next = CadDocument.open(info.typedName, bytes)
+        val next = file.use { CadDocument.openFile(info.typedName, it) }
         Diagnostics.record("CAD ${info.typedName.substringAfterLast('.')} açma (${sizeLabel(info.size)})", started)
         // The process's real peak so far, to check the estimate against on this phone.
         val peakAfter = CadMemory.peakResident()
@@ -873,7 +877,7 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
                 onSuccess = { savedFile = SavedFile.at(app, dest, convertedName(s.fileName, "pdf"), "application/pdf") },
                 onFailure = {
                     // Not [error]: that is shown as "the file could not be opened".
-                    val why = app.getString(R.string.save_failed, it.message ?: it.javaClass.simpleName)
+                    val why = app.getString(R.string.save_failed, saveProblem(app, it))
                     android.widget.Toast.makeText(app, why, android.widget.Toast.LENGTH_LONG).show()
                 },
             )
@@ -910,35 +914,6 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
             renderedFor = null
             render()
         }
-    }
-
-    /** All of a document's bytes, read into one array of the file's size when the provider tells it. */
-    private fun readAll(resolver: android.content.ContentResolver, uri: Uri, size: Long): ByteArray {
-        val input = resolver.openInputStream(uri) ?: error("no data")
-        return input.use { stream ->
-            if (size <= 0 || size > Int.MAX_VALUE - 8) return@use stream.readBytes()
-            val bytes = ByteArray(size.toInt())
-            var read = 0
-            while (read < bytes.size) {
-                val n = stream.read(bytes, read, bytes.size - read)
-                if (n < 0) break
-                read += n
-            }
-            if (read < bytes.size) return@use bytes.copyOf(read)
-            // A provider whose size was too small: the rest is read on.
-            val next = stream.read()
-            if (next < 0) return@use bytes
-            val all = java.io.ByteArrayOutputStream(bytes.size * 2)
-            all.write(bytes)
-            all.write(next)
-            stream.copyTo(all)
-            all.toByteArray()
-        }
-    }
-
-    private companion object {
-        /** How long "Open anyway" waits for the other documents' recovery copies. */
-        const val RECOVERY_WAIT_MS = 5_000L
     }
 
     override fun onCleared() {

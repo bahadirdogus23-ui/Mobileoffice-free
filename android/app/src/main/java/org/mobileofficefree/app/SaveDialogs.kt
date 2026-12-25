@@ -162,6 +162,7 @@ internal fun SaveLossDialog(
 @Composable
 internal fun BackupOfferDialog(
     name: String,
+    appEnded: Boolean,
     onRestore: () -> Unit,
     onSaveElsewhere: () -> Unit,
     onShare: () -> Unit,
@@ -170,7 +171,7 @@ internal fun BackupOfferDialog(
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.backup_title)) },
-        text = { Text(stringResource(R.string.backup_body, name)) },
+        text = { Text(stringResource(if (appEnded) R.string.backup_body_app_ended else R.string.backup_body, name)) },
         confirmButton = {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Button(onClick = onRestore) { Text(stringResource(R.string.backup_restore)) }

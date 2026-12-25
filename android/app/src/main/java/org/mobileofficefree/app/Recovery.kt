@@ -5,10 +5,12 @@ import android.net.Uri
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.withTimeoutOrNull
+import org.mobileofficefree.engine.FileBytes
 
 /** Logcat tag of the recovery copies (written, offered, restored, discarded, cleared); the emulator smoke test prints these lines. */
 internal const val RECOVERY_LOG_TAG = "BadoRecovery"
@@ -37,7 +39,12 @@ class RecoveryStore(context: Context) {
         MessageDigest.getInstance("SHA-1").digest(uri.toString().toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** Keeps [bytes] (a document named [name]) as the recovery copy of the file at [uri]. */
-    fun write(uri: Uri, name: String, bytes: ByteArray) {
+    fun write(uri: Uri, name: String, bytes: ByteArray) = write(uri, name) { it.write(bytes) }
+
+    /** The same of a document that is not in the Java heap (see [FileBytes]). */
+    fun write(uri: Uri, name: String, file: FileBytes) = write(uri, name, file::writeTo)
+
+    private fun write(uri: Uri, name: String, content: (OutputStream) -> Unit) {
         val k = key(uri)
         // The name first, so a copy in place is always findable even if the app is killed
         // between the two moves; each is written beside, then moved over, never left half written.
@@ -51,9 +58,16 @@ class RecoveryStore(context: Context) {
             replaceRecoveryCopy(keyTmp, File(dir, "$k.new"))
         }
         val tmp = File(dir, "$k.tmp")
-        tmp.writeBytes(bytes)
+        try {
+            tmp.outputStream().use(content)
+        } catch (e: Throwable) {
+            // No room for it: what was written of it would only take more.
+            tmp.delete()
+            throw e
+        }
+        val size = tmp.length()
         replaceRecoveryCopy(tmp, File(dir, "$k.bin"))
-        Log.i(RECOVERY_LOG_TAG, "copy written: ${logName(uri)}, ${bytes.size} bytes")
+        Log.i(RECOVERY_LOG_TAG, "copy written: ${logName(uri)}, $size bytes")
     }
 
     /** The recovery copy of the file at [uri], if one was left behind. */
@@ -151,6 +165,60 @@ const val RECOVERY_EVERY_MS = 30_000L
 
 /** How soon after the first unsaved edit the first copy is made, and how often the loop looks. */
 const val RECOVERY_FIRST_MS = 5_000L
+
+/**
+ * When a document's unsaved edits are copied for recovery: soon after the first of them, then every
+ * [RECOVERY_EVERY_MS] while the person keeps editing, and as soon as the edits pause. The first copy
+ * is often made in the middle of typing; without the one at the pause the rest of what was typed
+ * stayed out of it for [RECOVERY_EVERY_MS], and a crash in that time lost it.
+ *
+ * Nothing is copied again while nothing changed, and after a copy that took long (a presentation of
+ * 160 MB) the next one waits [REST] times as long: the copies would otherwise keep the engine from
+ * answering the person, and the phone writing.
+ */
+internal class RecoveryPace {
+    /** The edits (a count that grows with each) the last copy holds; -1: there is none. */
+    private var copied = -1L
+
+    /** The edits at the last look: the same again means a pause. */
+    private var seen = -1L
+
+    /** When the last copy was made or failed, and how long the next one waits after it. */
+    private var lastAt = 0L
+    private var wait = 0L
+
+    /** The document was opened, saved or closed: there is no copy, and none is needed until an edit. */
+    fun reset() {
+        copied = -1L
+        seen = -1L
+        lastAt = 0L
+        wait = 0L
+    }
+
+    /** Whether the last copy holds [edits]. */
+    fun holds(edits: Long): Boolean = edits == copied
+
+    /** Asked every [RECOVERY_FIRST_MS] while there are unsaved edits: whether to copy them now. */
+    fun due(edits: Long, now: Long): Boolean {
+        val paused = edits == seen
+        seen = edits
+        if (holds(edits)) return false
+        if (lastAt == 0L) return true
+        return now - lastAt >= if (paused) wait else maxOf(wait, RECOVERY_EVERY_MS)
+    }
+
+    /** A copy of [edits] ended at [now] after [took] ms; [made] is false when it failed. */
+    fun tried(edits: Long, made: Boolean, now: Long, took: Long) {
+        if (made) copied = edits
+        lastAt = now
+        // One that failed (no room, no memory) would most likely fail again at once.
+        wait = if (made) took * REST else maxOf(took * REST, RECOVERY_EVERY_MS)
+    }
+
+    private companion object {
+        const val REST = 10L
+    }
+}
 
 /**
  * The open documents' "copy now" hooks: when the app goes to the background (where Android may

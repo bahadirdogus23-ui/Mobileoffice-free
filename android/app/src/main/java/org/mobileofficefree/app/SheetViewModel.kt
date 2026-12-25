@@ -22,6 +22,7 @@ import org.json.JSONObject
 import java.util.Locale
 import org.mobileofficefree.engine.CellLook
 import org.mobileofficefree.engine.FunctionDoc
+import org.mobileofficefree.engine.FileBytes
 import org.mobileofficefree.engine.SheetDocument
 import org.mobileofficefree.engine.SheetLoss
 import org.mobileofficefree.engine.nativeVersion
@@ -368,37 +369,30 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     var recoveryOffer by mutableStateOf<RecoveryStore.Copy?>(null)
         private set
 
-    /** When the last recovery copy was made (0: none since the last save or open). */
-    private var lastCopyAt = 0L
-
-    /** The [editRevision] the last recovery copy holds (-1: none since the last save or open). */
-    private var copiedRevision = -1L
-
-    /** The [editRevision] the recovery loop saw on its last look: the same one again means typing paused. */
-    private var seenRevision = -1L
+    /** When the unsaved edits are copied. */
+    private val pace = RecoveryPace()
 
     private suspend fun copyForRecovery() {
         // A new workbook has no file: its copies go under its own key (see [newKey]).
         val uri = recoveryKey() ?: return
         val d = doc ?: return
-        if (!unsaved) return
+        if (!unsaved || pace.holds(editRevision)) return
         // Edits up to this revision are already queued on the engine thread, ahead of the copy.
         val revision = editRevision
-        val copied = withContext(engine) {
-            if (!unsaved || recoveryKey() != uri || doc !== d) return@withContext false
+        fun wanted() = unsaved && recoveryKey() == uri && doc === d
+        val started = SystemClock.elapsedRealtime()
+        val made = withContext(engine) {
+            if (!wanted()) return@withContext null
             runCatching {
                 Measurements.time("Excel: kurtarma kopyası") {
-                    val bytes = d.save("recovery.xlsx")
-                    if (!unsaved || recoveryKey() != uri || doc !== d) return@time false
-                    recovery.write(uri, "recovery.xlsx", bytes)
+                    d.saveFile("recovery.xlsx").use { if (wanted()) recovery.write(uri, "recovery.xlsx", it) }
                     true
                 }
-            }.getOrDefault(false)
+            }.onFailure { android.util.Log.w(RECOVERY_LOG_TAG, "copy failed", it) }.getOrDefault(false)
         }
-        if (copied && recoveryKey() == uri && doc === d) {
-            lastCopyAt = System.currentTimeMillis()
-            copiedRevision = revision
-        }
+        // Saved, or its changes thrown away, while the copy was being written: none to offer.
+        if (made == true && !unsaved) recovery.clear(uri)
+        if (made != null && wanted()) pace.tried(revision, made, SystemClock.elapsedRealtime(), SystemClock.elapsedRealtime() - started)
     }
 
     private val copyNow: () -> kotlinx.coroutines.Job = { viewModelScope.launch { copyForRecovery() } }
@@ -406,22 +400,9 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     init {
         RecoveryHub.register(copyNow)
         viewModelScope.launch {
-            // The first copy soon after the first edit, then one every RECOVERY_EVERY_MS while the
-            // person keeps editing, and one as soon as the edits pause. The first copy is often
-            // made in the middle of typing; without the copy after the pause the rest of what was
-            // typed stayed out of it for RECOVERY_EVERY_MS, and a crash in that time lost it.
             while (true) {
                 kotlinx.coroutines.delay(RECOVERY_FIRST_MS)
-                val now = editRevision
-                val paused = now == seenRevision
-                seenRevision = now
-                if (!unsaved) {
-                    lastCopyAt = 0L
-                    copiedRevision = -1L
-                    continue
-                }
-                val pausedAfterCopy = paused && now != copiedRevision
-                if (lastCopyAt == 0L || pausedAfterCopy || System.currentTimeMillis() - lastCopyAt >= RECOVERY_EVERY_MS) copyForRecovery()
+                if (!unsaved) pace.reset() else if (pace.due(editRevision, SystemClock.elapsedRealtime())) copyForRecovery()
             }
         }
     }
@@ -472,7 +453,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         val session = ++openSession
         pendingFind = null
         closeAfterSave = false
-        lastCopyAt = 0L
+        pace.reset()
         unsaved = false
         recoveryOffer = null
         forgetWorkbookNotes()
@@ -611,7 +592,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens the recovery [copy], locked with [pass] when the workbook had a password. Engine thread. */
     private fun openCopy(copy: RecoveryStore.Copy, pass: String?): SheetUiState {
-        val opened = SheetDocument.open(copy.name, copy.file.readBytes(), pass)
+        val opened = copy.file.wholeFile().use { SheetDocument.openFile(copy.name, it, pass) }
         val state = replaceDocument(opened)
         isProtected = opened.hasPassword()
         filePassword = pass.takeIf { isProtected }
@@ -662,11 +643,39 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun open(uri: Uri) {
+    fun open(uri: Uri) = open(uri, anyway = false)
+
+    /** A workbook held back because opening it probably needs more memory than is free; the person decides. */
+    var memoryWarning by mutableStateOf<MemoryWarning?>(null)
+        private set
+
+    /** "Open anyway": the unsaved edits of the other documents are copied for recovery first. */
+    fun openAnyway() {
+        val uri = memoryWarning?.uri ?: return
+        memoryWarning = null
+        screen = Screen.Loading
+        val find = pendingFind
+        val session = openSession
+        viewModelScope.launch {
+            RecoveryHub.copyAllAndWait(OpenMemory.RECOVERY_WAIT_MS)
+            // Given up meanwhile ("Cancel").
+            if (session != openSession) return@launch
+            open(uri, anyway = true)
+            find?.let(::requestFind)
+        }
+    }
+
+    /** "Cancel": not opened. */
+    fun cancelMemoryWarning() {
+        memoryWarning = null
+    }
+
+    private fun open(uri: Uri, anyway: Boolean) {
         val session = ++openSession
         pendingFind = null
+        memoryWarning = null
         closeAfterSave = false
-        lastCopyAt = 0L
+        pace.reset()
         unsaved = false
         newKey = null
         forgetWorkbookNotes()
@@ -679,10 +688,9 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                     val info = FileInfo.of(resolver, uri)
                     // The engine picks its reader (and later its writer) from the extension.
                     val name = info.typedName
-                    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: error("no data")
+                    if (!anyway) OpenMemory.check(getApplication(), uri, DocumentKind.SHEET, info)
                     val pass = password.also { password = null }
-                    val opened = SheetDocument.open(name, bytes, pass)
+                    val opened = resolver.wholeFile(uri, info.size).use { SheetDocument.openFile(name, it, pass) }
                     if (session != openSession) {
                         opened.close()
                         error("given up")
@@ -732,7 +740,10 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 onFailure = {
                     screen = Screen.Home
-                    if (!asksPassword(it, uri)) message = text(R.string.open_failed, openProblem(getApplication(), it))
+                    when {
+                        it is NeedsMemory -> memoryWarning = it.warning
+                        !asksPassword(it, uri) -> message = text(R.string.open_failed, openProblem(getApplication(), it))
+                    }
                 },
             )
         }
@@ -766,7 +777,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun close() {
-        lastCopyAt = 0L
+        pace.reset()
         unsaved = false
         isProtected = false
         // A copy still kept under it (if any) stays on the home screen's card.
@@ -1771,8 +1782,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             val result = withContext(engine) {
                 if (doc !== owner) return@withContext null
                 runCatching {
-                    val bytes = owner.saveTurkishCsv()
-                    SafeSave.write(app, uri, displayName(app.contentResolver, uri), bytes)
+                    owner.saveTurkishCsvFile().use { SafeSave.write(app, uri, displayName(app.contentResolver, uri), it) }
                 }
             } ?: return@launch
             result.fold(
@@ -2063,20 +2073,25 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                 message = text(if (rowsCut) R.string.save_over_truncated else R.string.save_over_incomplete)
                 return@launch
             }
-            val result = withContext(engine) {
-                if (doc !== owner) return@withContext null
-                runCatching {
-                    val d = owner
-                    val name = displayName(resolver, uri)
-                    val bytes = Measurements.time("Excel: kaydetme") { d.save(name) }
-                    Diagnostics.event("Excel kaydedildi: ${bytes.size / 1024} KB")
-                    // The whole file ("wt"), its original kept first (see SafeSave).
-                    SafeSave.write(app, uri, name, bytes)
-                    // A new .xlsx/.xlsm holds the whole workbook as it is now: the session goes on
-                    // in it (as Office does after "Save as"), so the next "Save" writes over it.
-                    val continues = uri != source && writesInPlace(name) && !ArchiveFiles.isCacheCopy(getApplication(), uri)
-                    if (continues) RecentFiles(getApplication()).remember(uri, name, DocumentKind.SHEET, bytes.size.toLong())
-                    name.takeIf { continues }
+            val result = slowWork.showing {
+                withContext(engine) {
+                    if (doc !== owner) return@withContext null
+                    runCatching {
+                        val d = owner
+                        val name = displayName(resolver, uri)
+                        // Made whole before the file is touched: a failure here leaves it as it was.
+                        Measurements.time("Excel: kaydetme") { d.saveFile(name) }.use { file ->
+                            val size = file.size().toLong()
+                            Diagnostics.event("Excel kaydedildi: ${size / 1024} KB")
+                            // The whole file ("wt"), its original kept first (see SafeSave).
+                            SafeSave.write(app, uri, name, file)
+                            // A new .xlsx/.xlsm holds the whole workbook as it is now: the session goes on
+                            // in it (as Office does after "Save as"), so the next "Save" writes over it.
+                            val continues = uri != source && writesInPlace(name) && !ArchiveFiles.isCacheCopy(getApplication(), uri)
+                            if (continues) RecentFiles(getApplication()).remember(uri, name, DocumentKind.SHEET, size)
+                            name.takeIf { continues }
+                        }
+                    }
                 }
             }
             if (doc !== owner) return@launch
@@ -2130,19 +2145,25 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         val resolver = getApplication<Application>().contentResolver
         val current = (screen as? Screen.Sheet)?.state ?: return
         viewModelScope.launch {
-            val result = withContext(engine) {
-                runCatching {
-                    val d = doc ?: error("no document")
-                    val bytes = pdfWith(d, setup, current)
-                    resolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("cannot write")
+            val result = slowWork.showing {
+                withContext(engine) {
+                    runCatching {
+                        val d = doc ?: error("no document")
+                        pdfWith(d, setup, current).use { file ->
+                            resolver.openOutputStream(uri, "wt")?.use(file::writeTo) ?: error("cannot write")
+                        }
+                    }
                 }
             }
             result.fold(
                 onSuccess = { savedFile = SavedFile.at(getApplication(), uri, convertedName(current.fileName, "pdf"), "application/pdf") },
-                onFailure = { message = text(R.string.save_failed, it.message ?: it.javaClass.simpleName) },
+                onFailure = { message = text(R.string.save_failed, saveProblem(getApplication(), it)) },
             )
         }
     }
+
+    /** A large file being written: the screen shows a moving line while [SlowWork.on]. */
+    val slowWork = SlowWork(viewModelScope)
 
     /** The PDF or CSV just written, offered to be opened or shared ([SavedFileOffer]). */
     var savedFile by mutableStateOf<SavedFile?>(null)
@@ -2153,7 +2174,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Runs on the engine thread: the PDF of a copy of the workbook with [setup] in its sheets' Page Setup. */
-    private fun pdfWith(d: SheetDocument, setup: PdfSetup, current: SheetUiState): ByteArray {
+    private fun pdfWith(d: SheetDocument, setup: PdfSetup, current: SheetUiState): FileBytes {
         val sheets = if (setup.allSheets) current.sheetNames.indices.toList() else listOf(current.sheet)
         val footer = "&C" + getApplication<Application>().getString(R.string.page_word) + " &P / &N"
         val page = JSONObject()
@@ -2173,7 +2194,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         // "This sheet" is the active one; the copy takes the active sheet with it.
         d.setActiveSheet(current.sheet.toUInt())
         val range = setup.range.trim().takeIf { it.isNotEmpty() && !setup.allSheets }
-        return d.exportPdfWith(sheets.map { it.toUInt() }, page.toString(), margins, setup.allSheets, range, setup.fit == "page")
+        return d.exportPdfWithFile(sheets.map { it.toUInt() }, page.toString(), margins, setup.allSheets, range, setup.fit == "page")
     }
 
     /** The PDF [setup] makes, its first pages drawn [widthPx] wide, for the Page Setup sheet. */
@@ -2183,7 +2204,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         return withContext(engine) {
             runCatching {
                 val d = doc ?: error("no document")
-                cache.writeBytes(pdfWith(d, setup, current))
+                pdfWith(d, setup, current).use { file -> cache.outputStream().use(file::writeTo) }
                 android.os.ParcelFileDescriptor.open(cache, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                     android.graphics.pdf.PdfRenderer(fd).use { r ->
                         val images = (0 until minOf(r.pageCount, 4)).map { i ->

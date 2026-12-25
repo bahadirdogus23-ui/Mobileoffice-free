@@ -1,6 +1,5 @@
 package org.mobileofficefree.app
 
-import org.mobileofficefree.engine.MoException
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
@@ -13,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +22,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.mobileofficefree.engine.FileBytes
+import org.mobileofficefree.engine.MoException
 
 /** Logcat tag of the Word and slide saves (requested, refused, written, failed); the emulator smoke test prints these lines. */
 internal const val SAVE_LOG_TAG = "BadoSave"
@@ -131,44 +133,45 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
     var recoveryOffer by mutableStateOf<RecoveryStore.Copy?>(null)
         private set
 
-    /** The document as a file for recovery: its name (whose extension says the format) and bytes; null when it cannot be. */
-    protected open fun recoveryBytes(): Pair<String, ByteArray>? = null
+    /** The document as a file for recovery: its name (whose extension says the format) and content; null when it cannot be. */
+    protected open fun recoveryFile(): Pair<String, FileBytes>? = null
 
-    /** Opens the recovered [bytes] (a document named [name]) in place of the open one; returns its pages. */
-    protected open fun restoreFrom(name: String, bytes: ByteArray): List<Pair<Float, Float>> = error("cannot recover")
+    /** Opens the recovery copy [file] (a document named [name]) in place of the open one; returns its pages. */
+    protected open fun restoreFrom(name: String, file: File): List<Pair<Float, Float>> = error("cannot recover")
 
-    /** When the last recovery copy was made (0: none since the last save or open). */
-    private var lastCopyAt = 0L
+    /** When the unsaved edits are copied. */
+    private val pace = RecoveryPace()
 
-    /**
-     * The [state] the last recovery copy was made of. Every edit replaces [state] (see
-     * [pagesChanged] and [pagesEdited]), so another object means edits the copy does not hold.
-     */
-    private var copiedState: PagedUiState? = null
+    /** Counts the changes to the document: another number means changes the last recovery copy does not hold. */
+    private var changes = 0L
 
-    /** The [state] the recovery loop saw on its last look: the same one again means typing paused. */
-    private var seenState: PagedUiState? = null
+    /** The document changed in a way its pages do not show (a password). Call on the main thread. */
+    protected fun changed() {
+        changes++
+    }
 
     private suspend fun copyForRecovery() {
-        val opened = state ?: return
-        val uri = opened.uri
-        if (loading || !hasUnsavedChanges) return
-        val copied = withContext(engine) {
-            // A load/save/close may have completed while this job waited for the engine.
-            if (loading || state !== opened || !hasUnsavedChanges) return@withContext false
+        val uri = state?.uri ?: return
+        val session = documentSession
+        if (loading || !hasUnsavedChanges || pace.holds(changes)) return
+        // Counted on this thread after the engine made them: the copy may hold later ones, never fewer.
+        val held = changes
+        fun wanted() = !loading && session == documentSession && hasUnsavedChanges
+        val started = SystemClock.elapsedRealtime()
+        val made = withContext(engine) {
+            // A load, save or close may have completed while this job waited for the engine.
+            if (!wanted()) return@withContext null
             runCatching {
                 Measurements.time("${kind.label()}: kurtarma kopyası") {
-                    val copy = recoveryBytes() ?: return@time false
-                    if (loading || state !== opened || !hasUnsavedChanges) return@time false
-                    recovery.write(uri, copy.first, copy.second)
+                    val (name, file) = recoveryFile() ?: return@time false
+                    file.use { if (wanted()) recovery.write(uri, name, it) }
                     true
                 }
-            }.getOrDefault(false)
+            }.onFailure { android.util.Log.w(RECOVERY_LOG_TAG, "copy failed", it) }.getOrDefault(false)
         }
-        if (copied && state === opened) {
-            lastCopyAt = System.currentTimeMillis()
-            copiedState = opened
-        }
+        if (session != documentSession) return
+        // Saved, or its changes thrown away, while the copy was being written: none to offer.
+        if (!hasUnsavedChanges) recovery.clear(uri) else if (made != null) pace.tried(held, made, SystemClock.elapsedRealtime(), SystemClock.elapsedRealtime() - started)
     }
 
     private val copyNow: () -> kotlinx.coroutines.Job = { viewModelScope.launch { copyForRecovery() } }
@@ -176,22 +179,9 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
     init {
         RecoveryHub.register(copyNow)
         viewModelScope.launch {
-            // The first copy soon after the first edit, then one every RECOVERY_EVERY_MS while the
-            // person keeps editing, and one as soon as the edits pause. The first copy is often
-            // made in the middle of typing; without the copy after the pause the rest of what was
-            // typed stayed out of it for RECOVERY_EVERY_MS, and a crash in that time lost it.
             while (true) {
-                kotlinx.coroutines.delay(RECOVERY_FIRST_MS)
-                val now = state
-                val paused = now === seenState
-                seenState = now
-                if (!hasUnsavedChanges) {
-                    lastCopyAt = 0L
-                    copiedState = null
-                    continue
-                }
-                val pausedAfterCopy = paused && now !== copiedState
-                if (lastCopyAt == 0L || pausedAfterCopy || System.currentTimeMillis() - lastCopyAt >= RECOVERY_EVERY_MS) copyForRecovery()
+                delay(RECOVERY_FIRST_MS)
+                if (!hasUnsavedChanges) pace.reset() else if (pace.due(changes, SystemClock.elapsedRealtime())) copyForRecovery()
             }
         }
     }
@@ -203,7 +193,7 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
         val uri = state?.uri
         recoveryOffer = null
         viewModelScope.launch {
-            val result = withContext(engine) { runCatching { restoreFrom(copy.name, copy.file.readBytes()) } }
+            val result = withContext(engine) { runCatching { restoreFrom(copy.name, copy.file) } }
             if (uri != null && result.exceptionOrNull()?.let { asksPassword(uri, it) } == true) {
                 // Its password was put on after the file was opened, and the app ended before the save.
                 lockedCopy = copy
@@ -240,6 +230,7 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
 
     /** After an edit changed the pages: show the new ones. Call on the main thread. */
     protected fun pagesChanged(pages: List<Pair<Float, Float>>) {
+        changes++
         state = state?.copy(pages = pages)
         clearPages()
         clearSearch()
@@ -251,6 +242,7 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
      */
     protected fun pagesEdited(pages: List<Pair<Float, Float>>, only: Int? = null) {
         val s = state ?: return
+        changes++
         state = s.copy(pages = pages, edits = s.edits + 1)
         // Read only while TalkBack is on; then the page text follows once typing pauses.
         textEdits++
@@ -369,7 +361,10 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
     open val exportFormats: List<ExportFormat> = emptyList()
 
     /** The document in format [ext]. Runs on [engine]. */
-    protected open fun export(ext: String, name: String): ByteArray = error("cannot convert")
+    protected open fun export(ext: String, name: String): FileBytes = error("cannot convert")
+
+    /** A large file being written: the screen shows a moving line while [SlowWork.on]. */
+    val slowWork = SlowWork(viewModelScope)
 
     /** One-off messages for the person (saved, failed). */
     var notice by mutableStateOf<String?>(null)
@@ -385,17 +380,20 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
         val name = state?.fileName ?: return
         viewModelScope.launch {
             val started = SystemClock.elapsedRealtime()
-            val result = withContext(engine) {
-                runCatching {
-                    val bytes = export(format.ext, convertedName(name, format.ext))
-                    // "wt" truncates: without it some providers leave an old file's tail behind.
-                    app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("cannot write")
+            val result = slowWork.showing {
+                withContext(engine) {
+                    runCatching {
+                        export(format.ext, convertedName(name, format.ext)).use { file ->
+                            // "wt" truncates: without it some providers leave an old file's tail behind.
+                            app.contentResolver.openOutputStream(uri, "wt")?.use(file::writeTo) ?: error("cannot write")
+                        }
+                    }
                 }
             }
             if (result.isSuccess) Diagnostics.record("${kind.name} → ${format.ext}", started)
             result.fold(
                 onSuccess = { offerSaved(SavedFile.at(app, uri, convertedName(name, format.ext), format.mime)) },
-                onFailure = { notice = app.getString(R.string.save_failed, it.message ?: it.javaClass.simpleName) },
+                onFailure = { notice = app.getString(R.string.save_failed, saveProblem(app, it)) },
             )
         }
     }
@@ -511,8 +509,8 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
     /** The file [info] was opened (after [load]); for what is kept per file. Runs on [engine]; must not throw. */
     protected open fun loaded(info: FileInfo) {}
 
-    /** Opens [uri] (named [name]) and returns its page sizes in points. Runs on [engine]. */
-    protected abstract fun load(uri: Uri, name: String): List<Pair<Float, Float>>
+    /** Opens [uri] (named [name], [size] bytes; -1: not known) and returns its page sizes in points. Runs on [engine]. */
+    protected abstract fun load(uri: Uri, name: String, size: Long): List<Pair<Float, Float>>
 
     /** Draws page [index] [widthPx] pixels wide, dark for [night] (only asked when [drawsNight]). Runs on [engine]. */
     protected abstract fun renderPage(index: Int, widthPx: Int, night: Boolean): Bitmap?
@@ -520,10 +518,38 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
     /** Releases the open document. Runs on [engine]. */
     protected abstract fun release()
 
-    fun open(uri: Uri) {
+    fun open(uri: Uri) = open(uri, anyway = false)
+
+    /** A document held back because opening it probably needs more memory than is free; the person decides. */
+    var memoryWarning by mutableStateOf<MemoryWarning?>(null)
+        private set
+
+    /** "Open anyway": the unsaved edits of the other documents are copied for recovery first. */
+    fun openAnyway() {
+        val uri = memoryWarning?.uri ?: return
+        memoryWarning = null
+        loading = true
+        val find = pendingFind
+        val session = documentSession
+        viewModelScope.launch {
+            RecoveryHub.copyAllAndWait(OpenMemory.RECOVERY_WAIT_MS)
+            // Given up meanwhile ("Cancel").
+            if (session != documentSession) return@launch
+            open(uri, anyway = true)
+            find?.let(::requestFind)
+        }
+    }
+
+    /** "Cancel": not opened. */
+    fun cancelMemoryWarning() {
+        memoryWarning = null
+    }
+
+    private fun open(uri: Uri, anyway: Boolean) {
         val session = ++documentSession
         pendingFind = null
-        lastCopyAt = 0L
+        memoryWarning = null
+        pace.reset()
         val resolver = getApplication<Application>().contentResolver
         loading = true
         val started = SystemClock.elapsedRealtime()
@@ -533,7 +559,8 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
                 runCatching {
                     release()
                     val info = FileInfo.of(resolver, uri)
-                    val pages = load(uri, info.typedName)
+                    if (!anyway) OpenMemory.check(getApplication(), uri, kind, info)
+                    val pages = load(uri, info.typedName, info.size)
                     loaded(info)
                     Diagnostics.record("${kind.name} ${info.typedName.substringAfterLast('.')} açma (${pages.size} sayfa, ${sizeLabel(info.size)})", started)
                     firstPageFrom = SystemClock.elapsedRealtime()
@@ -554,7 +581,12 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
                     notice = note
                     recoveryOffer = recovery.find(uri)
                 },
-                onFailure = { if (!asksPassword(uri, it)) error = openProblem(getApplication(), it) },
+                onFailure = {
+                    when {
+                        it is NeedsMemory -> memoryWarning = it.warning
+                        !asksPassword(uri, it) -> error = openProblem(getApplication(), it)
+                    }
+                },
             )
         }
     }
@@ -638,7 +670,7 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
         documentSession++
         loading = false
         savedFile = null
-        lastCopyAt = 0L
+        pace.reset()
         stopReading()
         state = null
         clearSearch()

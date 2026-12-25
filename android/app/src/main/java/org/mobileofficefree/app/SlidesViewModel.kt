@@ -9,11 +9,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.mobileofficefree.engine.DocTable
+import org.mobileofficefree.engine.FileBytes
 import org.mobileofficefree.engine.SlideCellFormat
 import org.mobileofficefree.engine.SlideCellRange
 import org.mobileofficefree.engine.SlideCellState
@@ -610,13 +612,18 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
                 tell(app.getString(R.string.save_over_incomplete))
                 return@launch
             }
-            val result = withContext(engine) {
-                runCatching {
-                    val bytes = Measurements.time("Sunu: kaydetme") { d.save(name) }
-                    Diagnostics.event("Sunu kaydedildi: ${bytes.size / 1024} KB")
-                    SafeSave.write(app, dest, name, bytes)
-                    android.util.Log.i(SAVE_LOG_TAG, "Slides save written: $name, ${bytes.size} bytes")
-                    newOpenedFile(dest, name, bytes.size.toLong())
+            val result = slowWork.showing {
+                withContext(engine) {
+                    runCatching {
+                        // Made whole before the file is touched: a failure here leaves it as it was.
+                        Measurements.time("Sunu: kaydetme") { d.saveFile(name) }.use { file ->
+                            val size = file.size().toLong()
+                            Diagnostics.event("Sunu kaydedildi: ${size / 1024} KB")
+                            SafeSave.write(app, dest, name, file)
+                            android.util.Log.i(SAVE_LOG_TAG, "Slides save written: $name, $size bytes")
+                            newOpenedFile(dest, name, size)
+                        }
+                    }
                 }
             }
             result.exceptionOrNull()?.let { android.util.Log.w(SAVE_LOG_TAG, "Slides save failed: $name", it) }
@@ -672,14 +679,15 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
             }
             isProtected = pass != null
             dirty = true
+            changed()
         }
     }
 
-    override fun recoveryBytes(): Pair<String, ByteArray>? = doc?.let { "recovery.pptx" to it.save("recovery.pptx") }
+    override fun recoveryFile(): Pair<String, FileBytes>? = doc?.let { "recovery.pptx" to it.saveFile("recovery.pptx") }
 
-    override fun restoreFrom(name: String, bytes: ByteArray): List<Pair<Float, Float>> {
+    override fun restoreFrom(name: String, file: File): List<Pair<Float, Float>> {
         OfficeFonts.forSlides(getApplication<Application>())
-        val next = SlidesDocument.open(bytes, filePassword)
+        val next = file.wholeFile().use { SlidesDocument.openFile(it, filePassword) }
         doc?.close()
         doc = next
         isProtected = next.hasPassword()
@@ -692,20 +700,21 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
         return List(next.slideCount().toInt()) { size.width to size.height }
     }
 
-    override fun load(uri: Uri, name: String): List<Pair<Float, Float>> {
-        val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: error("no data")
-        OfficeFonts.forSlides(getApplication<Application>())
+    override fun load(uri: Uri, name: String, size: Long): List<Pair<Float, Float>> {
+        val app = getApplication<Application>()
         val pass = takePassword()
-        val next = SlidesDocument.open(bytes, pass)
+        val next = app.contentResolver.wholeFile(uri, size).use { file ->
+            OfficeFonts.forSlides(app)
+            SlidesDocument.openFile(file, pass)
+        }
         doc = next
         isProtected = next.hasPassword()
         filePassword = pass.takeIf { isProtected }
         source = uri
         fileName = name
         incomplete = next.openedIncomplete()
-        val size = next.slideSize()
-        return List(next.slideCount().toInt()) { size.width to size.height }
+        val slide = next.slideSize()
+        return List(next.slideCount().toInt()) { slide.width to slide.height }
     }
 
     override fun renderPage(index: Int, widthPx: Int, night: Boolean): Bitmap? {
@@ -780,7 +789,7 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
 
     override val exportFormats = listOf(PDF_FORMAT)
 
-    override fun export(ext: String, name: String): ByteArray = doc?.exportPdf() ?: error("no document")
+    override fun export(ext: String, name: String): FileBytes = doc?.exportPdfFile() ?: error("no document")
 
     override fun release() {
         doc?.close()

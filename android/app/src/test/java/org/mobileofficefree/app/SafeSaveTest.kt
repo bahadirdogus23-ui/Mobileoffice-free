@@ -128,6 +128,56 @@ class SafeSaveTest {
     }
 
     @Test
+    fun aLargeOriginalIsKeptOnlyUntilTheWriteWorked() {
+        val store = BackupStore(File(folder.root, "backup"), maxStayingBytes = 4)
+        fun keep(key: String, content: String) = store.keep(key, "a.pptx", 1) { ByteArrayInputStream(content.toByteArray()) }
+        // Kept while its file is written, like any other…
+        assertEquals("12345", keep("large", "12345")!!.file.readText())
+        store.markWriting("large", "content://x/large")
+        store.clearFailed("large")
+        // …and gone once that worked: the storage is the person's.
+        assertNull(store.current("large"))
+        assertFalse(File(folder.root, "backup/large").exists())
+        // A small one stays a while.
+        keep("small", "1234")
+        store.clearFailed("small")
+        assertNotNull(store.current("small"))
+        // A write that failed keeps the large one too.
+        keep("large", "12345")
+        store.markWriting("large", "content://x/large")
+        store.markFailed("large")
+        assertEquals("12345", store.current("large")!!.file.readText())
+    }
+
+    @Test
+    fun aWriteTheAppDidNotLiveToEndIsToldOnceOnTheNextStart() {
+        val store = BackupStore(File(folder.root, "backup"))
+        store.keep("k", "Sunum.pptx", 5) { ByteArrayInputStream("whole original".toByteArray()) }
+        store.markWriting("k", "content://x/Sunum.pptx")
+        // The app ends here. The next one finds what was being written, and the original.
+        val next = BackupStore(File(folder.root, "backup"))
+        assertTrue(next.failed("k"))
+        val (dest, original) = next.takeInterrupted()!!
+        assertEquals("content://x/Sunum.pptx", dest)
+        assertEquals("Sunum.pptx", original.file.name)
+        assertEquals("whole original", original.file.readText())
+        assertNull(next.takeInterrupted())
+        // What the cut write left behind never replaces it, until a write works.
+        assertEquals("whole original", next.keep("k", "Sunum.pptx", 9) { ByteArrayInputStream("cut".toByteArray()) }!!.file.readText())
+        next.clearFailed("k")
+        assertFalse(next.failed("k"))
+        // One that never got to the file (it could not be opened for writing) is no failed write.
+        next.markWriting("k", "content://x/Sunum.pptx")
+        next.notWritten("k")
+        assertFalse(next.failed("k"))
+        // A write that ended leaves nothing to tell, and neither does an empty folder.
+        next.markWriting("k", "content://x/Sunum.pptx")
+        next.clearFailed("k")
+        assertNull(next.takeInterrupted())
+        assertNull(BackupStore(File(folder.root, "none")).takeInterrupted())
+    }
+
+    @Test
     fun copyAtMostStopsPastTheLimit() {
         val out = ByteArrayOutputStream()
         assertEquals(3L, copyAtMost(ByteArrayInputStream("abc".toByteArray()), out, 3))
