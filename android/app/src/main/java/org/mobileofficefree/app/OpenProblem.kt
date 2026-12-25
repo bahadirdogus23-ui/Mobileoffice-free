@@ -1,0 +1,38 @@
+package org.mobileofficefree.app
+
+import android.content.Context
+import java.io.EOFException
+import java.io.FileNotFoundException
+import java.util.zip.ZipException
+import org.mobileofficefree.engine.MoException
+
+/**
+ * Why a file could not be opened, in the person's words. The engines say it in English and for
+ * programmers ("invalid Zip archive: Could not find EOCD"): that goes to the log, and with it into
+ * a report, instead of onto the screen.
+ */
+internal fun openProblem(context: Context, e: Throwable): String {
+    android.util.Log.w("BadoOpen", "open failed", e)
+    // Without the file's name or place, which a report never carries.
+    val said = if (e is MoException || e is ZipException) ": " + e.message.orEmpty().replace(QUOTED, "…").take(200) else ""
+    Diagnostics.event("open failed: ${e.javaClass.simpleName}$said")
+    return openProblemOf(e)?.let(context::getString) ?: e.message ?: e.javaClass.simpleName
+}
+
+/** A name an engine puts in its message ("'Teklif.xlsx' is …"). */
+private val QUOTED = Regex("'[^']*'|\"[^\"]*\"|/[^ :]+")
+
+/** The app's own words for [e] (a string), or null when there are none and its message has to do. */
+internal fun openProblemOf(e: Throwable): Int? {
+    val said = e.message.orEmpty()
+    fun says(vararg words: String) = words.any { said.contains(it, ignoreCase = true) }
+    return when {
+        e is OutOfMemoryError -> R.string.open_problem_memory
+        e is SecurityException || says("EACCES", "Permission denied", "Permission Denial") -> R.string.open_problem_denied
+        // "no data": the app that keeps the file gave nothing for its address.
+        e is FileNotFoundException || said == "no data" || says("ENOENT", "No such file") -> R.string.open_problem_gone
+        e is MoException.NeedsPassword || e is MoException.WrongPassword || says("password") -> R.string.open_problem_password
+        e is ZipException || e is EOFException || e is MoException.Open -> R.string.open_problem_damaged
+        else -> null
+    }
+}

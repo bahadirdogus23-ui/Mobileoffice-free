@@ -304,6 +304,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     /** The notes and figures of the workbook being left (another opens, or none). */
     private fun forgetWorkbookNotes() {
         forgetDataTools()
+        savedFile = null
         fileNotes = emptyList()
         statsJob?.cancel()
         selectionStats = null
@@ -459,6 +460,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun openUnsaved(copy: RecoveryStore.Copy) {
         val key = copy.key ?: return
+        val session = ++openSession
         pendingFind = null
         closeAfterSave = false
         lastCopyAt = 0L
@@ -470,6 +472,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             val state = withContext(engine) {
                 runCatching { replaceDocument(SheetDocument.open(copy.name, copy.file.readBytes(), null)) }.getOrNull()
             }
+            if (session != openSession) return@launch
             recovery.note(key, if (state != null) "copy restored" else "copy could not be restored")
             if (state == null) {
                 screen = Screen.Home
@@ -543,7 +546,23 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         return text
     }
 
+    /** Counts the workbooks asked for: one given up while it opened ([cancelOpen]) never comes on screen. */
+    @Volatile private var openSession = 0
+
+    /** "Cancel" while a workbook opens: the screen is free at once, the engine lets go of it when it has read it. */
+    fun cancelOpen() {
+        if (screen != Screen.Loading) return
+        openSession++
+        screen = Screen.Home
+        // On the engine's one thread this comes after the reading given up, and before anything opened next.
+        viewModelScope.launch(engine) {
+            doc?.close()
+            doc = null
+        }
+    }
+
     fun open(uri: Uri) {
+        val session = ++openSession
         pendingFind = null
         closeAfterSave = false
         lastCopyAt = 0L
@@ -561,7 +580,12 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                     val name = info.typedName
                     val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: error("no data")
-                    val state = replaceDocument(SheetDocument.open(name, bytes, null))
+                    val opened = SheetDocument.open(name, bytes, null)
+                    if (session != openSession) {
+                        opened.close()
+                        error("given up")
+                    }
+                    val state = replaceDocument(opened)
                     source = uri
                     truncated = doc?.openedIncomplete() == true
                     rowsCut = doc?.truncatedSheets().orEmpty().isNotEmpty() || doc?.sharedStringsKept() != null
@@ -584,6 +608,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                     state to name
                 }
             }
+            if (session != openSession) return@launch
             result.fold(
                 onSuccess = { (state, name) ->
                     screen = Screen.Sheet(state.copy(fileName = name))
@@ -603,13 +628,14 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 onFailure = {
                     screen = Screen.Home
-                    message = text(R.string.open_failed, it.message ?: it.javaClass.simpleName)
+                    message = text(R.string.open_failed, openProblem(getApplication(), it))
                 },
             )
         }
     }
 
     fun newBlank() {
+        val session = ++openSession
         closeAfterSave = false
         unsaved = false
         forgetWorkbookNotes()
@@ -625,7 +651,9 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             canSaveInPlace = false
             inPlaceBlock = null
             convertsOnSave = null
-            screen = Screen.Sheet(withContext(engine) { replaceDocument(SheetDocument.blank()) }.copy(fileName = name))
+            val state = withContext(engine) { replaceDocument(SheetDocument.blankNamed(text(R.string.new_sheet_name, 1))) }
+            if (session != openSession) return@launch
+            screen = Screen.Sheet(state.copy(fileName = name))
         }
     }
 
@@ -732,15 +760,36 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Enters [input] (a value or =formula) in the selected cell through GridCraft's `cell.set`. */
-    fun commitCell(input: String) {
+    fun commitCell(input: String) = commitCell(input, then = {})
+
+    /**
+     * What was typed in a cell and could not be entered (a formula with a mistake, a value its
+     * validation rule refuses): given back to the editor, so it can be put right instead of typed again.
+     */
+    class RefusedInput(val sheet: Int, val row: Int, val col: Int, val text: String)
+
+    var refusedInput by mutableStateOf<RefusedInput?>(null)
+        private set
+
+    fun forgetRefusedInput() {
+        refusedInput = null
+    }
+
+    /**
+     * Enters [input] in the selected cell; [then] runs once it is in the workbook (saving, closing,
+     * another sheet: whatever would leave the cell). When it cannot be entered, [then] does not
+     * run, the reason is said and the text goes back to the editor ([refusedInput]).
+     */
+    fun commitCell(input: String, then: () -> Unit) {
         val current = (screen as? Screen.Sheet)?.state ?: return
         val owner = doc ?: return
         val row = current.selectedRow.toUInt()
         val col = current.selectedCol.toUInt()
         if (input.isEmpty()) {
-            edit { d -> d.setInput(row, col, input) }
+            edit(then = then) { d -> d.setInput(row, col, input) }
             return
         }
+        val giveBack = { refusedInput = RefusedInput(current.sheet, current.selectedRow, current.selectedCol, input) }
         viewModelScope.launch {
             // The cell's validation rule (Data Validation): Stop refuses the value, as in Excel;
             // a warning or a note enters it and says why it does not fit.
@@ -751,9 +800,21 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             if (refusal != null) {
                 val why = refusal.message.ifBlank { text(R.string.validation_default_error) }
                 message = text(if (refusal.stop) R.string.validation_refused else R.string.validation_warned, why)
-                if (refusal.stop) return@launch
+                if (refusal.stop) {
+                    giveBack()
+                    return@launch
+                }
             }
-            edit { d -> d.setInput(row, col, input) }
+            val refused: (Throwable) -> Unit = {
+                // The engine says why in English only; in Turkish the plain fact, and the text to put right.
+                val formula = input.startsWith("=")
+                message = when {
+                    formula && turkish -> text(R.string.formula_refused)
+                    else -> text(R.string.cell_update_failed, it.message ?: "")
+                }
+                giveBack()
+            }
+            edit(then = then, refused = refused) { d -> d.setInput(row, col, input) }
         }
     }
 
@@ -786,7 +847,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (cut) {
-            edit(run)
+            edit(op = run)
         } else {
             val d = doc ?: return
             viewModelScope.launch {
@@ -1153,6 +1214,10 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     /** How Find and Replace look (case, whole cell, formulas, every sheet). */
     var findOptions by mutableStateOf(org.mobileofficefree.engine.SheetFindOptions(matchCase = false, wholeCell = false, formulas = false, workbook = true))
 
+    /** The last search found no cell (said beside the field; nothing was shown before). */
+    var foundNothing by mutableStateOf(false)
+        private set
+
     fun find(query: String) {
         val d = doc ?: return
         val options = findOptions
@@ -1160,6 +1225,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             val hits = withContext(engine) { runCatching { d.findCellsWith(query, options) }.getOrDefault(emptyList()) }
             findHits = hits
             findIndex = -1
+            foundNothing = hits.isEmpty()
             if (hits.isNotEmpty()) showHit(0)
         }
     }
@@ -1205,6 +1271,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     fun endFind() {
         findHits = emptyList()
         findIndex = -1
+        foundNothing = false
     }
 
     /** Replaces [find] with [with] in every typed cell and tells how many changed. */
@@ -1582,6 +1649,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         val owner = doc ?: return
         val opened = source
+        val name = sheetState?.fileName.orEmpty()
         viewModelScope.launch {
             // A CSV holds one sheet's values: never over the workbook it came from.
             if (opened != null && (uri == opened || withContext(Dispatchers.IO) { FileOps.sameFile(app, uri, opened) })) {
@@ -1595,9 +1663,9 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                     SafeSave.write(app, uri, displayName(app.contentResolver, uri), bytes)
                 }
             } ?: return@launch
-            message = result.fold(
-                onSuccess = { text(R.string.saved_turkish_csv) },
-                onFailure = { SafeSave.failedText(app, it) },
+            result.fold(
+                onSuccess = { savedFile = SavedFile.at(app, uri, convertedName(name, "csv"), "text/csv", note = text(R.string.saved_turkish_csv)) },
+                onFailure = { message = SafeSave.failedText(app, it) },
             )
         }
     }
@@ -1611,8 +1679,12 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         names = null
     }
 
-    /** Adds a sheet and shows it. */
-    fun addSheet() = sheetEdit { d -> d.execute("home.insertSheet", "{}") }
+    /** Adds a sheet and shows it: "Sayfa2" after "Sayfa1", as Excel names it in the person's language. */
+    fun addSheet() {
+        val current = (screen as? Screen.Sheet)?.state ?: return
+        val name = nextSheetName(current.sheetNames) { text(R.string.new_sheet_name, it) }
+        sheetEdit { d -> d.execute("home.insertSheet", JSONObject().put("name", name).toString()) }
+    }
 
     fun renameSheet(name: String) {
         val current = (screen as? Screen.Sheet)?.state ?: return
@@ -1760,9 +1832,10 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Runs [op] on the engine thread, then reads again only what it changed (the engine's
-     * [SheetDocument.changes]); the old cells stay until the new ones arrive.
+     * [SheetDocument.changes]); the old cells stay until the new ones arrive. [then] runs after an
+     * edit that was made; [refused] answers one that was not (without it, the reason is shown).
      */
-    private fun edit(op: (SheetDocument) -> Unit) {
+    private fun edit(then: () -> Unit = {}, refused: ((Throwable) -> Unit)? = null, op: (SheetDocument) -> Unit) {
         val current = (screen as? Screen.Sheet)?.state ?: return
         val owner = doc ?: return
         editRevision++
@@ -1815,8 +1888,9 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                     if (r.full != null || c.cells || c.allCells || c.otherSheets || c.charts) forgetCharts()
                     if (r.full != null || c.pictures) forgetPictures()
                     refreshSelectionStats()
+                    then()
                 },
-                onFailure = { message = text(R.string.cell_update_failed, it.message ?: "") },
+                onFailure = { if (refused != null) refused(it) else message = text(R.string.cell_update_failed, it.message ?: "") },
             )
         }
     }
@@ -1951,11 +2025,19 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                     resolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("cannot write")
                 }
             }
-            message = result.fold(
-                onSuccess = { text(R.string.saved) },
-                onFailure = { text(R.string.save_failed, it.message ?: "") },
+            result.fold(
+                onSuccess = { savedFile = SavedFile.at(getApplication(), uri, convertedName(current.fileName, "pdf"), "application/pdf") },
+                onFailure = { message = text(R.string.save_failed, it.message ?: it.javaClass.simpleName) },
             )
         }
+    }
+
+    /** The PDF or CSV just written, offered to be opened or shared ([SavedFileOffer]). */
+    var savedFile by mutableStateOf<SavedFile?>(null)
+        private set
+
+    fun dismissSaved() {
+        savedFile = null
     }
 
     /** Runs on the engine thread: the PDF of a copy of the workbook with [setup] in its sheets' Page Setup. */

@@ -24,6 +24,9 @@ data class MeasurePoint(val x: Double, val y: Double, val z: Double? = null, val
     fun cad() = CadPoint(x, y, z)
 }
 
+/** The longest name a measurement keeps. */
+internal const val MEASURE_NAME_LENGTH = 80
+
 /** One measurement on the drawing. [space] is the model/layout tab it was taken on. */
 data class Measurement(
     val id: Long,

@@ -1,5 +1,19 @@
 package org.mobileofficefree.app
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.FlowPreview
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.activity.compose.LocalActivity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -17,11 +31,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -31,13 +43,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,18 +55,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -74,14 +80,26 @@ private val hitColor = Color(0x66FFD54F)
 private val currentHitColor = Color(0xFFFF9800)
 
 /** Plain text with line numbers: search (Turkish-letter insensitive), text size, wrapping, night colours. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
 fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) {
     val context = LocalContext.current
-    val list = rememberLazyListState()
-    var fontSize by rememberSaveable { mutableFloatStateOf(14f) }
-    var wrap by rememberSaveable { mutableStateOf(true) }
+    // Opens at the line it was left at the last time, in the size it was read in.
+    val list = key(state.uri) { rememberLazyListState(initialFirstVisibleItemIndex = vm.startLine.coerceIn(0, state.lines.lastIndex.coerceAtLeast(0))) }
+    val scope = rememberCoroutineScope()
+    val fontSize = reading.plainTextSize
+    val wrap = reading.plainTextWrap
     var searching by remember(state.uri) { mutableStateOf(false) }
+    // The line the find bar was opened on: the first place shown is the one from there on.
+    var searchFrom by remember(state.uri) { mutableIntStateOf(0) }
+    val openSearch = {
+        searchFrom = list.firstVisibleItemIndex
+        searching = true
+    }
+    val closeSearch = {
+        searching = false
+        vm.search("")
+    }
     val night = reading.night
     val paper = if (night) Color(0xFF1B1B1B) else Color.White
     val ink = if (night) Color(0xFFE0E0E0) else Color(0xFF1B1B1B)
@@ -147,7 +165,62 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
             onCancel = { askShare = false },
         )
     }
+    // Back takes one step at a time: the find bar, then the editor, then the file.
     BackHandler { vm.requestClose() }
+    BackHandler(enabled = vm.editing) { vm.finishEditing() }
+    BackHandler(enabled = searching && !vm.editing, onBack = closeSearch)
+    val latest by rememberUpdatedState(state)
+    LaunchedEffect(state.uri) {
+        snapshotFlow { list.firstVisibleItemIndex }.debounce(500).collect { vm.reportPosition(latest, it) }
+    }
+    DisposableEffect(state.uri) { onDispose { vm.reportPosition(latest, list.firstVisibleItemIndex) } }
+    var resumed by remember(state.uri) { mutableStateOf(vm.startLine > 0 && vm.pendingFind == null) }
+    if (resumed) {
+        LaunchedEffect(Unit) {
+            delay(RESUME_NOTE_MS)
+            resumed = false
+        }
+    }
+    val view = LocalView.current
+    DisposableEffect(reading.keepScreenOn) {
+        view.keepScreenOn = reading.keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
+    // The volume keys and a keyboard work here as in the other viewers.
+    val activity = LocalActivity.current as? MainActivity
+    val turn: (Int) -> Unit = { step ->
+        val page = list.layoutInfo.viewportSize.height * 0.9f
+        scope.launch { list.animateScrollBy(step * page) }
+    }
+    DisposableEffect(activity, reading.volumeKeys, state.uri, vm.editing) {
+        if (reading.volumeKeys && !vm.editing) activity?.volumeKeyHandler = turn
+        onDispose { activity?.volumeKeyHandler = null }
+    }
+    val save by rememberUpdatedState(startSave)
+    DisposableEffect(activity, state.uri) {
+        activity?.shortcutHandler = { key ->
+            when (key) {
+                Shortcut.SAVE -> if (vm.dirty && !vm.busy) { save(); true } else false
+                Shortcut.FIND -> if (!vm.editing) { openSearch(); true } else false
+                Shortcut.UNDO -> if (vm.editing) { vm.undo(); true } else false
+                Shortcut.REDO -> if (vm.editing) { vm.redo(); true } else false
+                Shortcut.PRINT -> false
+                // While editing, these keys move the cursor in the field.
+                else -> if (vm.editing) {
+                    false
+                } else {
+                    when (key) {
+                        Shortcut.NEXT_PAGE -> turn(1)
+                        Shortcut.PREVIOUS_PAGE -> turn(-1)
+                        Shortcut.FIRST_PAGE -> scope.launch { list.scrollToItem(0) }
+                        else -> scope.launch { list.scrollToItem(latest.lines.lastIndex.coerceAtLeast(0)) }
+                    }
+                    true
+                }
+            }
+        }
+        onDispose { activity?.shortcutHandler = null }
+    }
     LaunchedEffect(vm.notice) {
         vm.notice?.let {
             Toast.makeText(context, it, Toast.LENGTH_LONG).show()
@@ -168,7 +241,8 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
         vm.matches.getOrNull(vm.currentMatch)?.let { list.scrollToItem((it.line - 2).coerceAtLeast(0)) }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    // Above the keyboard: without it the lower half of the text, and the cursor, stayed behind the keyboard.
+    Column(Modifier.fillMaxSize().imePadding()) {
         TopAppBar(
             title = {
                 Column {
@@ -191,7 +265,7 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
                     TextButton(onClick = startSave, enabled = vm.dirty && !vm.busy) { Text(stringResource(R.string.save)) }
                     TextButton(onClick = vm::finishEditing) { Text(stringResource(R.string.done)) }
                 } else if (state.editable) {
-                    TextButton(onClick = vm::startEditing) { Text(stringResource(R.string.edit)) }
+                    TextButton(onClick = { vm.startEditing(list.firstVisibleItemIndex) }) { Text(stringResource(R.string.edit)) }
                 }
                 // "Save as…" a new file is always within reach. A− / A+ sit behind ⋮ too: with large
                 // text (and Turkish's longer words) they took the bar and squeezed the file name out.
@@ -208,14 +282,14 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
                             BadoMenuItem(
                                 stringResource(R.string.a11y_text_smaller),
                                 icon = BadoIcons.Minus,
-                                enabled = fontSize > 8f,
-                                onClick = { fontSize = (fontSize - 2f).coerceAtLeast(8f) },
+                                enabled = fontSize > ReadingSettings.PLAIN_SIZES.start,
+                                onClick = { reading.updatePlainTextSize(fontSize - 2f) },
                             )
                             BadoMenuItem(
                                 stringResource(R.string.a11y_text_larger),
                                 icon = BadoIcons.Plus,
-                                enabled = fontSize < 32f,
-                                onClick = { fontSize = (fontSize + 2f).coerceAtMost(32f) },
+                                enabled = fontSize < ReadingSettings.PLAIN_SIZES.endInclusive,
+                                onClick = { reading.updatePlainTextSize(fontSize + 2f) },
                             )
                         }
                     }
@@ -241,27 +315,18 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
             }
         }
         if (searching && !vm.editing) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = vm.query,
-                    onValueChange = vm::search,
-                    placeholder = { Text(stringResource(R.string.search_in_text)) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    when {
-                        vm.query.isEmpty() -> ""
-                        vm.matches.isEmpty() -> stringResource(R.string.no_matches)
-                        else -> stringResource(R.string.page_counter, vm.currentMatch + 1, vm.matches.size)
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(min = 56.dp).padding(horizontal = 4.dp),
-                )
-                BadoIconButton(BadoIcons.ChevronUp, stringResource(R.string.a11y_previous_match), onClick = { vm.nextMatch(-1) }, enabled = vm.matches.isNotEmpty())
-                BadoIconButton(BadoIcons.ChevronDown, stringResource(R.string.a11y_next_match), onClick = { vm.nextMatch(1) }, enabled = vm.matches.isNotEmpty())
-            }
+            DocumentFindBar(
+                query = vm.query,
+                onQuery = { vm.search(it, searchFrom) },
+                hint = stringResource(R.string.search_in_text),
+                status = when {
+                    vm.query.isEmpty() -> ""
+                    vm.matches.isEmpty() -> stringResource(R.string.no_matches)
+                    else -> stringResource(R.string.page_counter, vm.currentMatch + 1, vm.matches.size)
+                },
+                found = vm.matches.isNotEmpty(),
+                onStep = vm::nextMatch,
+            )
         }
         val gutterWidth = with(LocalDensity.current) {
             rememberTextMeasurer().measure("0".repeat(digits), style).size.width.toDp() + 12.dp
@@ -271,13 +336,7 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
         val hScroll = rememberScrollState()
         if (vm.editing) {
             // The whole text in one field; line numbers come back after "Done".
-            BasicTextField(
-                value = vm.draft,
-                onValueChange = vm::updateDraft,
-                textStyle = style,
-                cursorBrush = SolidColor(ink),
-                modifier = Modifier.weight(1f).fillMaxWidth().background(paper).padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            TextEditor(vm.draft, vm::updateDraft, style, ink, Modifier.weight(1f).fillMaxWidth().background(paper))
         } else Box(Modifier.weight(1f).fillMaxWidth().background(paper)) {
             SelectionContainer {
                 LazyColumn(
@@ -302,12 +361,24 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
                     }
                 }
             }
+            if (resumed && !searching) {
+                ResumeNote(
+                    where = stringResource(R.string.resume_note_line, state.lines.getOrNull(vm.startLine)?.number ?: 1),
+                    onStart = {
+                        resumed = false
+                        scope.launch { list.scrollToItem(0) }
+                    },
+                )
+            }
         }
         SoftToolbar {
             run {
                 if (!vm.editing) {
-                    ToolItem("⌕", stringResource(R.string.search), onClick = { searching = !searching; if (!searching) vm.search("") })
-                    ToolItem("↩", stringResource(if (wrap) R.string.wrap_off else R.string.wrap_on), onClick = { wrap = !wrap })
+                    ToolItem("⌕", stringResource(R.string.search), onClick = { if (searching) closeSearch() else openSearch() })
+                    ToolItem("↩", stringResource(if (wrap) R.string.wrap_off else R.string.wrap_on), onClick = { reading.updatePlainTextWrap(!wrap) })
+                } else {
+                    ToolItem(BadoIcons.Undo, stringResource(R.string.undo), enabled = vm.canUndo, onClick = vm::undo)
+                    ToolItem(BadoIcons.Redo, stringResource(R.string.redo), enabled = vm.canRedo, onClick = vm::redo)
                 }
                 ToolItem(if (night) "☀" else "☾", stringResource(if (night) R.string.day_short else R.string.night_short), onClick = { reading.updateNight(!night) })
                 ToolItem("⇄", stringResource(R.string.convert), onClick = { showConvert = true })
@@ -374,6 +445,8 @@ fun TextScreen(vm: TextViewModel, state: TextUiState, reading: ReadingSettings) 
             title = format.label,
         )
     }
+
+    SavedFileOffer(vm.savedFile, vm::dismissSaved)
 
     vm.pendingLeave?.let {
         val blocked = vm.inPlaceBlock

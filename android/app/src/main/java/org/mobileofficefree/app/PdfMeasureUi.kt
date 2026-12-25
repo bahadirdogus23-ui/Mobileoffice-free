@@ -1,5 +1,7 @@
 package org.mobileofficefree.app
 
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Canvas
@@ -371,6 +373,10 @@ private fun CalibrationLengthDialog(model: PdfMeasureModel, onDismiss: () -> Uni
     var unit by remember { mutableStateOf(CadLengthUnit.METER) }
     var allPages by remember { mutableStateOf(model.scales.default != null && model.scales.pages.isEmpty()) }
     var bad by remember { mutableStateOf(false) }
+    val confirm = {
+        val length = parsePositive(text)
+        if (length != null && model.applyCalibration(length, unit, allPages)) onDismiss() else bad = true
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.pdf_calibrate_title)) },
@@ -385,8 +391,9 @@ private fun CalibrationLengthDialog(model: PdfMeasureModel, onDismiss: () -> Uni
                     label = { Text(stringResource(R.string.pdf_calibrate_length)) },
                     singleLine = true,
                     isError = bad,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { confirm() }),
+                    modifier = Modifier.fillMaxWidth().takesKeyboard(),
                 )
                 if (bad) {
                     Text(stringResource(R.string.pdf_calibrate_bad), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -403,14 +410,7 @@ private fun CalibrationLengthDialog(model: PdfMeasureModel, onDismiss: () -> Uni
             }
         },
         confirmButton = {
-            BadoButton(stringResource(R.string.ok), onClick = {
-                val length = parsePositive(text)
-                if (length != null && model.applyCalibration(length, unit, allPages)) {
-                    onDismiss()
-                } else {
-                    bad = true
-                }
-            }, kind = BadoButtonKind.QUIET)
+            BadoButton(stringResource(R.string.ok), onClick = confirm, kind = BadoButtonKind.QUIET)
         },
         dismissButton = { BadoButton(stringResource(R.string.cancel), onClick = onDismiss, kind = BadoButtonKind.QUIET) },
     )
@@ -588,18 +588,13 @@ private fun PdfMeasureListSheet(model: PdfMeasureModel, fileName: String, onShow
         Spacer(Modifier.size(24.dp))
     }
     renaming?.let { m ->
-        var name by remember(m.id) { mutableStateOf(m.name) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text(stringResource(R.string.measure_rename)) },
-            text = { OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.measure_name)) }, singleLine = true) },
-            confirmButton = {
-                BadoButton(stringResource(R.string.ok), onClick = {
-                    model.rename(m.id, name)
-                    renaming = null
-                }, kind = BadoButtonKind.QUIET)
-            },
-            dismissButton = { BadoButton(stringResource(R.string.cancel), onClick = { renaming = null }, kind = BadoButtonKind.QUIET) },
+        NameDialog(
+            title = stringResource(R.string.measure_rename),
+            name = m.name,
+            onDismiss = { renaming = null },
+            onName = { model.rename(m.id, it) },
+            label = stringResource(R.string.measure_name),
+            longest = MEASURE_NAME_LENGTH,
         )
     }
 }

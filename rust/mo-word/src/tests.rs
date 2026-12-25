@@ -577,3 +577,22 @@ fn reads_the_table_at_the_caret_with_its_merged_cells() {
     assert!(t.merges.contains(&[1, 0, 2, 1]), "{:?}", t.merges);
     assert!(!doc.is_dirty(), "reading a table changes nothing");
 }
+
+/// Text whose language is not named (a .txt, many a .docx) is English to the engine: every word of
+/// a Turkish page used to be underlined as a spelling mistake, and here and there as a grammar one.
+#[test]
+fn turkish_pages_carry_no_spelling_marks() {
+    let text = "Taraflar arasında imzalanan sözleşmenin 7. maddesi uyarınca iş teslim edilir.\nikinci cümle küçük harfle başlıyor. devamı da öyle.";
+    let page = TextPage { width_pt: 595.0, height_pt: 842.0, landscape: false, margin_pt: 56.0, font: "Carlito".into(), size_pt: 11.0 };
+    let mut doc = WordDoc::from_text(text.as_bytes(), &page);
+    let coloured = |doc: &WordDoc| {
+        let r = doc.render_page(0, 2.0, false).unwrap();
+        r.pixels.as_chunks::<4>().0.iter().filter(|p| p[..3].iter().max().unwrap() - p[..3].iter().min().unwrap() > 40).count()
+    };
+    assert!(ink(&doc.render_page(0, 2.0, false).unwrap()) > 200);
+    assert_eq!(coloured(&doc), 0);
+    // Nor after an edit, which lays the page out again.
+    doc.execute("caret.docEnd", "{}").unwrap();
+    doc.execute("text.insert", r#"{"text":" Yüklenicı yanlış yazdı"}"#).unwrap();
+    assert_eq!(coloured(&doc), 0);
+}

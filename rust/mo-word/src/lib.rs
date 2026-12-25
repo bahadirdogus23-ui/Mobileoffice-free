@@ -182,6 +182,9 @@ impl WordDoc {
 
     fn from_document(doc: Document) -> WordDoc {
         let mut session = Session::new(doc);
+        // No spelling or grammar marks: the app has no tools for them, and text whose language the
+        // file does not name counts as English, so a Turkish page came out underlined in red.
+        session.view.proofing = false;
         let layout = session.layout();
         WordDoc { session, layout, signed: false, notes: Vec::new(), attachments: Vec::new(), losses: Vec::new(), udf_source: None }
     }

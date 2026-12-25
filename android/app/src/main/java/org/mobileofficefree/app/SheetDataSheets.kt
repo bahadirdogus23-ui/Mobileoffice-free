@@ -766,9 +766,9 @@ internal fun FilterModeChips(condition: Boolean, onCondition: (Boolean) -> Unit)
 /** A checkbox row (used by the value list). */
 @Composable
 internal fun TickRow(label: String, ticked: Boolean, onTick: (Boolean) -> Unit, trailing: String) {
-    Row(Modifier.fillMaxWidth().toggleable(value = ticked, role = Role.Checkbox, onValueChange = onTick), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = ticked, role = Role.Checkbox, onValueChange = onTick), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = ticked, onCheckedChange = null)
-        Text(label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, modifier = Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(trailing, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

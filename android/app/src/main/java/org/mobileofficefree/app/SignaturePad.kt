@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -118,9 +119,9 @@ fun SignaturePad(store: SavedSignatures, onDismiss: () -> Unit, onDone: (Signatu
                         drawPath(path, Color.Black, style = ink)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.toggleable(value = keep, role = Role.Checkbox) { keep = it }) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp).toggleable(value = keep, role = Role.Checkbox) { keep = it }) {
                     Checkbox(checked = keep, onCheckedChange = null)
-                    Text(stringResource(R.string.signature_keep))
+                    Text(stringResource(R.string.signature_keep), Modifier.padding(start = 12.dp))
                 }
                 Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                     TextButton(onClick = { strokes.clear() }, enabled = strokes.isNotEmpty()) { Text(stringResource(R.string.clear)) }

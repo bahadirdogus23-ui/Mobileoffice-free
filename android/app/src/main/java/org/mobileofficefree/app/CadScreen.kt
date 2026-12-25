@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +38,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +55,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -70,8 +71,9 @@ fun CadScreen(vm: CadViewModel, state: CadUiState) {
     var showSnaps by remember { mutableStateOf(false) }
     var showUnits by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
-    // Back first ends measuring, then closes the drawing.
-    BackHandler { if (vm.measuring) vm.stopMeasuring() else vm.close() }
+    // Back, and the arrow at the top, first end measuring, then close the drawing.
+    val back = { if (vm.measuring) vm.stopMeasuring() else vm.close() }
+    BackHandler(onBack = back)
     // A sharp picture once the fingers rest; the last one is moved and scaled meanwhile.
     LaunchedEffect(Unit) {
         snapshotFlow { vm.view }.debounce(150).collect { vm.render() }
@@ -81,7 +83,7 @@ fun CadScreen(vm: CadViewModel, state: CadUiState) {
         TopAppBar(
             title = { Text(state.fileName.substringBeforeLast('.'), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = {
-                IconButton(onClick = vm::close) {
+                IconButton(onClick = back) {
                     Icon(BadoIcons.Back, contentDescription = stringResource(R.string.back))
                 }
             },
@@ -228,6 +230,7 @@ fun CadScreen(vm: CadViewModel, state: CadUiState) {
         }
     }
 
+    SavedFileOffer(vm.savedFile, vm::dismissSaved)
     if (showMeasureList) MeasureListSheet(vm, state) { showMeasureList = false }
     if (showSnaps) SnapSheet(vm, state.dark) { showSnaps = false }
     if (showUnits) UnitsSheet(vm) { showUnits = false }
@@ -239,13 +242,23 @@ fun CadScreen(vm: CadViewModel, state: CadUiState) {
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             )
+            // A drawing can have hundreds of layers: all but the few of interest are quicker hidden at once.
+            Row(Modifier.padding(horizontal = 16.dp)) {
+                TextButton(onClick = { vm.setLayersVisible(state.layers.filter { !it.visible }.map { it.name }, true) }, enabled = state.layers.any { !it.visible }) {
+                    Text(stringResource(R.string.cad_layers_show_all))
+                }
+                TextButton(onClick = { vm.setLayersVisible(state.layers.filter { it.visible }.map { it.name }, false) }, enabled = state.layers.any { it.visible }) {
+                    Text(stringResource(R.string.cad_layers_hide_all))
+                }
+            }
             LazyColumn {
                 items(state.layers, key = { it.name }) { layer ->
                     Row(
-                        Modifier.fillMaxWidth().toggleable(value = layer.visible, role = Role.Checkbox) { vm.setLayerVisible(layer.name, it) }.padding(horizontal = 16.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = layer.visible, role = Role.Checkbox) { vm.setLayerVisible(layer.name, it) }.padding(horizontal = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(checked = layer.visible, onCheckedChange = null)
+                        Spacer(Modifier.width(12.dp))
                         Box(Modifier.size(14.dp).background(Color(0xFF000000 or layer.color.toLong()), CircleShape))
                         Spacer(Modifier.width(12.dp))
                         Text(layer.name)

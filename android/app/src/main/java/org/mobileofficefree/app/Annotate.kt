@@ -12,10 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -38,12 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.gestures.detectDragGestures
 import org.mobileofficefree.engine.Pen
-import org.mobileofficefree.engine.TypedText
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
@@ -243,7 +234,7 @@ fun TextStampDialog(onDismiss: () -> Unit, initialText: String = "", initialLook
         title = { Text(stringResource(if (initialLook == null) R.string.pdf_text_title else R.string.pdf_edit_box)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 2, modifier = Modifier.fillMaxWidth().takesKeyboard())
                 // How it will look: the chosen face, colour and size (large sizes shown smaller).
                 val face = when (memory.font) {
                     PdfTextFont.SERIF, PdfTextFont.SERIF_BOLD -> androidx.compose.ui.text.font.FontFamily.Serif

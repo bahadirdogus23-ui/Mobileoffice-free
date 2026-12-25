@@ -3,6 +3,7 @@ package org.mobileofficefree.app
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -102,10 +103,10 @@ private fun FieldEditor(f: PdfFormField, inputs: MutableMap<String, FieldInput>)
             val on = (inputs[f.name] as? FieldInput.Check)?.on ?: f.value.isNotEmpty()
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().toggleable(value = on, enabled = !f.readOnly, role = Role.Checkbox) { inputs[f.name] = FieldInput.Check(it) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, enabled = !f.readOnly, role = Role.Checkbox) { inputs[f.name] = FieldInput.Check(it) },
             ) {
                 Checkbox(checked = on, onCheckedChange = null, enabled = !f.readOnly)
-                Text(f.label)
+                Text(f.label, Modifier.padding(start = 12.dp))
             }
         }
         FormFieldKind.RADIO, FormFieldKind.CHOICE -> Column {

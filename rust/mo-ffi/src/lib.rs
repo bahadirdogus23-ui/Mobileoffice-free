@@ -287,6 +287,12 @@ impl SheetDocument {
         SheetDocument { doc: Mutex::new(GridDoc::blank()) }
     }
 
+    /// A new, empty workbook whose sheet is called `sheet` ("Sayfa1").
+    #[uniffi::constructor]
+    pub fn blank_named(sheet: String) -> Result<Self, MoError> {
+        Ok(SheetDocument { doc: Mutex::new(GridDoc::blank_named(&sheet)?) })
+    }
+
     pub fn warnings(&self) -> Vec<String> {
         self.doc().warnings().to_vec()
     }

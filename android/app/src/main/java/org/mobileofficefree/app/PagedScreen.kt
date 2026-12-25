@@ -33,6 +33,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -47,12 +48,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -75,16 +76,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -102,21 +107,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import java.io.File
 import org.mobileofficefree.engine.FormFieldKind
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 
 private const val MAX_ZOOM = 5f
+
+/** How long "where you left off" stays over the pages. */
+internal const val RESUME_NOTE_MS = 6_000L
 private val hitColor = Color(0x66FFD54F)
 private val currentHitColor = Color(0x99FF9800)
 private const val DOUBLE_TAP_ZOOM = 2.5f
@@ -152,7 +162,9 @@ private const val LUMA_B = 0.072f
 fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSettings) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val list = rememberLazyListState()
+    // Opens at the page it was left at the last time. (Not tied to the file's address: "Save as"
+    // goes on in the new file, and the view has to stay where it is.)
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = vm.startPage.coerceIn(0, state.pages.lastIndex.coerceAtLeast(0)))
     val hScroll = rememberScrollState()
     val current by remember { derivedStateOf { list.firstVisibleItemIndex + 1 } }
     var showAttachments by remember { mutableStateOf(false) }
@@ -420,6 +432,24 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
         }
     }
     var showSearch by remember(state.uri) { mutableStateOf(false) }
+    // The page the find bar was opened on: the first match shown is the one from there on.
+    var searchFrom by remember(state.uri) { mutableIntStateOf(0) }
+    val openSearch = {
+        searchFrom = list.firstVisibleItemIndex
+        showSearch = true
+    }
+    val closeSearch = {
+        showSearch = false
+        vm.search("")
+    }
+    // Opened where it was left: said for a moment, with the way back to the start.
+    var resumed by rememberSaveable { mutableStateOf(vm.startPage > 0 && vm.pendingFind == null) }
+    if (resumed) {
+        LaunchedEffect(Unit) {
+            delay(RESUME_NOTE_MS)
+            resumed = false
+        }
+    }
     // Opened from a search inside files: the engine's find (PDF, Word, slides) opens with the
     // words and shows the first match.
     LaunchedEffect(state.uri, vm.pendingFind) {
@@ -435,9 +465,15 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
     val pagesDark = night && reading.darkPages
     val invertOnScreen = pagesDark && !vm.drawsNight
 
+    // Back takes one step at a time: what lies over the document or is chosen in it first, the
+    // document last. (The handlers further down are asked first.)
     BackHandler { vm.requestClose() }
+    BackHandler(enabled = word != null && !word.editing && word.selection.isNotEmpty()) { word?.clearSelection() }
+    BackHandler(enabled = pdf?.textSelection != null) { pdf?.clearSelection() }
+    BackHandler(enabled = placing != null) { placing = null }
     BackHandler(enabled = word?.editing == true) { word?.stopEditing() }
     BackHandler(enabled = slides?.editing == true) { slides?.editing = false }
+    BackHandler(enabled = slides?.editing == true && slides.picked != null) { slides?.dropPick() }
     BackHandler(enabled = annotating) {
         commitStrokes()
         annotating = false
@@ -450,15 +486,19 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             if (m.calibration != null) m.cancelCalibration() else m.stop()
         }
     }
+    BackHandler(enabled = showSearch, onBack = closeSearch)
     // Follow the page being read aloud.
     LaunchedEffect(vm.readingPage) {
         if (vm.readingPage >= 0) list.animateScrollToItem(vm.readingPage)
     }
     // Leaving the document stops the voice.
     DisposableEffect(state.uri) { onDispose { vm.stopReading() } }
+    val latest by rememberUpdatedState(state)
     LaunchedEffect(state.uri) {
-        snapshotFlow { list.firstVisibleItemIndex }.debounce(500).collect(vm::reportPosition)
+        snapshotFlow { list.firstVisibleItemIndex }.debounce(500).collect { vm.reportPosition(latest, it) }
     }
+    // Closed just after a page turn: that page counts too.
+    DisposableEffect(state.uri) { onDispose { vm.reportPosition(latest, list.firstVisibleItemIndex) } }
     // After a zoom, scroll so the point under the fingers stays under them.
     LaunchedEffect(zoom) {
         val ratio = zoom / lastZoom[0]
@@ -499,7 +539,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     pdf != null && vm.hasUnsavedChanges -> { startSave(); true }
                     else -> false
                 }
-                Shortcut.FIND -> { showSearch = true; true }
+                Shortcut.FIND -> { openSearch(); true }
                 Shortcut.UNDO -> when {
                     word != null && word.editing -> { word.command("edit.undo"); true }
                     slides != null && slides.editing -> { slides.undo(); true }
@@ -557,10 +597,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     BadoButton(stringResource(R.string.save), onClick = { startSave() }, icon = BadoIcons.Save, enabled = !pdf.busy && pending.isEmpty())
                 }
                 if (vm.searchable) {
-                    TextButton(onClick = {
-                        showSearch = !showSearch
-                        if (!showSearch) vm.search("")
-                    }) { Text(stringResource(if (slides != null) R.string.slides_find else R.string.search)) }
+                    TextButton(onClick = { if (showSearch) closeSearch() else openSearch() }) { Text(stringResource(R.string.search)) }
                 }
                 TextButton(onClick = { showGoTo = true }) {
                     Text(
@@ -574,7 +611,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     Box {
                         BadoMoreButton(onClick = { more = true })
                         DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.save_as)) }, onClick = {
+                            BadoMenuItem(stringResource(R.string.save_as), icon = BadoIcons.Save, onClick = {
                                 more = false
                                 if (slides != null) startSlidesSaveAs(false) else startWordSaveAs(false)
                             })
@@ -589,34 +626,25 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
         )
         if (pdf?.busy == true || tiff?.busy == true) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (showSearch) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = vm.query,
-                    onValueChange = vm::search,
-                    placeholder = { Text(stringResource(if (slides != null) R.string.slides_find_hint else R.string.search_in_text)) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    when {
-                        vm.query.isBlank() -> ""
-                        vm.searching -> "…"
-                        vm.matchCount == 0 -> stringResource(R.string.no_matches)
-                        else -> stringResource(R.string.page_counter, vm.currentMatch + 1, vm.matchCount)
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(min = 56.dp).padding(horizontal = 4.dp),
-                )
-                BadoIconButton(BadoIcons.ChevronUp, stringResource(R.string.a11y_previous_match), onClick = { vm.nextMatch(-1) }, enabled = vm.matchCount > 0)
-                BadoIconButton(BadoIcons.ChevronDown, stringResource(R.string.a11y_next_match), onClick = { vm.nextMatch(1) }, enabled = vm.matchCount > 0)
-            }
+            DocumentFindBar(
+                query = vm.query,
+                onQuery = { vm.search(it, searchFrom) },
+                hint = stringResource(if (slides != null) R.string.slides_find_hint else R.string.search_in_text),
+                status = when {
+                    vm.query.isBlank() -> ""
+                    vm.searching -> "…"
+                    vm.matchCount == 0 -> stringResource(R.string.no_matches)
+                    else -> stringResource(R.string.page_counter, vm.currentMatch + 1, vm.matchCount)
+                },
+                found = vm.matchCount > 0,
+                onStep = vm::nextMatch,
+            )
             if (slides != null) SlideFindExtras(slides)
         }
         pdf?.textSelection?.takeIf { it.second.text.isNotBlank() }?.let { (_, sel) ->
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.selected_chars, sel.text.length), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 8.dp))
+                    Text(pluralStringResource(R.plurals.selected_chars, sel.text.length, sel.text.length), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 8.dp))
                     TextButton(onClick = {
                         context.getSystemService(android.content.ClipboardManager::class.java)
                             ?.setPrimaryClip(android.content.ClipData.newPlainText("text", sel.text))
@@ -949,6 +977,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                                 }
                             }.then(pageGestures),
                         ) {
+                            DisposableEffect(i) { onDispose { vm.pageHidden(i) } }
                             val bmp = vm.page(i, renderPx, pagesDark)
                             if (bmp != null) {
                                 Image(
@@ -1069,6 +1098,19 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     }
                 }
             }
+            // Not while something is drawn, placed or typed on the pages: a finger near the edge is meant for that.
+            if (!annotating && !measuring && !drawingRedaction && placing == null && word?.editing != true && slides?.editing != true) {
+                PageScroller(list, state.pages.size)
+            }
+            if (resumed && !showSearch) {
+                ResumeNote(
+                    where = stringResource(R.string.resume_note, stringResource(R.string.page_counter, vm.startPage + 1, state.pages.size)),
+                    onStart = {
+                        resumed = false
+                        scope.launch { list.scrollToItem(0) }
+                    },
+                )
+            }
         }
         if (drawingRedaction && pdf != null) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -1140,7 +1182,15 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
             }
         } else SoftToolbar {
             run {
-                if (word != null) ToolItem("✎", stringResource(R.string.edit), onClick = word::startEditing)
+                if (word != null) ToolItem("✎", stringResource(R.string.edit), onClick = {
+                    // The caret goes to what is on screen, so the view stays where the person reads.
+                    val first = list.firstVisibleItemIndex
+                    val onScreen = list.layoutInfo.visibleItemsInfo
+                    val height = onScreen.firstOrNull { it.index == first }?.size ?: 0
+                    val pageHeight = state.pages.getOrNull(first)?.second ?: 0f
+                    val y = if (height > 0) list.firstVisibleItemScrollOffset * pageHeight / height else 0f
+                    word.startEditing(first, y, first..(onScreen.lastOrNull()?.index ?: first))
+                })
                 if (word != null && word.attachments.isNotEmpty()) ToolItem("📎", stringResource(R.string.attachments), onClick = { showAttachments = true })
                 if (slides != null) ToolItem("▶", stringResource(R.string.present), onClick = { presenting = true })
                 if (slides != null) ToolItem("✎", stringResource(R.string.edit), onClick = { slides.editing = true })
@@ -1271,28 +1321,30 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
 
     if (showTiffOcr && tiff != null) {
         ModalBottomSheet(onDismissRequest = { showTiffOcr = false }) {
-            Text(
-                stringResource(R.string.tiff_ocr),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.tiff_ocr_this_page)) },
-                supportingContent = { Text(stringResource(R.string.tiff_ocr_this_page_hint)) },
-                modifier = Modifier.clickable {
-                    showTiffOcr = false
-                    ocrPage = current - 1
-                },
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.tiff_ocr_pdf)) },
-                supportingContent = { Text(stringResource(R.string.tiff_ocr_pdf_hint)) },
-                modifier = Modifier.clickable {
-                    showTiffOcr = false
-                    startTiffSearchable(emptyList())
-                },
-            )
-            Spacer(Modifier.height(24.dp))
+            SheetRows {
+                Text(
+                    stringResource(R.string.tiff_ocr),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.tiff_ocr_this_page)) },
+                    supportingContent = { Text(stringResource(R.string.tiff_ocr_this_page_hint)) },
+                    modifier = Modifier.clickable {
+                        showTiffOcr = false
+                        ocrPage = current - 1
+                    },
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.tiff_ocr_pdf)) },
+                    supportingContent = { Text(stringResource(R.string.tiff_ocr_pdf_hint)) },
+                    modifier = Modifier.clickable {
+                        showTiffOcr = false
+                        startTiffSearchable(emptyList())
+                    },
+                )
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
 
@@ -1320,30 +1372,32 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
 
     if (showCompress && pdf != null) {
         ModalBottomSheet(onDismissRequest = { showCompress = false }) {
-            Text(
-                stringResource(R.string.compress_title),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            for ((forScreen, title, hint) in listOf(
-                Triple(false, R.string.compress_standard, R.string.compress_standard_hint),
-                Triple(true, R.string.compress_screen, R.string.compress_screen_hint),
-            )) {
-                ListItem(
-                    headlineContent = { Text(stringResource(title)) },
-                    supportingContent = { Text(stringResource(hint)) },
-                    modifier = Modifier.clickable {
-                        showCompress = false
-                        pdf.compress(forScreen)
-                    },
+            SheetRows {
+                Text(
+                    stringResource(R.string.compress_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 )
+                for ((forScreen, title, hint) in listOf(
+                    Triple(false, R.string.compress_standard, R.string.compress_standard_hint),
+                    Triple(true, R.string.compress_screen, R.string.compress_screen_hint),
+                )) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(title)) },
+                        supportingContent = { Text(stringResource(hint)) },
+                        modifier = Modifier.clickable {
+                            showCompress = false
+                            pdf.compress(forScreen)
+                        },
+                    )
+                }
+                Text(
+                    stringResource(R.string.compress_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                )
+                Spacer(Modifier.height(24.dp))
             }
-            Text(
-                stringResource(R.string.compress_note),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -1419,7 +1473,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
         AlertDialog(
             onDismissRequest = { newTextBoxOn = null },
             title = { Text(stringResource(R.string.slide_add_text)) },
-            text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 2, modifier = Modifier.fillMaxWidth()) },
+            text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 2, modifier = Modifier.fillMaxWidth().takesKeyboard()) },
             confirmButton = {
                 TextButton(onClick = {
                     newTextBoxOn = null
@@ -1434,7 +1488,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
         AlertDialog(
             onDismissRequest = slides::cancelText,
             title = { Text(stringResource(R.string.slide_text)) },
-            text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth()) },
+            text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth().takesKeyboard()) },
             confirmButton = { TextButton(onClick = { slides.setText(text) }) { Text(stringResource(R.string.apply)) } },
             dismissButton = { TextButton(onClick = slides::cancelText) { Text(stringResource(R.string.cancel)) } },
         )
@@ -1458,56 +1512,60 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
 
     if (showReading) {
         ModalBottomSheet(onDismissRequest = { showReading = false }) {
-            Text(
-                stringResource(R.string.reading),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            if (vm.canReadAloud) {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.reflow)) },
-                    supportingContent = { Text(stringResource(R.string.reflow_hint)) },
-                    modifier = Modifier.clickable {
-                        showReading = false
-                        reflowFrom = current - 1
-                    },
+            SheetRows {
+                Text(
+                    stringResource(R.string.reading),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.read_aloud)) },
-                    supportingContent = { Text(stringResource(R.string.read_aloud_hint)) },
-                    modifier = Modifier.clickable {
-                        showReading = false
-                        vm.startReading(current - 1)
-                    },
-                )
+                if (vm.canReadAloud) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.reflow)) },
+                        supportingContent = { Text(stringResource(R.string.reflow_hint)) },
+                        modifier = Modifier.clickable {
+                            showReading = false
+                            reflowFrom = current - 1
+                        },
+                    )
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.read_aloud)) },
+                        supportingContent = { Text(stringResource(R.string.read_aloud_hint)) },
+                        modifier = Modifier.clickable {
+                            showReading = false
+                            vm.startReading(current - 1)
+                        },
+                    )
+                }
+                SettingRow(stringResource(R.string.night_mode), stringResource(R.string.night_mode_hint), reading.night, reading::updateNight)
+                if (reading.night) SettingRow(stringResource(R.string.dark_pages), stringResource(R.string.dark_pages_hint), reading.darkPages, reading::updateDarkPages)
+                SettingRow(stringResource(R.string.keep_screen_on), null, reading.keepScreenOn, reading::updateKeepScreenOn)
+                SettingRow(stringResource(R.string.volume_keys), stringResource(R.string.volume_keys_hint), reading.volumeKeys, reading::updateVolumeKeys)
+                Spacer(Modifier.height(24.dp))
             }
-            SettingRow(stringResource(R.string.night_mode), stringResource(R.string.night_mode_hint), reading.night, reading::updateNight)
-            if (reading.night) SettingRow(stringResource(R.string.dark_pages), stringResource(R.string.dark_pages_hint), reading.darkPages, reading::updateDarkPages)
-            SettingRow(stringResource(R.string.keep_screen_on), null, reading.keepScreenOn, reading::updateKeepScreenOn)
-            SettingRow(stringResource(R.string.volume_keys), stringResource(R.string.volume_keys_hint), reading.volumeKeys, reading::updateVolumeKeys)
-            Spacer(Modifier.height(24.dp))
         }
     }
 
     if (showConvert) {
         ModalBottomSheet(onDismissRequest = { showConvert = false }) {
-            Text(
-                stringResource(R.string.convert_to),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            for (format in vm.exportFormats) {
-                ListItem(
-                    headlineContent = { Text(format.label) },
-                    supportingContent = { Text(convertedName(state.fileName, format.ext)) },
-                    modifier = Modifier.clickable {
-                        showConvert = false
-                        converting = format
-                        createFile.launch(CreateFile.Request(convertedName(state.fileName, format.ext), format.mime))
-                    },
+            SheetRows {
+                Text(
+                    stringResource(R.string.convert_to),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 )
+                for (format in vm.exportFormats) {
+                    ListItem(
+                        headlineContent = { Text(format.label) },
+                        supportingContent = { Text(convertedName(state.fileName, format.ext)) },
+                        modifier = Modifier.clickable {
+                            showConvert = false
+                            converting = format
+                            createFile.launch(CreateFile.Request(convertedName(state.fileName, format.ext), format.mime))
+                        },
+                    )
+                }
+                Spacer(Modifier.height(24.dp))
             }
-            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -1526,6 +1584,11 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                         showPages = false
                         showGoTo = true
                     }) { Text(stringResource(R.string.go_to_page)) }
+                } else if (selected.size < state.pages.size) {
+                    TextButton(onClick = {
+                        selected.clear()
+                        selected.addAll(state.pages.indices)
+                    }) { Text(stringResource(R.string.select_all)) }
                 }
             }
             if (selecting && pdf != null) {
@@ -1621,6 +1684,8 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
         }
     }
 
+    SavedFileOffer(vm.savedFile, vm::dismissSaved)
+
     if (vm.askClose) {
         // Word and slides: "Save" over the opened file when allowed. A PDF is never saved over
         // (docs/KAYIP-DENETIMI.md): only "Save as" a new file.
@@ -1659,6 +1724,12 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
     if (showGoTo) {
         var text by remember { mutableStateOf("") }
         val target = text.toIntOrNull()?.takeIf { it in 1..state.pages.size }
+        val go = {
+            if (target != null) {
+                showGoTo = false
+                scope.launch { list.scrollToItem(target - 1) }
+            }
+        }
         AlertDialog(
             onDismissRequest = { showGoTo = false },
             title = { Text(stringResource(R.string.go_to_page)) },
@@ -1668,17 +1739,29 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                     onValueChange = { text = it.filter(Char::isDigit).take(6) },
                     label = { Text(stringResource(R.string.page_number_range, state.pages.size)) },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = text.isNotEmpty() && target == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { go() }),
+                    modifier = Modifier.takesKeyboard(),
                 )
             },
-            confirmButton = {
-                TextButton(enabled = target != null, onClick = {
-                    showGoTo = false
-                    if (target != null) scope.launch { list.scrollToItem(target - 1) }
-                }) { Text(stringResource(R.string.go)) }
-            },
+            confirmButton = { TextButton(enabled = target != null, onClick = go) { Text(stringResource(R.string.go)) } },
             dismissButton = { TextButton(onClick = { showGoTo = false }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+/** Over the foot of a document opened where it was left: which page that is, and the way back to the first. */
+@Composable
+internal fun BoxScope.ResumeNote(where: String, onStart: () -> Unit) {
+    Row(
+        Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(Bado.shapes.control)
+            .background(MaterialTheme.colorScheme.inverseSurface)
+            .semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(where, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.inverseOnSurface)
+        TextButton(onClick = onStart) { Text(stringResource(R.string.resume_to_start), color = MaterialTheme.colorScheme.inversePrimary) }
     }
 }
 

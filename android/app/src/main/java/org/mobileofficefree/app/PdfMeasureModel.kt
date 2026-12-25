@@ -317,7 +317,7 @@ class PdfMeasureModel(
     }
 
     fun rename(id: Long, name: String) {
-        val n = name.trim().take(80).ifEmpty { return }
+        val n = name.trim().take(MEASURE_NAME_LENGTH).ifEmpty { return }
         change(history.items.map { if (it.id == id) it.copy(name = n) else it })
     }
 

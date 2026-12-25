@@ -1,5 +1,6 @@
 package org.mobileofficefree.app
 
+import androidx.compose.foundation.verticalScroll
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -23,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -576,18 +576,13 @@ fun MeasureListSheet(vm: CadViewModel, state: CadUiState, onDismiss: () -> Unit)
         Spacer(Modifier.size(24.dp))
     }
     renaming?.let { m ->
-        var name by remember(m.id) { mutableStateOf(m.name) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text(stringResource(R.string.measure_rename)) },
-            text = { OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.measure_name)) }, singleLine = true) },
-            confirmButton = {
-                BadoButton(stringResource(R.string.ok), onClick = {
-                    vm.renameMeasurement(m.id, name)
-                    renaming = null
-                }, kind = BadoButtonKind.QUIET)
-            },
-            dismissButton = { BadoButton(stringResource(R.string.cancel), onClick = { renaming = null }, kind = BadoButtonKind.QUIET) },
+        NameDialog(
+            title = stringResource(R.string.measure_rename),
+            name = m.name,
+            onDismiss = { renaming = null },
+            onName = { vm.renameMeasurement(m.id, it) },
+            label = stringResource(R.string.measure_name),
+            longest = MEASURE_NAME_LENGTH,
         )
     }
 }
@@ -608,25 +603,27 @@ fun SnapSheet(vm: CadViewModel, dark: Boolean, onDismiss: () -> Unit) {
     )
     val values = listOf(m.endpoint, m.vertex, m.midpoint, m.center, m.intersection, m.nearest)
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(stringResource(R.string.measure_snaps), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-        rows.forEachIndexed { i, (label, kind, set) ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(value = values[i], role = Role.Checkbox) { vm.setSnapModes(set(it)) }.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(checked = values[i], onCheckedChange = null)
-                Canvas(Modifier.size(28.dp)) { drawSnapMarker(kind, center, accent, 8.dp.toPx(), 2.dp.toPx()) }
-                Spacer(Modifier.width(12.dp))
-                Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
+        SheetRows {
+            Text(stringResource(R.string.measure_snaps), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            rows.forEachIndexed { i, (label, kind, set) ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(value = values[i], role = Role.Checkbox) { vm.setSnapModes(set(it)) }.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = values[i], onCheckedChange = null)
+                    Canvas(Modifier.size(28.dp)) { drawSnapMarker(kind, center, accent, 8.dp.toPx(), 2.dp.toPx()) }
+                    Spacer(Modifier.width(12.dp))
+                    Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
+                }
             }
+            Text(
+                stringResource(R.string.snap_toggles_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            Spacer(Modifier.size(24.dp))
         }
-        Text(
-            stringResource(R.string.snap_toggles_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-        )
-        Spacer(Modifier.size(24.dp))
     }
 }
 
@@ -639,7 +636,7 @@ fun UnitsSheet(vm: CadViewModel, onDismiss: () -> Unit) {
     val inch = stringResource(R.string.unit_inch)
     val fileLabel = fileMeters?.let { unitName(it, inch) } ?: "—"
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.measure_units), style = MaterialTheme.typography.titleLarge)
             BadoSectionLabel(stringResource(R.string.units_drawing))
             val choices: List<Pair<Double?, String>> = listOf(null to stringResource(R.string.units_from_file, fileLabel)) +

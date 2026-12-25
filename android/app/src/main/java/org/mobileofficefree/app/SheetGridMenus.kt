@@ -1,5 +1,7 @@
 package org.mobileofficefree.app
 
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.text.KeyboardOptions
@@ -80,9 +82,15 @@ private fun LineSizeDialog(vm: SheetViewModel, rows: Boolean, onDismiss: () -> U
             val b = selectionBounds(s)
             if (rows) heightPoints(s.rows.size(b[0])) else widthChars(s.columns.size(b[1]))
         }
-        mutableStateOf(sizeText(now, turkish))
+        mutableStateOf(allSelected(sizeText(now, turkish)))
     }
-    val value = parseLineSize(text, rows)
+    val value = parseLineSize(text.text, rows)
+    val apply = {
+        if (value != null) {
+            onDismiss()
+            vm.setLineSize(rows, value)
+        }
+    }
     val limit = sizeText(if (rows) 409.5 else 255.0, turkish)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -99,19 +107,13 @@ private fun LineSizeDialog(vm: SheetViewModel, rows: Boolean, onDismiss: () -> U
                 } else {
                     null
                 },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { apply() }),
+                modifier = Modifier.takesKeyboard(),
             )
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    if (value != null) {
-                        onDismiss()
-                        vm.setLineSize(rows, value)
-                    }
-                },
-                enabled = value != null,
-            ) { Text(stringResource(R.string.apply)) }
+            TextButton(onClick = apply, enabled = value != null) { Text(stringResource(R.string.apply)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )

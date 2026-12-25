@@ -14,7 +14,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 
 /** A document found on the device's shared storage. */
-data class DeviceFile(val uri: Uri, val name: String, val kind: DocumentKind, val size: Long, val modifiedAt: Long)
+/** [folder]: the name of the folder it lies in, when known (null at the top of the storage). */
+data class DeviceFile(val uri: Uri, val name: String, val kind: DocumentKind, val size: Long, val modifiedAt: Long, val folder: String? = null)
 
 /**
  * Lists every supported document on shared storage, newest first, through MediaStore.
@@ -88,11 +89,13 @@ object DeviceFiles {
         )
         val out = ArrayList<DeviceFile>()
         val known = HashSet<String>()
+        val top = Environment.getExternalStorageDirectory().path
         context.contentResolver.query(
             collection, projection, selection, args, "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC",
         )?.use { c ->
             while (c.moveToNext() && out.size < limit) {
-                c.getString(5)?.let(known::add)
+                val path = c.getString(5)
+                if (path != null) known += path
                 val name = c.getString(1) ?: continue
                 val uri = ContentUris.withAppendedId(collection, c.getLong(0))
                 val kind = listedKind(context, uri, name, c.getString(4)) ?: continue
@@ -102,6 +105,7 @@ object DeviceFiles {
                     kind = kind,
                     size = c.getLong(2),
                     modifiedAt = c.getLong(3) * 1000,
+                    folder = folderName(path, top),
                 )
             }
         }
@@ -126,14 +130,14 @@ object DeviceFiles {
             lastWalk = now
             out += got.mapNotNull { (file, uri) ->
                 val kind = listedKind(context, uri, file.name, null) ?: return@mapNotNull null
-                DeviceFile(uri = uri, name = file.name, kind = kind, size = file.length(), modifiedAt = file.lastModified())
+                DeviceFile(uri = uri, name = file.name, kind = kind, size = file.length(), modifiedAt = file.lastModified(), folder = folderName(file.path, top))
             }
         }
         if (hasAccess(context)) {
             out += byPath.filter { it.isFile && it.path !in known }.mapNotNull { file ->
                 val uri = android.net.Uri.fromFile(file)
                 val kind = listedKind(context, uri, file.name, null) ?: return@mapNotNull null
-                DeviceFile(uri = uri, name = file.name, kind = kind, size = file.length(), modifiedAt = file.lastModified())
+                DeviceFile(uri = uri, name = file.name, kind = kind, size = file.length(), modifiedAt = file.lastModified(), folder = folderName(file.path, top))
             }
         }
         out.sortByDescending { it.modifiedAt }

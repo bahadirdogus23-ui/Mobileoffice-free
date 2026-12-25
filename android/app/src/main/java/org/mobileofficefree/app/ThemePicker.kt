@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -220,26 +219,14 @@ private fun ProfileSettings(theme: ThemeSettings) {
     }
     OutlinedButton(onClick = { naming = true }) { Text(stringResource(R.string.theme_save_profile)) }
     if (naming) {
-        var name by rememberSaveable { mutableStateOf("") }
-        val taken = name.trim() in theme.profiles
-        AlertDialog(
-            onDismissRequest = { naming = false },
-            title = { Text(stringResource(R.string.theme_save_profile)) },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        name, { name = it }, singleLine = true,
-                        label = { Text(stringResource(R.string.theme_profile_name)) }, isError = taken,
-                    )
-                    if (taken) Text(stringResource(R.string.theme_name_taken), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = name.isNotBlank() && !taken, onClick = { theme.saveProfile(name); naming = false }) {
-                    Text(stringResource(R.string.save))
-                }
-            },
-            dismissButton = { TextButton(onClick = { naming = false }) { Text(stringResource(R.string.cancel)) } },
+        NameDialog(
+            title = stringResource(R.string.theme_save_profile),
+            name = "",
+            onDismiss = { naming = false },
+            onName = theme::saveProfile,
+            label = stringResource(R.string.theme_profile_name),
+            confirm = stringResource(R.string.save),
+            problem = { if (it in theme.profiles) R.string.theme_name_taken else null },
         )
     }
     removing?.let { name ->

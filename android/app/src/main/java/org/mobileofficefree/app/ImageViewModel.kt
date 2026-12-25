@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -29,10 +30,13 @@ class ImageViewModel(app: Application) : AndroidViewModel(app) {
     var error by mutableStateOf<String?>(null)
         private set
 
+    private var opening: Job? = null
+
     fun open(uri: Uri) {
+        opening?.cancel()
         val resolver = getApplication<Application>().contentResolver
         loading = true
-        viewModelScope.launch {
+        opening = viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val info = FileInfo.of(resolver, uri)
@@ -42,11 +46,13 @@ class ImageViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             loading = false
-            result.fold(onSuccess = { state = it }, onFailure = { error = it.message ?: it.javaClass.simpleName })
+            result.fold(onSuccess = { state = it }, onFailure = { error = openProblem(getApplication(), it) })
         }
     }
 
     fun close() {
+        opening?.cancel()
+        loading = false
         state = null
     }
 

@@ -3633,7 +3633,7 @@ SHARE_LABELS=("Share" "Paylaş")
 SHARE_UNSAVED_TITLES=("Share with your changes?" "Değişikliklerinizle mi paylaşılsın?")
 SHARE_SAVE_LABELS=("Save and share" "Kaydedip paylaş")
 SHARE_LAST_LABELS=("Share last saved" "Son kaydedileni paylaş")
-SHARE_CANCEL_LABELS=("Cancel" "Vazgeç")
+SHARE_CANCEL_LABELS=("Cancel" "İptal")
 # The workbook shared from the spreadsheet screen: a copy of the save pass's clean .xlsx.
 SHARE_XLSX_FILE=mo-feat-share.xlsx
 SHARE_XLSX_SOURCE=mo-save-xlsx.xlsx

@@ -418,7 +418,8 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     }
 
     /** Writes a new PDF of just [pages] into [dest]. */
-    fun extractTo(dest: Uri, pages: List<Int>) = write(dest) { doc, fd -> doc.extractToFd(pages.map(Int::toUInt), fd) }
+    fun extractTo(dest: Uri, pages: List<Int>) =
+        write(dest, offer = "-sayfalar") { doc, fd -> doc.extractToFd(pages.map(Int::toUInt), fd) }
 
     /** A smaller copy (in the app's cache) waiting for the file it goes into, with the sizes before and after. */
     class Compressed(val file: File, val before: Long, val after: Long, val revision: Long)
@@ -502,11 +503,12 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
                 onSuccess = { android.util.Log.i(SAVE_LOG_TAG, "PDF smaller copy written: $name, ${c.after} bytes, into a new file") },
                 onFailure = { android.util.Log.w(SAVE_LOG_TAG, "PDF smaller copy failed: $name", it) },
             )
-            tell(
-                result.fold(
-                    onSuccess = { app.getString(R.string.compress_saved, Formatter.formatShortFileSize(app, c.before), Formatter.formatShortFileSize(app, c.after)) },
-                    onFailure = { saveFailed(it) },
-                ),
+            result.fold(
+                onSuccess = {
+                    val sizes = app.getString(R.string.compress_saved, Formatter.formatShortFileSize(app, c.before), Formatter.formatShortFileSize(app, c.after))
+                    offerSaved(SavedFile.at(app, dest, name, PDF_MIME, note = sizes))
+                },
+                onFailure = { tell(saveFailed(it)) },
             )
         }
     }
@@ -822,8 +824,11 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
         }
     }
 
-    /** Writes what [produce] writes to a descriptor into the new file [dest]. */
-    private fun write(dest: Uri, done: () -> Unit = {}, produce: (PdfDocument, Int) -> ULong) {
+    /**
+     * Writes what [produce] writes to a descriptor into the new file [dest]. With [offer] (what the
+     * suggested name ended with) the new file is offered to be opened or shared.
+     */
+    private fun write(dest: Uri, done: () -> Unit = {}, offer: String? = null, produce: (PdfDocument, Int) -> ULong) {
         val opened = state ?: return
         if (loading || busy) return
         val session = documentSession
@@ -845,7 +850,11 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
             busy = false
             val completed = result ?: return@launch
             completed.exceptionOrNull()?.let { android.util.Log.w(SAVE_LOG_TAG, "PDF save failed: ${opened.fileName}", it) }
-            tell(completed.fold(onSuccess = { app.getString(R.string.saved) }, onFailure = { saveFailed(it) }))
+            if (offer != null && completed.isSuccess) {
+                offerSaved(SavedFile.at(app, dest, opened.fileName.substringBeforeLast('.') + offer + ".pdf", PDF_MIME))
+            } else {
+                tell(completed.fold(onSuccess = { app.getString(R.string.saved) }, onFailure = { saveFailed(it) }))
+            }
             if (completed.isSuccess) done()
         }
     }
@@ -1180,6 +1189,7 @@ private const val MAX_REPAIR_LINES = 3
 
 /** Cache folders for a smaller copy waiting for its file, and for saves copied in chunks. */
 private const val COMPRESS_DIR = "pdf-compress"
+private const val PDF_MIME = "application/pdf"
 private const val OUT_DIR = "pdf-out"
 private const val COPY_BUFFER = 256 * 1024
 

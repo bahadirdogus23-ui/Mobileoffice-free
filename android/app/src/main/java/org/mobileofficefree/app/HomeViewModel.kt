@@ -29,6 +29,8 @@ class HomeViewModel : ViewModel() {
     var files by mutableStateOf<List<RecentFile>?>(null)
     /** The documents found on the device; null until the first scan is done (or without access). */
     var device by mutableStateOf<List<DeviceFile>?>(null)
+    /** The device could not be looked through, and there is no earlier list to go on showing. */
+    var scanFailed by mutableStateOf(false)
     /** What Android's trash holds (the "Trash" segment, Android 11+); null until it is first read. */
     var trash by mutableStateOf<List<TrashedFile>?>(null)
     /** Grows to ask for a new device scan (back from Settings or from another app). */
@@ -62,6 +64,9 @@ class HomeViewModel : ViewModel() {
             listKey = key
         }
     }
+
+    /** The list on show, to take it back to its top (its tab tapped again). */
+    fun shownList(): LazyListState? = listState
 
     companion object {
         /** MediaStore's change counter over every shared volume; null before Android 11 or when it cannot be read. Call off the main thread. */

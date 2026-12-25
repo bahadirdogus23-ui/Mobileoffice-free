@@ -1115,3 +1115,21 @@ fn reads_the_engines_loss_warnings() {
     }
     assert_eq!(parse_unread_sheet("chart sheet \"Grafik 1\" was dropped: it is too large"), Some("Grafik 1"));
 }
+
+#[test]
+fn a_new_workbook_begins_with_its_sheet_named_in_the_persons_language() {
+    let mut doc = GridDoc::blank_named("Sayfa1").unwrap();
+    assert_eq!(doc.sheet_names(), ["Sayfa1"]);
+    // Its name is not an edit: the workbook is as new, and "Undo" has nothing to take back.
+    assert!(!doc.is_dirty());
+    assert!(doc.execute("edit.undo", "{}").is_err() || doc.sheet_names() == ["Sayfa1"]);
+    doc.set_input(0, 0, "5").unwrap();
+    doc.set_input(1, 0, "=Sayfa1!A1*2").unwrap();
+    assert!(doc.is_dirty());
+    let bytes = doc.save("kitap.xlsx").unwrap();
+    let again = GridDoc::open("kitap.xlsx", &bytes, None).unwrap();
+    assert_eq!(again.sheet_names(), ["Sayfa1"]);
+    assert_eq!(again.edit_text(0, 1, 0).unwrap(), "=Sayfa1!A1*2");
+    // A name Excel does not allow is refused, not kept.
+    assert!(GridDoc::blank_named("a/b").is_err());
+}

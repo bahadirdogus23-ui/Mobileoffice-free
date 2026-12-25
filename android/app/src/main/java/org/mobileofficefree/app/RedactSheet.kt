@@ -2,6 +2,7 @@ package org.mobileofficefree.app
 
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,10 +72,10 @@ fun RedactSheet(
             for ((kind, label) in KINDS) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().toggleable(value = kind in chosen, role = Role.Checkbox) { if (it) chosen.add(kind) else chosen.remove(kind) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = kind in chosen, role = Role.Checkbox) { if (it) chosen.add(kind) else chosen.remove(kind) },
                 ) {
                     Checkbox(checked = kind in chosen, onCheckedChange = null)
-                    Text(stringResource(label))
+                    Text(stringResource(label), Modifier.padding(start = 12.dp))
                 }
             }
             OutlinedTextField(
@@ -88,10 +89,10 @@ fun RedactSheet(
             val wordList = words.lines().map { it.trim() }.filter { it.isNotEmpty() }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().toggleable(value = scanImages, enabled = !busy, role = Role.Checkbox) { scanImages = it },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = scanImages, enabled = !busy, role = Role.Checkbox) { scanImages = it },
             ) {
                 Checkbox(checked = scanImages, onCheckedChange = null, enabled = !busy)
-                Column(Modifier.padding(vertical = 6.dp)) {
+                Column(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp)) {
                     Text(stringResource(R.string.redact_scan_images))
                     Text(stringResource(R.string.redact_scan_images_hint), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)

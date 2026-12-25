@@ -110,7 +110,7 @@ UDF'in parçaları ve e-imza bilgisi yeni belgeye geçer.
   (`Formatting`) bildirilir.
 - **2026-12-24, UYAP editörünün davranışına göre düzeltilenler** (kaynak: açık kaynaklı `feelere/uyap-udf`,
   `mtalhayasar/Adalex-RichTextToUDF` ve `saidsurucu/UDF-Toolkit` projelerinin gerçek UYAP dosyaları ve editör üzerindeki
-  gözlemleri; kod alınmadı): boş `<page-break/>` editörde sayfayı kesmez, içine bir satır sonu yazılır; yalnız tam sayı
+  gözlemleri; kod alınmadı): boş `<page-break/>` editörde sayfayı kesmez, dosyanın kendi sayfa sonlarının içine bir satır sonu yazılır (paragraf içine elle eklenen sayfa sonu ilk kayıtta hâlâ boş yazılır); yalnız tam sayı
   punto okunur ("10.5" ve "14.0" 12 punto çizilir), boyut yuvarlanır ve `Formatting` olarak bildirilir; `Hanging` (asılı
   girinti) okunur ve yazılır; `paperOrientation` Java `PageFormat`'tır (0 yatay, 1 dikey, 2 ters yatay); belge stilinin
   paragraf öznitelikleri (`SpaceAbove`…) okunur, belgede sıfırsa açıkça sıfır yazılır; `resolver` parça ve paragrafta

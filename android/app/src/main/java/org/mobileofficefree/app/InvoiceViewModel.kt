@@ -56,7 +56,7 @@ class InvoiceViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             loading = false
-            result.fold(onSuccess = { state = it }, onFailure = { error = it.message ?: it.javaClass.simpleName })
+            result.fold(onSuccess = { state = it }, onFailure = { error = openProblem(getApplication(), it) })
         }
     }
 

@@ -48,9 +48,15 @@ object DocumentPrinter {
         }
     }
 
-    /** One picture on one A4 page, turned to the picture's orientation and fitted inside a margin. */
-    fun printImage(context: Context, scope: CoroutineScope, name: String, bitmap: Bitmap) {
+    /** One picture on one A4 page, turned as on screen ([quarterTurns] clockwise), the page to suit it, fitted inside a margin. */
+    fun printImage(context: Context, scope: CoroutineScope, name: String, picture: Bitmap, quarterTurns: Int = 0) {
         start(context, name, 1, scope) { dest, _ ->
+            val bitmap = if (quarterTurns % 4 == 0) {
+                picture
+            } else {
+                val turn = android.graphics.Matrix().apply { postRotate(90f * quarterTurns) }
+                withContext(Dispatchers.Default) { Bitmap.createBitmap(picture, 0, 0, picture.width, picture.height, turn, true) }
+            }
             val landscape = bitmap.width > bitmap.height
             val (w, h) = if (landscape) A4_LONG to A4_SHORT else A4_SHORT to A4_LONG
             val pdf = PdfDocument()

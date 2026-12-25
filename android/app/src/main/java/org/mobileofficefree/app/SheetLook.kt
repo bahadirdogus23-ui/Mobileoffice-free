@@ -93,6 +93,20 @@ fun sheetMoveTarget(index: Int, count: Int, left: Boolean): Int? {
     return to.takeIf { index in 0 until count && it in 0 until count }
 }
 
+/** The longest name Excel takes for a sheet. */
+const val SHEET_NAME_LENGTH = 31
+
+/** Why the sheet at [index] of [names] cannot be called [name] (a string of the app), or null: the letters Excel keeps out, and another sheet's name (in any case). */
+fun sheetNameProblem(name: String, names: List<String>, index: Int): Int? = when {
+    name.any { it in "\\/?*[]:" } || name.startsWith('\'') || name.endsWith('\'') -> R.string.sheet_name_letters
+    names.withIndex().any { (i, n) -> i != index && n.equals(name, ignoreCase = true) } -> R.string.sheet_name_taken
+    else -> null
+}
+
+/** The name of a sheet added to a workbook that has the sheets [names]: the first of [named] ("Sayfa1", "Sayfa2"…) not taken. As in Excel, letter case makes no other name. */
+fun nextSheetName(names: List<String>, named: (Int) -> String): String =
+    generateSequence(1) { it + 1 }.map(named).first { name -> names.none { it.equals(name, ignoreCase = true) } }
+
 /** Whether the sheet at [index] may be hidden: at least one other visible sheet stays. */
 fun canHideSheet(index: Int, hidden: List<Boolean>): Boolean =
     index in hidden.indices && !hidden[index] && hidden.count { !it } > 1

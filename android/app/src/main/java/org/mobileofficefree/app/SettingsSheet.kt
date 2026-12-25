@@ -1,5 +1,6 @@
 package org.mobileofficefree.app
 
+import androidx.compose.runtime.rememberCoroutineScope
 import android.content.Context
 import android.os.Build
 import android.widget.Toast
@@ -27,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.TextButton
@@ -47,9 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -57,9 +55,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
@@ -129,6 +125,8 @@ fun SettingsSheet(
     var support by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf(false) }
     var editProfile by remember { mutableStateOf(false) }
+    var clearRecents by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var guide by remember { mutableStateOf(false) }
     var licenses by remember { mutableStateOf(false) }
     var appearanceOpen by rememberSaveable { mutableStateOf(false) }
@@ -208,12 +206,7 @@ fun SettingsSheet(
                         )
                         Toggle(BadoIcons.ScreenBlock, TileTone.SECONDARY, stringResource(R.string.settings_secure), stringResource(R.string.settings_secure_hint), privacy.blockScreenshots, true, privacy::updateBlockScreenshots)
                         Toggle(BadoIcons.Incognito, TileTone.SECONDARY, stringResource(R.string.settings_incognito), stringResource(R.string.settings_incognito_hint), privacy.incognito, true, privacy::updateIncognito)
-                        val cleared = stringResource(R.string.settings_recents_cleared)
-                        Item(BadoIcons.History, TileTone.ERROR, stringResource(R.string.settings_clear_recents), stringResource(R.string.settings_clear_recents_hint)) {
-                            RecentFiles(context).clear()
-                            onRecentsCleared()
-                            Toast.makeText(context, cleared, Toast.LENGTH_SHORT).show()
-                        }
+                        Item(BadoIcons.History, TileTone.ERROR, stringResource(R.string.settings_clear_recents), stringResource(R.string.settings_clear_recents_hint)) { clearRecents = true }
                     }
                 }
                 item(key = "search") {
@@ -288,27 +281,36 @@ fun SettingsSheet(
     }
     // Composed after the settings screen, so they open over it.
     if (support) SupportDialog { support = false }
-    val profile = data?.profile
-    if (editProfile && profile != null) {
-        var name by remember { mutableStateOf(profile.name) }
+    if (clearRecents) {
+        // Asked first: the list, and where each file was being read, cannot be brought back.
+        val cleared = stringResource(R.string.settings_recents_cleared)
         AlertDialog(
-            onDismissRequest = { editProfile = false },
-            title = { Text(stringResource(R.string.settings_profile)) },
-            text = {
-                androidx.compose.material3.OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.profile_name)) },
-                )
-            },
+            onDismissRequest = { clearRecents = false },
+            title = { Text(stringResource(R.string.settings_clear_recents)) },
+            text = { Text(stringResource(R.string.settings_clear_recents_ask)) },
             confirmButton = {
                 TextButton(onClick = {
-                    profile.updateName(name)
-                    editProfile = false
-                }) { Text(stringResource(R.string.save)) }
+                    clearRecents = false
+                    scope.launch {
+                        withContext(Dispatchers.IO) { RecentFiles(context).clear() }
+                        onRecentsCleared()
+                        Toast.makeText(context, cleared, Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text(stringResource(R.string.clear), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { editProfile = false }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton(onClick = { clearRecents = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    val profile = data?.profile
+    if (editProfile && profile != null) {
+        NameDialog(
+            title = stringResource(R.string.settings_profile),
+            name = profile.name,
+            onDismiss = { editProfile = false },
+            onName = profile::updateName,
+            label = stringResource(R.string.profile_name),
+            confirm = stringResource(R.string.save),
+            mayBeEmpty = true,
         )
     }
     if (report) {

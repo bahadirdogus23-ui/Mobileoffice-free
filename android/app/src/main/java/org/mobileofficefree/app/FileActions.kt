@@ -17,7 +17,6 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,7 +64,6 @@ import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -657,7 +655,7 @@ private fun PurgeDialog(plan: PurgePlan, actions: FileActions) {
                     Text(pluralStringResource(R.plurals.trash_empty_body, plan.items.size, plan.items.size))
                     if (!plan.all) {
                         Spacer(Modifier.height(8.dp))
-                        Text(plan.items.joinToString("\n") { "• " + it.name }, style = MaterialTheme.typography.bodySmall)
+                        Text(bulletList(plan.items.map { it.name }), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -871,6 +869,13 @@ private fun RenameDialog(target: FileTarget, actions: FileActions) {
     )
 }
 
+/** [names] one to a line, the first [NAMES_SHOWN] of them: how many there are is said above the list. */
+internal fun bulletList(names: List<String>): String =
+    names.take(NAMES_SHOWN).joinToString("\n") { "• $it" } + if (names.size > NAMES_SHOWN) "\n…" else ""
+
+/** "Select all" can put thousands of names in a question: enough of them to recognise the files by. */
+internal const val NAMES_SHOWN = 30
+
 @Composable
 private fun DeleteDialog(plan: DeletePlan, actions: FileActions) {
     val items = plan.items
@@ -903,11 +908,11 @@ private fun DeleteDialog(plan: DeletePlan, actions: FileActions) {
                     if (permanent > 0) Text(pluralStringResource(R.plurals.delete_many_permanent, permanent, permanent), color = MaterialTheme.colorScheme.error)
                     if (none.isNotEmpty()) {
                         Text(pluralStringResource(R.plurals.delete_many_skipped, none.size, none.size))
-                        Text(none.joinToString("\n") { "• " + it.name }, style = MaterialTheme.typography.bodySmall)
+                        Text(bulletList(none.map { it.name }), style = MaterialTheme.typography.bodySmall)
                     }
                     if (permanent > 0 && !FileTrash.available()) Text(stringResource(R.string.trash_unavailable_old), style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
-                    Text(items.filter { it.second != DeleteWay.NONE }.joinToString("\n") { "• " + it.first.name }, style = MaterialTheme.typography.bodySmall)
+                    Text(bulletList(items.filter { it.second != DeleteWay.NONE }.map { it.first.name }), style = MaterialTheme.typography.bodySmall)
                 }
             }
         },

@@ -329,10 +329,14 @@ impl Writer<'_> {
         }
         let last = lines.len() - 1;
         for (n, line) in lines.into_iter().enumerate() {
-            if line.page_break {
+            if line.page_break && n == 0 {
                 // UYAP's editor breaks the page only at a page break that holds some text.
                 let (start, len) = self.push("\n");
                 let _ = writeln!(self.xml, "<page-break><content startOffset=\"{start}\" length=\"{len}\" /></page-break>");
+            } else if line.page_break {
+                // One typed inside a paragraph is still the bare element, which that editor passes
+                // over; read back and saved again it is the paragraph's own (above).
+                self.xml.push_str("<page-break />\n");
             }
             let mut a = String::new();
             let _ = write!(

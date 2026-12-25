@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.nio.charset.Charset
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -49,11 +50,14 @@ class ArchiveViewModel(app: Application) : AndroidViewModel(app) {
     var error by mutableStateOf<String?>(null)
         private set
 
+    private var opening: Job? = null
+
     fun open(uri: Uri) {
+        opening?.cancel()
         val context = getApplication<Application>()
         val resolver = context.contentResolver
         loading = true
-        viewModelScope.launch {
+        opening = viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     ArchiveFiles.dir(context).deleteRecursively()
@@ -87,7 +91,7 @@ class ArchiveViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             loading = false
-            result.fold(onSuccess = { state = it }, onFailure = { error = it.message ?: it.javaClass.simpleName })
+            result.fold(onSuccess = { state = it }, onFailure = { error = openProblem(getApplication(), it) })
         }
     }
 
@@ -113,11 +117,45 @@ class ArchiveViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             extracting = false
-            result.fold(onSuccess = onReady, onFailure = { error = it.message ?: it.javaClass.simpleName })
+            result.fold(onSuccess = onReady, onFailure = { error = openProblem(getApplication(), it) })
         }
     }
 
+    /** Writes [entry], unpacked, into the new file [dest] the person chose; then it is offered to be opened or shared. */
+    fun saveEntry(entry: ArchiveEntry, dest: Uri) = openEntry(entry) { unpacked ->
+        val context = getApplication<Application>()
+        extracting = true
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = context.contentResolver
+                    val from = resolver.openInputStream(unpacked) ?: error("no data")
+                    from.use { input -> (resolver.openOutputStream(dest, "wt") ?: error("cannot write")).use { input.copyTo(it) } }
+                }
+            }
+            extracting = false
+            result.fold(
+                onSuccess = { savedFile = SavedFile.at(context, dest, entry.name, Share.mimeFromName(entry.name)) },
+                onFailure = {
+                    val why = context.getString(R.string.save_failed, it.message ?: it.javaClass.simpleName)
+                    android.widget.Toast.makeText(context, why, android.widget.Toast.LENGTH_LONG).show()
+                },
+            )
+        }
+    }
+
+    /** The file just saved out of the archive ([SavedFileOffer]). */
+    var savedFile by mutableStateOf<SavedFile?>(null)
+        private set
+
+    fun dismissSaved() {
+        savedFile = null
+    }
+
     fun close() {
+        savedFile = null
+        opening?.cancel()
+        loading = false
         state = null
     }
 

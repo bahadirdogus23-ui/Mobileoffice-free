@@ -379,6 +379,17 @@ impl GridDoc {
         }
     }
 
+    /// A new, empty workbook whose sheet is called `sheet`: Excel names it in the person's
+    /// language ("Sayfa1"). It begins with that name: there is nothing to take back or to save.
+    pub fn blank_named(sheet: &str) -> Result<GridDoc, GridError> {
+        let mut doc = GridDoc::blank();
+        doc.execute("sheet.rename", &serde_json::json!({ "sheet": 0, "name": sheet }).to_string())?;
+        let state = doc.session.doc_mut().map_err(|e| GridError::Command(e.to_string()))?;
+        state.undo.clear();
+        state.saved = state.wb.clone();
+        Ok(doc)
+    }
+
     /// Opens an XLSX/XLSM/XLS/XLSB/ODS/CSV/TSV file from its bytes. `name` is the file name; its
     /// extension helps pick the reader, but content is sniffed first, as the engine does.
     pub fn open(name: &str, bytes: &[u8], password: Option<&str>) -> Result<GridDoc, GridError> {

@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -121,10 +122,10 @@ fun rememberImagesToPdf(onOpen: (Uri) -> Unit): () -> Unit {
                     for ((a4, label) in listOf(true to R.string.images_a4, false to R.string.images_own_size)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().selectable(selected = fitA4 == a4, role = Role.RadioButton) { fitA4 = a4 },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = fitA4 == a4, role = Role.RadioButton) { fitA4 = a4 },
                         ) {
                             RadioButton(selected = fitA4 == a4, onClick = null)
-                            Text(stringResource(label))
+                            Text(stringResource(label), Modifier.padding(start = 12.dp))
                         }
                     }
                 }

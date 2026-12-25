@@ -166,6 +166,17 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * "Cancel" while the drawing opens (a large DWG takes many seconds): the screen is free at
+     * once; the engine, which cannot stop half way, lets the drawing go when it has read it.
+     */
+    fun cancelLoading() {
+        if (!loading) return
+        loading = false
+        Diagnostics.event("CAD açılırken vazgeçildi")
+        close()
+    }
+
     /** "Cancel": the held file is let go and the drawing is not opened. */
     fun cancelOpen() {
         val h = held ?: return
@@ -211,12 +222,13 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
                 openedInfo?.let(::loadMeasurements)
                 fit()
             },
-            onFailure = { error = it.message ?: it.javaClass.simpleName },
+            onFailure = { error = openProblem(getApplication(), it) },
         )
     }
 
     fun close() {
         resetMeasuring()
+        savedFile = null
         state = null
         frame = null
         spare = null
@@ -444,7 +456,7 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun renameMeasurement(id: Long, name: String) {
-        val n = name.trim().take(80).ifEmpty { return }
+        val n = name.trim().take(MEASURE_NAME_LENGTH).ifEmpty { return }
         change(history.items.map { if (it.id == id) it.copy(name = n) else it })
     }
 
@@ -857,11 +869,23 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
-            error = result.exceptionOrNull()?.let { app.getString(R.string.save_failed, it.message ?: "") }
-            if (result.isSuccess) {
-                android.widget.Toast.makeText(app, R.string.saved, android.widget.Toast.LENGTH_SHORT).show()
-            }
+            result.fold(
+                onSuccess = { savedFile = SavedFile.at(app, dest, convertedName(s.fileName, "pdf"), "application/pdf") },
+                onFailure = {
+                    // Not [error]: that is shown as "the file could not be opened".
+                    val why = app.getString(R.string.save_failed, it.message ?: it.javaClass.simpleName)
+                    android.widget.Toast.makeText(app, why, android.widget.Toast.LENGTH_LONG).show()
+                },
+            )
         }
+    }
+
+    /** The PDF just written, offered to be opened or shared ([SavedFileOffer]). */
+    var savedFile by mutableStateOf<SavedFile?>(null)
+        private set
+
+    fun dismissSaved() {
+        savedFile = null
     }
 
     fun toggleBackground() {
@@ -871,11 +895,14 @@ class CadViewModel(app: Application) : AndroidViewModel(app) {
         render()
     }
 
-    fun setLayerVisible(name: String, visible: Boolean) {
+    fun setLayerVisible(name: String, visible: Boolean) = setLayersVisible(listOf(name), visible)
+
+    /** Shows or hides [names] at once: the drawing is drawn again only when all of them are set. */
+    fun setLayersVisible(names: List<String>, visible: Boolean) {
         viewModelScope.launch {
             val layers = withContext(engine) {
                 runCatching {
-                    doc?.setLayerVisible(name, visible)
+                    for (name in names) doc?.setLayerVisible(name, visible)
                     doc?.layers()
                 }.getOrNull()
             } ?: return@launch

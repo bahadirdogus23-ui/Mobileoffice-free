@@ -24,6 +24,22 @@ class ReadingSettings(context: Context) {
     var textSize by mutableFloatStateOf(prefs.getFloat(TEXT_SIZE, 18f))
         private set
 
+    /** Plain-text files: the letters' size (sp), and whether long lines wrap. */
+    var plainTextSize by mutableFloatStateOf(prefs.getFloat(PLAIN_SIZE, 14f))
+        private set
+    var plainTextWrap by mutableStateOf(prefs.getBoolean(PLAIN_WRAP, true))
+        private set
+
+    fun updatePlainTextSize(sp: Float) {
+        plainTextSize = sp.coerceIn(PLAIN_SIZES)
+        prefs.edit { putFloat(PLAIN_SIZE, plainTextSize) }
+    }
+
+    fun updatePlainTextWrap(on: Boolean) {
+        plainTextWrap = on
+        prefs.edit { putBoolean(PLAIN_WRAP, on) }
+    }
+
     fun updateTextSize(sp: Float) {
         textSize = sp.coerceIn(12f, 40f)
         prefs.edit { putFloat(TEXT_SIZE, textSize) }
@@ -49,11 +65,14 @@ class ReadingSettings(context: Context) {
         prefs.edit { putBoolean(VOLUME_KEYS, on) }
     }
 
-    private companion object {
-        const val NIGHT = "night"
-        const val KEEP_ON = "keep_screen_on"
-        const val DARK_PAGES = "dark_pages"
-        const val VOLUME_KEYS = "volume_keys"
-        const val TEXT_SIZE = "text_size"
+    companion object {
+        val PLAIN_SIZES = 8f..32f
+        private const val NIGHT = "night"
+        private const val KEEP_ON = "keep_screen_on"
+        private const val DARK_PAGES = "dark_pages"
+        private const val VOLUME_KEYS = "volume_keys"
+        private const val TEXT_SIZE = "text_size"
+        private const val PLAIN_SIZE = "plain_text_size"
+        private const val PLAIN_WRAP = "plain_text_wrap"
     }
 }

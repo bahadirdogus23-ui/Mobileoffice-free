@@ -1,5 +1,6 @@
 package org.mobileofficefree.app
 
+import androidx.compose.ui.text.style.TextOverflow
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -32,7 +33,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewModelScope
 
@@ -53,7 +53,7 @@ fun ImageScreen(vm: ImageViewModel, state: ImageUiState) {
         TopAppBar(
             title = {
                 Column {
-                    Text(state.fileName.substringBeforeLast('.'), maxLines = 1)
+                    Text(state.fileName.substringBeforeLast('.'), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val size = if (state.size >= 0) " · " + Formatter.formatShortFileSize(context, state.size) else ""
                     Text("${state.width} × ${state.height}$size", style = MaterialTheme.typography.bodySmall)
                 }
@@ -127,7 +127,7 @@ fun ImageScreen(vm: ImageViewModel, state: ImageUiState) {
                 scale = 1f
                 shift = Offset.Zero
             }
-            ToolItem("⎙", stringResource(R.string.print)) { DocumentPrinter.printImage(context, vm.viewModelScope, state.fileName, state.bitmap) }
+            ToolItem("⎙", stringResource(R.string.print)) { DocumentPrinter.printImage(context, vm.viewModelScope, state.fileName, state.bitmap, quarterTurns) }
             ToolItem("⇪", stringResource(R.string.share)) { Share.file(context, state.uri, state.fileName) }
         }
     }

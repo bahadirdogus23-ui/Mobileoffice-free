@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,10 +67,14 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
     private val shown = mutableStateMapOf<Int, Bitmap>()
     /** Pages in [shown] drawn for the current width and colours. */
     private val fresh = HashSet<Int>()
-    private val pending = HashSet<Int>()
+    /**
+     * Pages asked for and not drawn yet; one that leaves the screen meanwhile is taken out again
+     * ([pageHidden]). Read on [engine] too, just before a page is drawn.
+     */
+    private val pending: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private var renderWidth = 0
     /** Bumped whenever what a page should look like changes; renders for an older one are dropped. */
-    private var generation = 0
+    @Volatile private var generation = 0
 
     private var renderNight = false
     /** When the open document was ready, until its first page is drawn (for [Diagnostics]). */
@@ -85,6 +90,22 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
         private set
 
     protected open val canRequestClose: Boolean get() = true
+
+    /** The page the document opens at, from 0: where it was left the last time (see [RecentFiles]). Set before [state]. */
+    var startPage = 0
+        private set
+
+    /** A new file just written from this document, offered to be opened or shared ([SavedFileOffer]). */
+    var savedFile by mutableStateOf<SavedFile?>(null)
+        private set
+
+    protected fun offerSaved(file: SavedFile) {
+        savedFile = file
+    }
+
+    fun dismissSaved() {
+        savedFile = null
+    }
 
     /** Back or the arrow: closes, asking first when there are unsaved edits. */
     fun requestClose() {
@@ -284,8 +305,11 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
         private set
     private var searchJob: Job? = null
 
-    /** Searches as the person types, a moment after they stop. */
-    fun search(text: String) {
+    /**
+     * Searches as the person types, a moment after they stop. The first place found on page [from]
+     * (the one being read) or after it is shown first, else the document's first.
+     */
+    fun search(text: String, from: Int = 0) {
         query = text
         searchJob?.cancel()
         if (text.isBlank()) {
@@ -298,7 +322,7 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
             val hits = withContext(engine) { runCatching { findText(text.trim()) }.getOrDefault(emptyList()) }
             found = hits
             matchCount = (hits.maxOfOrNull { it.index } ?: -1) + 1
-            currentMatch = 0
+            currentMatch = hits.firstOrNull { it.page >= from }?.index ?: 0
             searching = false
         }
     }
@@ -362,9 +386,9 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
                 }
             }
             if (result.isSuccess) Diagnostics.record("${kind.name} → ${format.ext}", started)
-            notice = result.fold(
-                onSuccess = { app.getString(R.string.saved) },
-                onFailure = { app.getString(R.string.save_failed, it.message ?: it.javaClass.simpleName) },
+            result.fold(
+                onSuccess = { offerSaved(SavedFile.at(app, uri, convertedName(name, format.ext), format.mime)) },
+                onFailure = { notice = app.getString(R.string.save_failed, it.message ?: it.javaClass.simpleName) },
             )
         }
     }
@@ -506,8 +530,9 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
                     loaded(info)
                     Diagnostics.record("${kind.name} ${info.typedName.substringAfterLast('.')} açma (${pages.size} sayfa, ${sizeLabel(info.size)})", started)
                     firstPageFrom = SystemClock.elapsedRealtime()
+                    val left = recents.pageOf(uri).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
                     recents.remember(uri, info.name, kind, info.size)
-                    PagedUiState(uri, info.name, pages) to openedNotice()
+                    Triple(PagedUiState(uri, info.name, pages), openedNotice(), left)
                 }
             }
             if (session != documentSession) return@launch
@@ -516,12 +541,13 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
             clearPages()
             clearSearch()
             completed.fold(
-                onSuccess = { (opened, note) ->
+                onSuccess = { (opened, note, left) ->
+                    startPage = left
                     state = opened
                     notice = note
                     recoveryOffer = recovery.find(uri)
                 },
-                onFailure = { if (!openFailed(uri, it)) error = it.message ?: it.javaClass.simpleName },
+                onFailure = { if (!openFailed(uri, it)) error = openProblem(getApplication(), it) },
             )
         }
     }
@@ -529,9 +555,15 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
     /** A chance to answer a failed [open] (asking for a password…); true when handled. Main thread. */
     protected open fun openFailed(uri: Uri, e: Throwable): Boolean = false
 
+    /** "Cancel" while the document opens: what the engine is still reading is let go once it is read. */
+    fun cancelOpen() {
+        if (loading) close()
+    }
+
     fun close() {
         documentSession++
         loading = false
+        savedFile = null
         lastCopyAt = 0L
         stopReading()
         state = null
@@ -544,11 +576,18 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
         error = null
     }
 
-    /** Remembers how far the person scrolled, for the "viewed %" badge on the home screen. */
-    fun reportPosition(firstVisible: Int) {
-        val s = state ?: return
-        val pct = ((firstVisible + 1) * 100) / s.pages.size.coerceAtLeast(1)
-        recents.setProgress(s.uri, pct)
+    /**
+     * Remembers the page [opened] is read at, from 0: it opens there the next time, and the home
+     * screen shows how far that is.
+     */
+    fun reportPosition(opened: PagedUiState, firstVisible: Int) {
+        val pct = ((firstVisible + 1) * 100) / opened.pages.size.coerceAtLeast(1)
+        positions.launch { runCatching { recents.setPosition(opened.uri, firstVisible, pct) } }
+    }
+
+    /** Page [index] left the screen: if the engine has not come to drawing it yet, it is not drawn. */
+    fun pageHidden(index: Int) {
+        pending.remove(index)
     }
 
     /**
@@ -567,11 +606,21 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
         if (pending.add(index)) {
             val gen = generation
             viewModelScope.launch {
-                val bmp = withContext(engine) { runCatching { Measurements.time("${kind.label()}: sayfa çizimi (${widthBucket(widthPx)})") { renderPage(index, widthPx, dark) } }.getOrNull() }
-                if (gen != generation) return@launch
+                var skipped = false
+                val bmp = withContext(engine) {
+                    // Scrolled past, or wanted at another size by now, while the engine was busy with
+                    // other pages: a long document flung through shows the page it stops at at once.
+                    if (gen != generation || index !in pending) {
+                        skipped = true
+                        return@withContext null
+                    }
+                    runCatching { Measurements.time("${kind.label()}: sayfa çizimi (${widthBucket(widthPx)})") { renderPage(index, widthPx, dark) } }.getOrNull()
+                }
+                // A skipped page may have been asked for again meanwhile: that request stands.
+                if (skipped || gen != generation) return@launch
                 pending.remove(index)
                 if (bmp != null) {
-                    if (index == 0 && firstPageFrom != 0L) {
+                    if (firstPageFrom != 0L) {
                         Diagnostics.record("${kind.name} ilk sayfa ${bmp.width}px", firstPageFrom)
                         firstPageFrom = 0L
                     }
@@ -651,6 +700,10 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
     }
 
     private companion object {
+        /** Reading positions are written one at a time, and to the end even as the screen closes. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val positions = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
         const val THUMB_WIDTH = 240
         const val THUMB_CACHE_BYTES = 24 shl 20
         /** Pages whose text a screen reader keeps at hand. */

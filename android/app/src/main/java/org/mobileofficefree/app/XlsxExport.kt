@@ -1,7 +1,6 @@
 package org.mobileofficefree.app
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,15 +32,6 @@ object XlsxExport {
     /** Writes [bytes] over [uri] ("wt" truncates: some providers would keep an old file's tail). */
     suspend fun write(context: Context, uri: Uri, bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
         runCatching { context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } != null }.getOrDefault(false)
-    }
-
-    /** Opens [uri] in this app (its spreadsheet viewer), as "Open with" from another app would. */
-    fun openHere(context: Context, uri: Uri) {
-        val view = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, MIME)
-            .setClass(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        runCatching { context.startActivity(view) }
     }
 
     /** "Rapor.docx" and "tablo" → "Rapor-tablo.xlsx". */
@@ -83,7 +73,7 @@ fun rememberXlsxSaver(build: suspend () -> ByteArray?): (String) -> Unit {
             confirmButton = {
                 BadoButton(stringResource(R.string.xlsx_open_here), onClick = {
                     saved = null
-                    XlsxExport.openHere(context, uri)
+                    openOverThis(context, uri, XlsxExport.MIME)
                 }, kind = BadoButtonKind.QUIET)
             },
             dismissButton = { BadoButton(stringResource(R.string.close), onClick = { saved = null }, kind = BadoButtonKind.QUIET) },

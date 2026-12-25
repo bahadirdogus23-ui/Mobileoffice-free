@@ -81,6 +81,8 @@ class FolderAccess(context: Context) {
                         kind = kind,
                         size = if (c.isNull(3)) -1 else c.getLong(3),
                         modifiedAt = if (c.isNull(4)) 0 else c.getLong(4),
+                        // Only the phone's own storage names its folders in its document ids.
+                        folder = if (tree.authority == FolderLocation.EXTERNAL_STORAGE_AUTHORITY) folderName("/" + id.substringAfter(':'), "") else null,
                     )
                 }
             }

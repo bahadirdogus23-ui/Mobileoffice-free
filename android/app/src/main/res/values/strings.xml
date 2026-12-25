@@ -73,7 +73,6 @@
     <string name="tab_excel">Excel</string>
     <string name="tab_powerpoint">PowerPoint</string>
     <string name="tab_pdf">PDF</string>
-    <string name="open_file">Open file</string>
     <string name="unsupported_file">This file type is not supported yet.</string>
     <string name="share">Share</string>
     <string name="remove_from_list">Remove from list</string>
@@ -211,8 +210,8 @@
     <string name="tiff_ocr_pdf_hint">Reads the text of every page on the phone and lays it under the picture, so the PDF can be searched and copied from.</string>
     <string name="tiff_ocr_this_page">This page only</string>
     <string name="tiff_ocr_this_page_hint">Shows the text of the page on screen, to copy or share.</string>
-    <string name="tiff_ocr_saved">Saved. Text was found on %1$d pages (%2$d words).</string>
-    <string name="tiff_ocr_saved_no_text">Saved, but no text was found in the pages. The PDF holds the pictures only.</string>
+    <string name="tiff_ocr_saved">Pages with text: %1$d (words: %2$d).</string>
+    <string name="tiff_ocr_saved_no_text">No text was found in the pages; the PDF holds the pictures only.</string>
     <string name="select">Select</string>
     <string name="rotate_left">Left</string>
     <string name="rotate_right">Right</string>
@@ -263,7 +262,7 @@
     <string name="compress_screen_hint">Pictures at 96 ppi; for reading on a screen and sending</string>
     <string name="compress_note">A new file is saved; this one stays as it is.</string>
     <string name="compress_no_gain">This file is already small; it could not be made noticeably smaller.</string>
-    <string name="compress_saved">Saved: %1$s → %2$s</string>
+    <string name="compress_saved">Size: %1$s → %2$s</string>
     <string name="signature_saved">Kept signatures</string>
     <string name="signature_keep">Keep this signature on this phone</string>
     <string name="form_fill">Fill in form</string>
@@ -275,7 +274,6 @@
     <string name="pen_red">Red</string>
     <string name="pen_blue">Blue</string>
     <string name="highlighter">Highlighter</string>
-    <string name="note">Note</string>
     <string name="undo">Undo</string>
     <string name="add">Add</string>
     <string name="redact">Black out</string>
@@ -442,7 +440,6 @@
     <string name="sort_largest">Largest first</string>
     <string name="sort_smallest">Smallest first</string>
     <string name="sort_kind">Type</string>
-    <string name="documents_count">%1$d documents</string>
     <string name="settings_section_reading">Reading</string>
     <string name="settings_section_privacy">Privacy and security</string>
     <string name="settings_section_support">Support</string>
@@ -524,7 +521,6 @@
     <string name="coffee_later">Maybe later</string>
     <string name="dark_pages">Dark pages</string>
     <string name="dark_pages_hint">In night mode, pages too turn dark (colours keep their hue); off: documents keep their own colours.</string>
-    <string name="cell_format">Format</string>
     <string name="cell_format_title">Format cells</string>
     <string name="number_format">Number format</string>
     <string name="nf_general">General</string>
@@ -565,20 +561,14 @@
     <string name="report_summary_measurements">Measurements</string>
     <string name="report_summary_crash">The app closed.</string>
     <string name="report_what_were_you_doing">— What were you doing? (optional) —</string>
-    <string name="report_problem">Report a problem by e-mail</string>
     <string name="report_problem_hint">Your mail app opens with the report and a picture of the screen; you send it.</string>
     <string name="report_screenshots">Picture the screen when something goes wrong</string>
     <string name="report_screenshots_hint">Kept on the phone and attached only to reports you send. Off while screenshots are blocked.</string>
     <string name="text_picked">Text:</string>
     <string name="text_edit">Edit</string>
     <string name="text_drag_hint">Drag the frame to move it</string>
-    <string name="save_changes">Save</string>
-    <string name="selected_chars">%1$d characters selected</string>
     <string name="copied">Copied</string>
-    <string name="select_hint">Hold and drag on the page to select text</string>
     <string name="slide_edit_text">Edit text</string>
-    <string name="slide_smaller">Smaller</string>
-    <string name="slide_bigger">Bigger</string>
     <string name="table_size">Cell size…</string>
     <string name="table_size_hint">For the column and row the caret is in (or every selected one). Leave a box empty to keep it.</string>
     <string name="table_col_width_cm">Column width (cm)</string>
@@ -636,7 +626,6 @@
     <string name="align_justify">Justify</string>
     <string name="slide_fill">Fill</string>
     <string name="slide_fill_none">No fill</string>
-    <string name="slide_table_style">Table style</string>
     <string name="slide_duplicate_object">Duplicate</string>
     <string name="slide_arrange">Arrange</string>
     <string name="slide_to_front">Bring to front</string>
@@ -687,7 +676,6 @@
     <string name="col_hide">Hide columns</string>
     <string name="unhide_all">Show hidden</string>
     <string name="col_autofit">Fit column width</string>
-    <string name="cf_menu">Conditional</string>
     <string name="cf_color_scale">Colour scale (red–yellow–green)</string>
     <string name="cf_data_bars">Data bars</string>
     <string name="cf_greater">Highlight values greater than…</string>
@@ -764,7 +752,7 @@
     <string name="ocr_note">Recognised on the phone (Turkish); check names and numbers.</string>
     <string name="ocr_searchable">Make searchable (OCR)</string>
     <string name="ocr_progress">Reading page %1$d of %2$d…</string>
-    <string name="ocr_done">%1$d pages made searchable (%2$d words). Save to keep it.</string>
+    <string name="ocr_done">Pages made searchable: %1$d (words: %2$d). Save to keep it.</string>
     <string name="ocr_nothing">No readable new text was found in the pictures.</string>
     <string name="ocr_page_failed">Page %1$d could not be read for text recognition. The operation was not completed.</string>
     <string name="redact_scan_images_hint">When off, only PDF text is searched. Searching text in scanned pages and photos takes longer.</string>
@@ -1094,7 +1082,7 @@
     <string name="update_later">Later</string>
     <string name="update_skip">Skip this version</string>
     <string name="update_versions">Installed: %1$s\nNew: %2$s · %3$s</string>
-    <string name="update_whats_new">What’s new</string>
+    <string name="update_whats_new">What\'s new</string>
     <string name="update_downloading">Downloading… %1$s of %2$s</string>
     <string name="update_installing">Checking the file and starting the installation…</string>
     <string name="update_install_hint">Android may ask you to confirm. BadoOffice closes while it installs; recovery copies of unsaved work are written first. It then reopens by itself; if it does not, tap the “updated” notification or the app icon.</string>
@@ -1106,12 +1094,12 @@
     <string name="update_metered_go">Download</string>
     <string name="update_metered_wait">Wait for Wi-Fi</string>
     <string name="update_signature_title">The update cannot be installed over this app</string>
-    <string name="update_signature_body">This update is signed with a different key than the BadoOffice on your phone (for example, it was installed from another source), so Android will not install it over it. Uninstall BadoOffice once, then install the new APK from the release page. Your documents stay on the phone and are not affected; the app’s own data (recovery copies, recent files, saved signatures, measurements and settings) is removed. Save any open work before uninstalling.</string>
+    <string name="update_signature_body">This update is signed with a different key than the BadoOffice on your phone (for example, it was installed from another source), so Android will not install it over it. Uninstall BadoOffice once, then install the new APK from the release page. Your documents stay on the phone and are not affected; the app\'s own data (recovery copies, recent files, saved signatures, measurements and settings) is removed. Save any open work before uninstalling.</string>
     <string name="update_open_page">Open release page</string>
     <string name="update_hash_body">The downloaded file did not match the published one and was deleted; nothing was installed. Try again later.</string>
     <string name="update_failed_download">The update could not be downloaded: %1$s</string>
     <string name="update_failed_install">The update could not be installed: %1$s</string>
-    <string name="update_no_apk">There is no update file for this phone’s build; download it from the release page.</string>
+    <string name="update_no_apk">There is no update file for this phone\'s build; download it from the release page.</string>
     <string name="update_check">Check for updates</string>
     <string name="update_checking">Checking…</string>
     <string name="update_never">Not checked yet</string>
@@ -1121,7 +1109,7 @@
     <string name="update_result_no_apk">%1$s exists, but no file for this phone</string>
     <string name="update_result_failed">failed (%1$s)</string>
     <string name="update_auto">Check for updates automatically</string>
-    <string name="update_auto_hint">At most once a day, only from the project’s GitHub page. Nothing about you or your files is sent.</string>
+    <string name="update_auto_hint">At most once a day, only from the project\'s GitHub page. Nothing about you or your files is sent.</string>
     <string name="update_wifi">Download on Wi-Fi only</string>
     <string name="update_notify">Notify about new versions</string>
     <string name="update_notify_denied">Notifications are off for BadoOffice</string>
@@ -1132,9 +1120,9 @@
     <string name="update_pill_desc">New version ready: %1$s. Tap for details and to update.</string>
     <string name="update_pill_hide">Hide %1$s</string>
     <string name="update_updated_pill">Updated: %1$s</string>
-    <string name="update_updated_pill_desc">Updated: %1$s. Tap to see what’s new.</string>
+    <string name="update_updated_pill_desc">Updated: %1$s. Tap to see what\'s new.</string>
     <string name="update_built_at">Built: %1$s</string>
-    <string name="update_changes_since">What’s in this version</string>
+    <string name="update_changes_since">What\'s in this version</string>
     <string name="update_changes_recent">Latest changes</string>
     <string name="update_kind_new">New</string>
     <string name="update_kind_improved">Improved</string>
@@ -1142,16 +1130,16 @@
     <string name="update_kind_other">Other</string>
     <string name="update_show_all">Show all (%1$d)</string>
     <string name="update_show_less">Show less</string>
-    <string name="update_whats_new_title">What’s new in %1$s</string>
+    <string name="update_whats_new_title">What\'s new in %1$s</string>
     <string name="update_relaunch_title">BadoOffice updated (%1$s)</string>
     <string name="update_relaunch_body">Tap to open.</string>
     <string name="update_recovery_body">The recovery copies of your open documents could not be written in time, so the update was not installed. Try again in a few seconds, or save your documents first.</string>
     <string name="update_aborted_title">The update was not installed</string>
-    <string name="update_aborted_body">Android’s confirmation window closed before the update was installed. The downloaded file is kept and verified: you can try again, or install it with the system installer.</string>
+    <string name="update_aborted_body">Android\'s confirmation window closed before the update was installed. The downloaded file is kept and verified: you can try again, or install it with the system installer.</string>
     <string name="update_blocked_title">The installation was blocked</string>
     <string name="update_blocked_body">A setting or policy on your phone blocked the installation (Android said: %1$s).</string>
     <string name="update_blocked_samsung">On Samsung phones this is often Auto Blocker: Settings › Security and privacy › Auto Blocker. If it is on, turn it off for the installation, then try again (you can turn it back on afterwards).</string>
-    <string name="update_auto_blocker_body">Samsung’s Auto Blocker blocked the installation. Open Settings › Security and privacy › Auto Blocker, turn it off for the installation, then try again. You can turn it back on afterwards.</string>
+    <string name="update_auto_blocker_body">Samsung\'s Auto Blocker blocked the installation. Open Settings › Security and privacy › Auto Blocker, turn it off for the installation, then try again. You can turn it back on afterwards.</string>
     <string name="update_retry">Try again</string>
     <string name="update_system_installer">Install with the system installer</string>
     <string name="update_system_installer_missing">no system installer could open the file</string>
@@ -1216,7 +1204,6 @@
     </plurals>
     <string name="search_more_passages">%1$d more places</string>
     <string name="search_fewer_passages">Show less</string>
-    <string name="slides_find">Find</string>
     <string name="slides_find_hint">Find in slides and notes</string>
     <string name="slides_find_on_slide">Slide %1$d</string>
     <string name="slides_find_in_notes">Slide %1$d notes</string>
@@ -1487,4 +1474,36 @@
     <string name="line_size_points">Height (points)</string>
     <string name="line_size_chars">Width (characters)</string>
     <string name="line_size_invalid">Type a number from 0 to %1$s</string>
+    <string name="select_all">Select all</string>
+    <string name="resume_note">Where you left off: %1$s</string>
+    <string name="resume_to_start">Back to start</string>
+    <string name="cad_layers_show_all">Show all</string>
+    <string name="cad_layers_hide_all">Hide all</string>
+    <string name="resume_note_line">Where you left off: line %1$d</string>
+    <string name="archive_save_entry">Save to phone…</string>
+    <string name="formula_refused">There is a mistake in the formula. What you typed is kept; correct it and enter it again.</string>
+    <string name="date_today">Today %1$s</string>
+    <string name="date_yesterday">Yesterday %1$s</string>
+    <string name="home_scanning">Looking for the documents on the phone…</string>
+    <string name="none_of_kind">%1$s: no documents here.</string>
+    <string name="show_all_documents">Show all documents</string>
+    <string name="search_all_documents">Search all documents</string>
+    <plurals name="documents_count">
+        <item quantity="one">%1$d document</item>
+        <item quantity="other">%1$d documents</item>
+    </plurals>
+    <plurals name="selected_chars">
+        <item quantity="one">%1$d character selected</item>
+        <item quantity="other">%1$d characters selected</item>
+    </plurals>
+    <string name="settings_clear_recents_ask">Delete the list of recently opened files and where you left off in them? Your files are not touched.</string>
+    <string name="home_scan_failed">The documents on the phone could not be listed.</string>
+    <string name="new_sheet_name">Sheet%1$d</string>
+    <string name="sheet_name_letters">A sheet name cannot have \\ / \? * [ ] : in it, or begin or end with \'.</string>
+    <string name="sheet_name_taken">There is already a sheet with this name.</string>
+    <string name="open_problem_damaged">the file is damaged, or is not what its extension says.</string>
+    <string name="open_problem_gone">the file is not there; it may have been moved or deleted.</string>
+    <string name="open_problem_denied">the app may not read the file. Pick it again with “Open”.</string>
+    <string name="open_problem_memory">the file does not fit in this phone\'s memory.</string>
+    <string name="open_problem_password">the file is password-protected.</string>
 </resources>

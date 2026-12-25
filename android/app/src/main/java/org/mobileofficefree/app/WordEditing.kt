@@ -1,5 +1,6 @@
 package org.mobileofficefree.app
 
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
 import org.json.JSONObject
 import android.widget.Toast
@@ -41,8 +42,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -206,7 +205,11 @@ fun WordEditBar(vm: WordViewModel, onSave: () -> Unit) {
             title = { Text(stringResource(R.string.replace)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(find, { find = it }, label = { Text(stringResource(R.string.replace_find)) }, singleLine = true)
+                    OutlinedTextField(
+                        find, { find = it }, label = { Text(stringResource(R.string.replace_find)) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        modifier = Modifier.takesKeyboard(),
+                    )
                     OutlinedTextField(with, { with = it }, label = { Text(stringResource(R.string.replace_with)) }, singleLine = true)
                 }
             },
@@ -343,6 +346,7 @@ fun WordEditBar(vm: WordViewModel, onSave: () -> Unit) {
                     }
                 }
                 ToolDivider()
+                Tool("⬚", R.string.select_all) { vm.command("select.all", changes = false) }
                 Tool("✂", R.string.tool_cut, enabled = hasSelection) { vm.cut { clipboard.setPrimaryClip(ClipData.newPlainText("text", it)) } }
                 Tool("⧉", R.string.tool_copy, enabled = hasSelection) { vm.copy { clipboard.setPrimaryClip(ClipData.newPlainText("text", it)) } }
                 Tool("📋", R.string.tool_paste, glyphSize = 16) {

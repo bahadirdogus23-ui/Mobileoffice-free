@@ -92,4 +92,26 @@ class SheetLookTest {
         assertEquals("10,5", fontSizeLabel(10.5f, turkish = true))
         assertEquals("10.5", fontSizeLabel(10.5f, turkish = false))
     }
+
+    @Test
+    fun aNewSheetTakesTheFirstFreeName() {
+        val named = { n: Int -> "Sayfa$n" }
+        assertEquals("Sayfa2", nextSheetName(listOf("Sayfa1"), named))
+        assertEquals("Sayfa1", nextSheetName(listOf("Sheet1", "Özet"), named))
+        // One in between was deleted; Excel takes "SAYFA1" for the same name.
+        assertEquals("Sayfa2", nextSheetName(listOf("SAYFA1", "Sayfa3"), named))
+        assertEquals("Sayfa4", nextSheetName(listOf("Sayfa3", "Sayfa1", "Sayfa2"), named))
+    }
+
+    @Test
+    fun aSheetNameExcelWouldNotTakeIsExplained() {
+        val names = listOf("Sayfa1", "Özet")
+        assertNull(sheetNameProblem("Metraj", names, 0))
+        // The sheet's own name in another case is no clash; another sheet's is.
+        assertNull(sheetNameProblem("SAYFA1", names, 0))
+        assertEquals(R.string.sheet_name_taken, sheetNameProblem("özet", names, 0))
+        for (bad in listOf("2025/2026", "a\\b", "ne?", "[x]", "a:b", "*", "'a", "a'")) {
+            assertEquals(bad, R.string.sheet_name_letters, sheetNameProblem(bad, names, 0))
+        }
+    }
 }

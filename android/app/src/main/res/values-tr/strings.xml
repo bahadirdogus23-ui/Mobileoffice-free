@@ -59,7 +59,7 @@
     <string name="save_loss_pictures">Bazı resimler</string>
     <string name="save_loss_forms">Form alanları ve denetimleri</string>
     <string name="save_loss_formatting">Bu biçimde yeri olmayan biçimlendirme: bazı liste türleri, bağlantılar, kenarlıklar, A4 dışı kâğıt…</string>
-    <string name="save_loss_signature">E-imza: eski metni imzaladığı için kaydedilen dosyada olmaz. Gerekirse belgeyi UYAP’ta yeniden imzalayın.</string>
+    <string name="save_loss_signature">E-imza: eski metni imzaladığı için kaydedilen dosyada olmaz. Gerekirse belgeyi UYAP\'ta yeniden imzalayın.</string>
     <string name="save_loss_other">Bazı içerikler (üst ve alt bilgiler, izlenen değişiklikler…)</string>
     <string name="save_loss_unknown">Bu biçimin neleri saklayabildiği denetlenemedi: bazı içerikler kaydedilmeyebilir</string>
     <string name="slides_incomplete">Bu sununun bir bölümü (bir slayt, tasarımı, notları ya da bir resim) okunamadı.</string>
@@ -72,7 +72,6 @@
     <string name="tab_excel">Excel</string>
     <string name="tab_powerpoint">PowerPoint</string>
     <string name="tab_pdf">PDF</string>
-    <string name="open_file">Dosya aç</string>
     <string name="unsupported_file">Bu dosya türü henüz desteklenmiyor.</string>
     <string name="share">Paylaş</string>
     <string name="remove_from_list">Listeden kaldır</string>
@@ -161,7 +160,7 @@
     <string name="save_copy_title">Yeni kopya olarak kaydet</string>
     <string name="save_copy_body">Bu dosya %1$s biçiminde. Değişiklikleri kaydetmek için yeni bir %2$s kopyası oluşturulacak; asıl dosya değişmez.</string>
     <string name="save_copy_confirm">Farklı kaydet (%1$s)</string>
-    <string name="save_copy_cancel">Vazgeç</string>
+    <string name="save_copy_cancel">İptal</string>
     <string name="format_old_excel">eski Excel (%1$s)</string>
     <string name="format_binary_excel">ikili Excel (%1$s)</string>
     <string name="format_old_word">eski Word (%1$s)</string>
@@ -195,7 +194,7 @@
     <string name="invoice_summary">Özet</string>
     <string name="text_garbled">Türkçe karakterler bozuk görünüyor (ör. “þ, ý, ð” ya da “Ã§”).</string>
     <string name="text_repair">Düzelt</string>
-    <string name="text_repaired">Türkçe karakterler düzeltildi. Kalıcı olması için Kaydet’e dokunun.</string>
+    <string name="text_repaired">Türkçe karakterler düzeltildi. Kalıcı olması için Kaydet\'e dokunun.</string>
     <string name="filter_udf">UDF (UYAP)</string>
     <string name="filter_invoice">e-Fatura</string>
     <string name="filter_cad">Çizim (DWG)</string>
@@ -210,8 +209,8 @@
     <string name="tiff_ocr_pdf_hint">Her sayfanın metnini telefonda okur ve resmin altına yerleştirir; PDF\'te arama yapılabilir, metin kopyalanabilir.</string>
     <string name="tiff_ocr_this_page">Yalnızca bu sayfa</string>
     <string name="tiff_ocr_this_page_hint">Ekrandaki sayfanın metnini kopyalamak ya da paylaşmak için gösterir.</string>
-    <string name="tiff_ocr_saved">Kaydedildi. %1$d sayfada metin bulundu (%2$d sözcük).</string>
-    <string name="tiff_ocr_saved_no_text">Kaydedildi, ancak sayfalarda metin bulunamadı. PDF yalnızca resimleri içeriyor.</string>
+    <string name="tiff_ocr_saved">%1$d sayfada metin bulundu (%2$d kelime).</string>
+    <string name="tiff_ocr_saved_no_text">Sayfalarda metin bulunamadı; PDF yalnızca resimleri içeriyor.</string>
     <string name="select">Seç</string>
     <string name="rotate_left">Sola</string>
     <string name="rotate_right">Sağa</string>
@@ -229,7 +228,7 @@
     <string name="share_unsaved_body">Kaydedilmemiş değişiklikleriniz var. Paylaşırsanız dosyanın son kaydedilen hali gönderilir.</string>
     <string name="share_save_and_share">Kaydedip paylaş</string>
     <string name="share_last_saved">Son kaydedileni paylaş</string>
-    <string name="share_cancel">Vazgeç</string>
+    <string name="share_cancel">İptal</string>
     <string name="share_save_first">Paylaşmak için önce yeni belgeyi kaydedin.</string>
     <plurals name="pages_selected">
         <item quantity="one">%1$d sayfa seçili</item>
@@ -262,7 +261,7 @@
     <string name="compress_screen_hint">Resimler 96 ppi; ekranda okumak ve göndermek için</string>
     <string name="compress_note">Yeni bir dosya kaydedilir; bu dosya olduğu gibi kalır.</string>
     <string name="compress_no_gain">Bu dosya zaten küçük; belirgin biçimde küçültülemedi.</string>
-    <string name="compress_saved">Kaydedildi: %1$s → %2$s</string>
+    <string name="compress_saved">Boyut: %1$s → %2$s</string>
     <string name="signature_saved">Kayıtlı imzalar</string>
     <string name="signature_keep">Bu imzayı bu telefonda sakla</string>
     <string name="form_fill">Formu doldur</string>
@@ -274,7 +273,6 @@
     <string name="pen_red">Kırmızı</string>
     <string name="pen_blue">Mavi</string>
     <string name="highlighter">Fosforlu</string>
-    <string name="note">Not</string>
     <string name="undo">Geri al</string>
     <string name="add">Ekle</string>
     <string name="redact">Karart</string>
@@ -441,7 +439,6 @@
     <string name="sort_largest">En büyük</string>
     <string name="sort_smallest">En küçük</string>
     <string name="sort_kind">Tür</string>
-    <string name="documents_count">%1$d belge</string>
     <string name="settings_section_reading">Görünüm ve okuma</string>
     <string name="settings_section_privacy">Gizlilik ve güvenlik</string>
     <string name="settings_section_support">Destek</string>
@@ -523,7 +520,6 @@
     <string name="coffee_later">Belki sonra</string>
     <string name="dark_pages">Sayfaları koyulaştır</string>
     <string name="dark_pages_hint">Gece modunda sayfalar da koyulaşır (renkler tonunu korur). Kapalıyken belgeler kendi renklerinde kalır.</string>
-    <string name="cell_format">Biçim</string>
     <string name="cell_format_title">Hücreleri biçimlendir</string>
     <string name="number_format">Sayı biçimi</string>
     <string name="nf_general">Genel</string>
@@ -564,20 +560,14 @@
     <string name="report_summary_measurements">Ölçümler</string>
     <string name="report_summary_crash">Uygulama kapandı.</string>
     <string name="report_what_were_you_doing">— Ne yapıyordunuz? (isteğe bağlı) —</string>
-    <string name="report_problem">Hata bildir (e-posta)</string>
     <string name="report_problem_hint">E-posta uygulamanız rapor ve ekran görüntüsüyle açılır; gönderen sizsiniz.</string>
     <string name="report_screenshots">Hata anında ekran görüntüsü al</string>
     <string name="report_screenshots_hint">Telefonda kalır, yalnızca gönderdiğiniz rapora eklenir. Ekran görüntüsü engeli açıkken alınmaz.</string>
     <string name="text_picked">Metin:</string>
     <string name="text_edit">Düzenle</string>
     <string name="text_drag_hint">Taşımak için çerçeveyi sürükleyin</string>
-    <string name="save_changes">Kaydet</string>
-    <string name="selected_chars">%1$d karakter seçildi</string>
     <string name="copied">Kopyalandı</string>
-    <string name="select_hint">Metin seçmek için sayfada basılı tutup sürükleyin</string>
     <string name="slide_edit_text">Metni düzenle</string>
-    <string name="slide_smaller">Küçült</string>
-    <string name="slide_bigger">Büyüt</string>
     <string name="table_size">Hücre boyutu…</string>
     <string name="table_size_hint">İmlecin bulunduğu (ya da seçili tüm) sütun ve satır için. Değiştirmek istemediğinizi boş bırakın.</string>
     <string name="table_col_width_cm">Sütun genişliği (cm)</string>
@@ -635,7 +625,6 @@
     <string name="align_justify">İki yana</string>
     <string name="slide_fill">Dolgu</string>
     <string name="slide_fill_none">Dolgu yok</string>
-    <string name="slide_table_style">Tablo stili</string>
     <string name="slide_duplicate_object">Çoğalt</string>
     <string name="slide_arrange">Sırala</string>
     <string name="slide_to_front">Öne getir</string>
@@ -686,7 +675,6 @@
     <string name="col_hide">Sütunu gizle</string>
     <string name="unhide_all">Gizlileri göster</string>
     <string name="col_autofit">Sütunu içeriğe sığdır</string>
-    <string name="cf_menu">Koşullu biçim</string>
     <string name="cf_color_scale">Renk ölçeği (kırmızı–sarı–yeşil)</string>
     <string name="cf_data_bars">Veri çubukları</string>
     <string name="cf_greater">Şundan büyükleri vurgula…</string>
@@ -766,7 +754,7 @@
     <string name="ocr_done">%1$d sayfa aranabilir yapıldı (%2$d kelime). Korumak için kaydedin.</string>
     <string name="ocr_nothing">Resimlerde okunabilir yeni metin bulunamadı.</string>
     <string name="ocr_page_failed">%1$d. sayfa metin tanıma için okunamadı. İşlem tamamlanmadı.</string>
-    <string name="redact_scan_images_hint">Kapalıyken PDF’nin metninde arama yapılır. Taranmış sayfa ve fotoğraflardaki yazıları da aramak daha uzun sürer.</string>
+    <string name="redact_scan_images_hint">Kapalıyken PDF\'nin metninde arama yapılır. Taranmış sayfa ve fotoğraflardaki yazıları da aramak daha uzun sürer.</string>
     <string name="redact_scan_images">Resimlerdeki yazıları da tara (OCR)</string>
     <string name="attachments">Ekler</string>
     <string name="attachment_open">Aç</string>
@@ -804,7 +792,7 @@
     <string name="cad_memory_body">“%1$s” bu telefonun boş belleği için büyük olasılıkla çok büyük. Açmak yaklaşık %2$s bellek gerektirebilir; şu anda yaklaşık %3$s boş. Bellek yetmezse Android, çizim açılırken uygulamayı kapatır.</string>
     <string name="cad_memory_recovery">Açmadan önce diğer açık belgelerinizdeki kaydedilmemiş değişikliklerin kurtarma kopyası alınır.</string>
     <string name="cad_memory_open_anyway">Yine de aç</string>
-    <string name="cad_memory_cancel">Vazgeç</string>
+    <string name="cad_memory_cancel">İptal</string>
     <!-- Ana liste: dosya yönetimi (yeniden adlandırma, kopya, silme, bilgi). -->
     <string name="file_open">Aç</string>
     <string name="file_rename">Yeniden adlandır</string>
@@ -1146,11 +1134,11 @@
     <string name="update_relaunch_body">Açmak için dokunun.</string>
     <string name="update_recovery_body">Açık belgelerinizin kurtarma kopyaları zamanında yazılamadı, bu yüzden güncelleme kurulmadı. Birkaç saniye sonra yeniden deneyin ya da önce belgelerinizi kaydedin.</string>
     <string name="update_aborted_title">Güncelleme kurulmadı</string>
-    <string name="update_aborted_body">Android’in onay penceresi güncelleme kurulmadan kapandı. İndirilen dosya saklandı ve doğrulandı: yeniden deneyebilir ya da sistem yükleyicisiyle kurabilirsiniz.</string>
+    <string name="update_aborted_body">Android\'in onay penceresi güncelleme kurulmadan kapandı. İndirilen dosya saklandı ve doğrulandı: yeniden deneyebilir ya da sistem yükleyicisiyle kurabilirsiniz.</string>
     <string name="update_blocked_title">Kurulum engellendi</string>
-    <string name="update_blocked_body">Telefonunuzdaki bir ayar ya da politika kurulumu engelledi (Android’in bildirdiği: %1$s).</string>
-    <string name="update_blocked_samsung">Samsung telefonlarda bu çoğunlukla Otomatik Engelleyici’dir: Ayarlar › Güvenlik ve gizlilik › Otomatik Engelleyici. Açıksa kurulum için kapatın, sonra yeniden deneyin (ardından yeniden açabilirsiniz).</string>
-    <string name="update_auto_blocker_body">Samsung’un Otomatik Engelleyici özelliği kurulumu engelledi. Ayarlar › Güvenlik ve gizlilik › Otomatik Engelleyici’yi açın, kurulum için kapatın ve yeniden deneyin. Ardından yeniden açabilirsiniz.</string>
+    <string name="update_blocked_body">Telefonunuzdaki bir ayar ya da politika kurulumu engelledi (Android\'in bildirdiği: %1$s).</string>
+    <string name="update_blocked_samsung">Samsung telefonlarda bu çoğunlukla Otomatik Engelleyici\'dir: Ayarlar › Güvenlik ve gizlilik › Otomatik Engelleyici. Açıksa kurulum için kapatın, sonra yeniden deneyin (ardından yeniden açabilirsiniz).</string>
+    <string name="update_auto_blocker_body">Samsung\'un Otomatik Engelleyici özelliği kurulumu engelledi. Ayarlar › Güvenlik ve gizlilik › Otomatik Engelleyici\'yi açın, kurulum için kapatın ve yeniden deneyin. Ardından yeniden açabilirsiniz.</string>
     <string name="update_retry">Yeniden dene</string>
     <string name="update_system_installer">Sistem yükleyicisiyle kur</string>
     <string name="update_system_installer_missing">dosyayı açabilecek bir sistem yükleyicisi bulunamadı</string>
@@ -1215,7 +1203,6 @@
     </plurals>
     <string name="search_more_passages">%1$d yer daha</string>
     <string name="search_fewer_passages">Daha az göster</string>
-    <string name="slides_find">Bul</string>
     <string name="slides_find_hint">Slaytlarda ve notlarda bul</string>
     <string name="slides_find_on_slide">Slayt %1$d</string>
     <string name="slides_find_in_notes">Slayt %1$d notları</string>
@@ -1486,4 +1473,36 @@
     <string name="line_size_points">Yükseklik (punto)</string>
     <string name="line_size_chars">Genişlik (karakter)</string>
     <string name="line_size_invalid">0 ile %1$s arasında bir sayı yazın</string>
+    <string name="select_all">Tümünü seç</string>
+    <string name="resume_note">Kaldığınız yer: %1$s</string>
+    <string name="resume_to_start">Başa dön</string>
+    <string name="cad_layers_show_all">Tümünü göster</string>
+    <string name="cad_layers_hide_all">Tümünü gizle</string>
+    <string name="resume_note_line">Kaldığınız yer: %1$d. satır</string>
+    <string name="archive_save_entry">Telefona kaydet…</string>
+    <string name="formula_refused">Formülde bir hata var. Yazdığınız silinmedi; düzeltip yeniden girin.</string>
+    <string name="date_today">Bugün %1$s</string>
+    <string name="date_yesterday">Dün %1$s</string>
+    <string name="home_scanning">Telefondaki belgeler aranıyor…</string>
+    <string name="none_of_kind">%1$s: burada belge yok.</string>
+    <string name="show_all_documents">Tüm belgeleri göster</string>
+    <string name="search_all_documents">Tüm belgelerde ara</string>
+    <plurals name="documents_count">
+        <item quantity="one">%1$d belge</item>
+        <item quantity="other">%1$d belge</item>
+    </plurals>
+    <plurals name="selected_chars">
+        <item quantity="one">%1$d karakter seçildi</item>
+        <item quantity="other">%1$d karakter seçildi</item>
+    </plurals>
+    <string name="settings_clear_recents_ask">Son açılanlar listesi ve belgelerde kaldığınız yerler silinsin mi? Dosyalarınıza dokunulmaz.</string>
+    <string name="home_scan_failed">Telefondaki belgeler listelenemedi.</string>
+    <string name="new_sheet_name">Sayfa%1$d</string>
+    <string name="sheet_name_letters">Sayfa adında \\ / \? * [ ] : bulunamaz; ad \' ile başlayıp bitemez.</string>
+    <string name="sheet_name_taken">Bu adda bir sayfa zaten var.</string>
+    <string name="open_problem_damaged">dosya bozuk ya da içeriği uzantısına uymuyor.</string>
+    <string name="open_problem_gone">dosya yerinde yok; taşınmış ya da silinmiş olabilir.</string>
+    <string name="open_problem_denied">dosyayı okuma izni yok. Dosyayı “Aç” düğmesiyle yeniden seçin.</string>
+    <string name="open_problem_memory">dosya bu telefonun belleğine sığmıyor.</string>
+    <string name="open_problem_password">dosya parolalı.</string>
 </resources>

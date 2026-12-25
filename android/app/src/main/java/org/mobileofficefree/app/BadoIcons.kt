@@ -169,7 +169,7 @@ object BadoIcons {
         "⧉" to "Duplicate", "⟳" to "Rotate", "⟲" to "RotateLeft", "☰" to "List", "☀" to "Sun",
         "☾" to "Moon", "⇩" to "Download", "⤢" to "Fit", "📏" to "Ruler", "↩" to "Wrap",
         "⌨" to "Keyboard", "↶" to "Undo", "↷" to "Redo", "💾" to "Save", "✓" to "Check",
-        "✂" to "Cut", "📋" to "Paste", "📄" to "Document", "⇤" to "AlignLeft", "≡" to "AlignCenter",
+        "⬚" to "Select", "✂" to "Cut", "📋" to "Paste", "📄" to "Document", "⇤" to "AlignLeft", "≡" to "AlignCenter",
         "⇥" to "AlignRight", "+" to "Plus", "＋" to "Plus", "−" to "Minus", "🎨" to "Fill",
         "⊞" to "MergeCells", "⊟" to "SplitCells", "📊" to "Chart", "🗒" to "Note", "📷" to "Camera",
         "🖼" to "Image", "📂" to "Folder", "⚙" to "Settings", "⋮" to "More", "✕" to "Close",

@@ -1,5 +1,9 @@
 package org.mobileofficefree.app
 
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import android.Manifest
@@ -36,14 +40,11 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
@@ -89,7 +90,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.text.DateFormat
 import java.util.Date
@@ -178,6 +178,7 @@ private data class HomeItem(
     val size: Long,
     val date: Long,
     val progress: Int,
+    val folder: String? = null,
 ) {
     /** The name folded for search, worked out once per row rather than on every keystroke. */
     val foldedName: String by lazy(LazyThreadSafetyMode.PUBLICATION) { name.searchFold() }
@@ -289,8 +290,21 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
     val mergePdfs = rememberPdfMerge(onOpen)
     // Rows chosen by holding them (to share, delete or combine them), in the order chosen.
     var chosen by remember(tab, source, extraName, query) { mutableStateOf<List<HomeItem>>(emptyList()) }
-    BackHandler(enabled = chosen.isNotEmpty() || query.isNotEmpty()) {
-        if (chosen.isNotEmpty()) chosen = emptyList() else home.query = ""
+    // Every document, whatever tab, filter or the trash was on show.
+    val showAll = {
+        home.tab = 0
+        home.extraName = null
+        if (home.source == SOURCE_TRASH) home.source = 0
+    }
+    // Back takes one step at a time: the selection, the search, then another tab, a filter or the
+    // trash goes back to all documents; only from there is the app left.
+    val away = tab != 0 || extraName != null || source == SOURCE_TRASH
+    BackHandler(enabled = chosen.isNotEmpty() || query.isNotEmpty() || away) {
+        when {
+            chosen.isNotEmpty() -> chosen = emptyList()
+            query.isNotEmpty() -> home.query = ""
+            else -> showAll()
+        }
     }
     // Rename, copy, delete, details: the list follows each change at once, then looks again quietly.
     val actions = rememberFileActions { change ->
@@ -334,8 +348,8 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
             FileAction.MERGE -> mergePdfs.with(files.map { it.uri to it.name })
             FileAction.DETAILS -> first?.let { actions.details(it.target()) }
             FileAction.SELECT -> chosen = chosen.filter { c -> files.none { it.uri == c.uri } } + files
-            FileAction.FORGET -> {
-                files.forEach { recents.forget(it.uri) }
+            FileAction.FORGET -> homeScope.launch {
+                withContext(Dispatchers.IO) { recents.forget(files.map { it.uri }) }
                 reloadRecents()
             }
             FileAction.DELETE -> actions.delete(targets)
@@ -471,6 +485,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
         // A quiet look that failed keeps the list shown (and is tried again next time); an
         // unchanged list is not replaced, so the rows are not rebuilt and the scroll position stays.
         if (again && list == null) return@LaunchedEffect
+        home.scanFailed = list == null && (access || folders.isNotEmpty())
         if (list != home.device) home.device = list
         home.scannedGeneration = generation
         home.scannedFor = key
@@ -505,7 +520,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
         val recent = files.orEmpty()
         if (listsDeviceNow) {
             val progressOf = recent.associate { it.uri to it.progress }
-            device.orEmpty().map { HomeItem(it.uri, it.name, it.kind, it.size, it.modifiedAt, progressOf[it.uri] ?: 0) }
+            device.orEmpty().map { HomeItem(it.uri, it.name, it.kind, it.size, it.modifiedAt, progressOf[it.uri] ?: 0, it.folder) }
         } else {
             recent.map { HomeItem(it.uri, it.name, it.kind, it.size, it.openedAt, it.progress) }
         }
@@ -526,9 +541,20 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
     val shown = rememberComputed(family, needle, sort, cheap = family.size <= CHEAP_LIST) {
         (if (needle.isEmpty()) family else family.filter { needle in it.foldedName }).sortedBy(sort)
     }
-    // One date format for every row (made again when the configuration, and so the language, changes).
+    // The first look through the phone's folders is still going on: nothing can be said to be missing yet.
+    val scanning = listsDeviceNow && device == null && !home.scanFailed
+    // One set of date formats for every row (made again when the configuration, and so the language,
+    // changes, and when the list is read again: "today" may be another day by then).
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val shortDate = remember(configuration) { DateFormat.getDateInstance(DateFormat.SHORT) }
+    val dates = remember(configuration, resources, home.refresh, device, files) {
+        FileDates(
+            marks = DayMarks.at(System.currentTimeMillis()),
+            date = DateFormat.getDateInstance(DateFormat.SHORT),
+            time = android.text.format.DateFormat.getTimeFormat(context),
+            today = { resources.getString(R.string.date_today, it) },
+            yesterday = { resources.getString(R.string.date_yesterday, it) },
+        )
+    }
 
     if (templatePicker) {
         TemplateGallery(onDismiss = { templatePicker = false }) { t ->
@@ -612,6 +638,9 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
                     androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.selected_count, chosen.size), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            if (chosen.size < shown.size) {
+                                TextButton(onClick = { chosen = shown }) { Text(stringResource(R.string.select_all)) }
+                            }
                             TextButton(onClick = { chosen = emptyList() }) { Text(stringResource(R.string.cancel)) }
                         }
                     }
@@ -626,7 +655,8 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
                 HomeTab.entries.forEachIndexed { i, t ->
                     NavigationBarItem(
                         selected = i == tab,
-                        onClick = { home.tab = i },
+                        // The tab already on show goes back to the top of its list.
+                        onClick = { if (i == tab) homeScope.launch { home.shownList()?.animateScrollToItem(0) } else home.tab = i },
                         icon = { Icon(painterResource(t.icon), contentDescription = null) },
                         label = { Text(stringResource(t.label), maxLines = 1) },
                     )
@@ -744,7 +774,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
                     .map { a -> RowAction(actionLabels[a.ordinal]) { runAction(a, listOf(f)) } }
                 DocumentRow(
                     file = f,
-                    dateFormat = shortDate,
+                    dates = dates,
                     chosen = isChosen,
                     onOpen = {
                         if (chosen.isNotEmpty()) {
@@ -831,7 +861,7 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    stringResource(R.string.documents_count, shown.size),
+                                    pluralStringResource(R.plurals.documents_count, shown.size, shown.size),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
@@ -996,22 +1026,39 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
                 }
                 if (source != SOURCE_TRASH && shown.isEmpty() && contentResult == null && !searching) {
                     item(key = "empty") {
-                        if (shown.isEmpty() && needle.isNotEmpty()) {
-                            Text(
-                                stringResource(R.string.no_search_results, query.trim()),
-                                style = MaterialTheme.typography.bodyMedium,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth().padding(32.dp),
-                            )
-                        } else if (shown.isEmpty() && files != null && !(source == 0 && listsDevice && device == null)) {
-                            LaunchedEffect(Unit) {
-                                // Loading the engines' library (tens of MB) holds the system linker
-                                // while it maps; started once the first frames are drawn, so the
-                                // graphics driver's own loading never waits behind it.
-                                kotlinx.coroutines.delay(ENGINE_VERSION_DELAY_MS)
-                                onNeedEngineVersion()
+                        // A tab or a filter leaves documents out: the way to all of them is one tap.
+                        val narrowed = current.kind != null || extra != null
+                        when {
+                            scanning -> Scanning()
+                            // It did not work: said, instead of looking for ever or claiming there is nothing.
+                            listsDeviceNow && device == null -> NothingHere(
+                                stringResource(R.string.home_scan_failed),
+                                stringResource(R.string.update_retry),
+                            ) {
+                                home.scanFailed = false
+                                home.refresh++
                             }
-                            EmptyState(engineVersion)
+                            needle.isNotEmpty() -> NothingHere(
+                                stringResource(R.string.no_search_results, query.trim()),
+                                stringResource(R.string.search_all_documents),
+                                showAll.takeIf { narrowed },
+                            )
+                            files == null -> Unit
+                            narrowed -> NothingHere(
+                                stringResource(R.string.none_of_kind, stringResource(extra?.label ?: current.label)),
+                                stringResource(R.string.show_all_documents),
+                                showAll,
+                            )
+                            else -> {
+                                LaunchedEffect(Unit) {
+                                    // Loading the engines' library (tens of MB) holds the system linker
+                                    // while it maps; started once the first frames are drawn, so the
+                                    // graphics driver's own loading never waits behind it.
+                                    kotlinx.coroutines.delay(ENGINE_VERSION_DELAY_MS)
+                                    onNeedEngineVersion()
+                                }
+                                EmptyState(engineVersion)
+                            }
                         }
                     }
                 }
@@ -1047,18 +1094,18 @@ fun HomeScreen(home: HomeViewModel, onOpen: (Uri) -> Unit, onOpenAt: (Uri, Strin
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Unit, actions: List<RowAction>, onMore: () -> Unit, chosen: Boolean = false, onHold: () -> Unit = {}, holdLabel: String? = null) {
+private fun DocumentRow(file: HomeItem, dates: FileDates, onOpen: () -> Unit, actions: List<RowAction>, onMore: () -> Unit, chosen: Boolean = false, onHold: () -> Unit = {}, holdLabel: String? = null) {
     if (LocalDocumentTile.current) {
-        DocumentTile(file, dateFormat, onOpen, actions, onMore, chosen, onHold, holdLabel)
+        DocumentTile(file, dates, onOpen, actions, onMore, chosen, onHold, holdLabel)
         return
     }
     val context = LocalContext.current
     val compact = Bado.spacing.compact
     val ext = remember(file.name) { file.name.substringAfterLast('.', "").uppercase(Locale.ROOT) }
     // Formatted once per row, not on every recomposition while the list scrolls.
-    val details = remember(ext, file.size, file.date, dateFormat) {
+    val details = remember(ext, file.size, file.date, file.folder, dates) {
         val size = if (file.size >= 0) Formatter.formatShortFileSize(context, file.size) else null
-        listOfNotNull(ext, size, dateFormat.format(Date(file.date))).joinToString(" · ")
+        listOfNotNull(ext, size, dates.label(file.date), file.folder).filter { it.isNotEmpty() }.joinToString(" · ")
     }
     Column(
         Modifier.fillMaxWidth()
@@ -1075,12 +1122,7 @@ private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Un
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (chosen) {
-                Box(
-                    Modifier.size(if (compact) 30.dp else 44.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    androidx.compose.material3.Icon(BadoIcons.Check, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                }
+                ChosenMark(if (compact) 30.dp else 44.dp)
             } else if (ext == "UDF") {
                 // UYAP documents read as Word files but are a family of their own to people.
                 KindBadge("UDF", UDF_COLOR, compact)
@@ -1090,7 +1132,8 @@ private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Un
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(file.name.substringBeforeLast('.'), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The folder comes last: it is what a narrow screen or large text cuts off.
+                Text(details, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // The file's actions as a sheet (FileActionSheet), the same as the selection bar's "More".
             BadoMoreButton(onClick = onMore)
@@ -1106,6 +1149,36 @@ private fun DocumentRow(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Un
                 drawStopIndicator = {},
             )
         }
+    }
+}
+
+/** In place of its badge, the tick of a document that is chosen (a row and a tile alike). */
+@Composable
+private fun ChosenMark(side: androidx.compose.ui.unit.Dp) {
+    Box(
+        // As wide as the badge it stands for, so the names do not move.
+        Modifier.size(width = side * 0.86f, height = side).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.primary),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.material3.Icon(BadoIcons.Check, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimary)
+    }
+}
+
+/** While the phone's folders are looked through for the first time: before, the list was simply empty. */
+@Composable
+private fun Scanning() {
+    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        androidx.compose.material3.CircularProgressIndicator()
+        Text(stringResource(R.string.home_scanning), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    }
+}
+
+/** An empty list that has a reason ([text]) and, with [onAction], a way out of it ([action]). */
+@Composable
+private fun NothingHere(text: String, action: String, onAction: (() -> Unit)?) {
+    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        if (onAction != null) BadoButton(action, onClick = onAction)
     }
 }
 
@@ -1265,10 +1338,14 @@ private fun EmptyState(engineVersion: String) {
 private fun SearchPill(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val searchLabel = stringResource(R.string.search_files)
+    val keyboard = LocalSoftwareKeyboardController.current
     BasicTextField(
         value = query,
         onValueChange = onChange,
         singleLine = true,
+        // The keyboard's "Search" puts it away, so the whole list can be seen.
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),
         modifier = modifier.fillMaxWidth().described(searchLabel),
@@ -1285,9 +1362,7 @@ private fun SearchPill(query: String, onChange: (String) -> Unit, modifier: Modi
                     input()
                 }
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = { onChange("") }, modifier = Modifier.described(stringResource(R.string.a11y_clear_search))) {
-                        Text("×", fontSize = 22.sp, modifier = Modifier.decorative())
-                    }
+                    BadoIconButton(BadoIcons.Close, stringResource(R.string.a11y_clear_search), onClick = { onChange("") }, tint = colors.onSurfaceVariant)
                 }
             }
         },
@@ -1317,28 +1392,31 @@ private val LocalDocumentTile = androidx.compose.runtime.staticCompositionLocalO
 /** A document in the home grid: its badge and ⋮ on top, the name on two lines, the details below. */
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun DocumentTile(file: HomeItem, dateFormat: DateFormat, onOpen: () -> Unit, actions: List<RowAction>, onMore: () -> Unit, chosen: Boolean, onHold: () -> Unit, holdLabel: String?) {
+private fun DocumentTile(file: HomeItem, dates: FileDates, onOpen: () -> Unit, actions: List<RowAction>, onMore: () -> Unit, chosen: Boolean, onHold: () -> Unit, holdLabel: String?) {
     val context = LocalContext.current
     val ext = remember(file.name) { file.name.substringAfterLast('.', "").uppercase(Locale.ROOT) }
-    val details = remember(ext, file.size, file.date, dateFormat) {
+    val details = remember(ext, file.size, file.date, file.folder, dates) {
         val size = if (file.size >= 0) Formatter.formatShortFileSize(context, file.size) else null
-        listOfNotNull(size, dateFormat.format(Date(file.date))).joinToString(" · ")
+        listOfNotNull(size, dates.label(file.date), file.folder).filter { it.isNotEmpty() }.joinToString(" · ")
     }
     Column(
         Modifier.fillMaxWidth()
             .background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .combinedClickable(onClick = onOpen, onLongClick = onHold, onLongClickLabel = holdLabel)
-            .semantics { customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } } }
+            .semantics {
+                selected = chosen
+                customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } }
+            }
             .padding(start = 14.dp, top = 12.dp, bottom = 14.dp, end = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            if (ext == "UDF") KindBadge("UDF", UDF_COLOR) else KindBadge(file.kind.badge(), file.kind.color())
+            if (chosen) ChosenMark(44.dp) else if (ext == "UDF") KindBadge("UDF", UDF_COLOR) else KindBadge(file.kind.badge(), file.kind.color())
             Spacer(Modifier.weight(1f))
             BadoMoreButton(onClick = onMore)
         }
         Spacer(Modifier.height(10.dp))
         Text(file.name.substringBeforeLast('.'), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(end = 10.dp))
-        Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, modifier = Modifier.padding(end = 10.dp))
+        Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 10.dp))
         if (file.progress > 0) {
             val track = MaterialTheme.colorScheme.surfaceVariant
             val fill = MaterialTheme.colorScheme.primary

@@ -1,8 +1,9 @@
 package org.mobileofficefree.app
 
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material3.Surface
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateMapOf
@@ -51,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
@@ -227,25 +227,13 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
         finding = true
         vm.find(wanted)
     }
-    var showPdf by remember { mutableStateOf(false) }
-    // A keyboard: Ctrl+S saves, Ctrl+F finds, Ctrl+Z/Y undo and redo, Ctrl+P makes the PDF.
-    val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
-    androidx.compose.runtime.DisposableEffect(activity, state.fileName) {
-        activity?.shortcutHandler = { key ->
-            when (key) {
-                Shortcut.SAVE -> {
-                    save()
-                    true
-                }
-                Shortcut.FIND -> { finding = true; true }
-                Shortcut.UNDO -> { vm.undo(); true }
-                Shortcut.REDO -> { vm.redo(); true }
-                Shortcut.PRINT -> { showPdf = true; true }
-                else -> false
-            }
-        }
-        onDispose { activity?.shortcutHandler = null }
+    val closeFind: () -> Unit = {
+        finding = false
+        findPrefill = ""
+        vm.endFind()
     }
+    var showPdf by remember { mutableStateOf(false) }
+    val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     var sheetMenu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
     var unhiding by remember { mutableStateOf(false) }
@@ -278,6 +266,50 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
         }
     }
 
+    // What is typed in a cell or in the formula bar is in the workbook only once it is entered.
+    // Whatever would leave the cell with it (Save, sharing, closing, another cell or sheet) enters
+    // it first, and goes on only when it could be entered.
+    val focusManager = LocalFocusManager.current
+    val enterTyped: (() -> Unit) -> Unit = { then ->
+        val typed = formula.text.takeIf { (cellEditing || formulaFocused) && it != state.editText }
+        cellEditing = false
+        focusManager.clearFocus()
+        if (typed != null) vm.commitCell(typed, then) else then()
+    }
+    // A keyboard: Ctrl+S saves, Ctrl+F finds, Ctrl+Z/Y undo and redo, Ctrl+P makes the PDF.
+    val leaveCell by rememberUpdatedState(enterTyped)
+    androidx.compose.runtime.DisposableEffect(activity, state.fileName) {
+        activity?.shortcutHandler = { key ->
+            when (key) {
+                Shortcut.SAVE -> {
+                    leaveCell { save() }
+                    true
+                }
+                Shortcut.FIND -> { leaveCell { finding = true }; true }
+                Shortcut.UNDO -> { vm.undo(); true }
+                Shortcut.REDO -> { vm.redo(); true }
+                Shortcut.PRINT -> { leaveCell { showPdf = true }; true }
+                else -> false
+            }
+        }
+        onDispose { activity?.shortcutHandler = null }
+    }
+    // A formula with a mistake, or a value the cell's rule refuses, comes back to be put right.
+    val refused = vm.refusedInput
+    LaunchedEffect(refused, state.sheet, state.selectedRow, state.selectedCol) {
+        when {
+            refused == null -> Unit
+            state.sheet != refused.sheet -> vm.forgetRefusedInput()
+            // Enter has moved on already: back to that cell first (this runs again once there).
+            state.selectedRow != refused.row || state.selectedCol != refused.col -> vm.selectCell(refused.row, refused.col)
+            else -> {
+                formula = TextFieldValue(refused.text, TextRange(refused.text.length))
+                if (!formulaFocused) cellEditing = true
+                vm.forgetRefusedInput()
+            }
+        }
+    }
+
     // The bars around the grid: full screen (the person's choice, kept), or slid away while the
     // sheet is panned on and back with a tap or by panning back. Typing, find and a screen reader
     // keep them in view.
@@ -296,7 +328,6 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
     // After a tap the bars come back and the grid gets smaller: the tapped cell is kept in view
     // until the sheet is panned again.
     var followSelection by remember { mutableStateOf(false) }
-    val focusManager = LocalFocusManager.current
     val setFullScreen: (Boolean) -> Unit = { on ->
         if (on && formulaFocused && !cellEditing) {
             // The formula bar goes with the other bars: what was typed is entered, as on leaving the cell.
@@ -397,8 +428,8 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
             GridAction.Undo -> vm.undo()
             GridAction.Redo -> vm.redo()
             GridAction.SelectAll -> vm.selectAll()
-            GridAction.Find -> finding = true
-            GridAction.Save -> save()
+            GridAction.Find -> enterTyped { finding = true }
+            GridAction.Save -> enterTyped(save)
             GridAction.Bold -> vm.format("home.bold", JSONObject().put("on", vm.cellLook(s.sheet, s.selectedRow, s.selectedCol)?.bold != true))
             GridAction.Italic -> vm.format("home.italic", JSONObject().put("on", vm.cellLook(s.sheet, s.selectedRow, s.selectedCol)?.italic != true))
             GridAction.Underline -> vm.format("home.underline", JSONObject().put("on", vm.cellLook(s.sheet, s.selectedRow, s.selectedCol)?.underline != true))
@@ -426,7 +457,7 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                     onFocus = { formulaFocused = it },
                     lines = formulaLines,
                     onLines = { formulaLines = it },
-                    onGoTo = { goTo = true },
+                    onGoTo = { enterTyped { goTo = true } },
                     onAllFormulas = { showFormulas = true },
                     onCommit = vm::commitCell,
                     onChoice = { vm.commitCell(it) },
@@ -442,16 +473,16 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                 Column(Modifier.fillMaxWidth()) {
                     SheetTopBar(
                         title = state.fileName,
-                        onBack = vm::requestClose,
+                        onBack = { enterTyped(vm::requestClose) },
                         formula = if (wide) formulaRow else null,
                     ) {
                         // After any change "Save" is here. When it cannot write over the opened file it
                         // says why and opens "Save as": another format (.xls, .csv…) in a short dialog
                         // first, not read whole or a cache copy in a snackbar, a new workbook straight away.
                         if (vm.hasUnsaved) {
-                            BadoButton(stringResource(R.string.save), onClick = save, icon = BadoIcons.Save)
+                            BadoButton(stringResource(R.string.save), onClick = { enterTyped(save) }, icon = BadoIcons.Save)
                         }
-                        BadoIconButton(BadoIcons.Search, stringResource(R.string.a11y_find), onClick = { finding = !finding }, selected = finding)
+                        BadoIconButton(BadoIcons.Search, stringResource(R.string.a11y_find), onClick = { if (finding) closeFind() else enterTyped { finding = true } }, selected = finding)
                         // PDF, "Save as" and the view choices sit behind ⋮: with large text (and Turkish's
                         // longer words) they used to take the whole bar and squeeze the file name out of sight.
                         var more by remember { mutableStateOf(false) }
@@ -460,25 +491,25 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                             DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                                 BadoMenuItem(stringResource(R.string.save_as), icon = BadoIcons.Save, onClick = {
                                     more = false
-                                    saveAs(saveName(state.fileName))
+                                    enterTyped { saveAs(saveName(state.fileName)) }
                                 })
                                 // The shown sheet for Turkish Excel (";" between fields, decimal comma); the workbook stays as it is.
                                 BadoMenuItem(stringResource(R.string.save_turkish_csv), icon = BadoIcons.Download, onClick = {
                                     more = false
-                                    saveTurkishCsv.launch(CreateFile.Request(convertedName(state.fileName, "csv"), "text/csv", near = vm.openedUri))
+                                    enterTyped { saveTurkishCsv.launch(CreateFile.Request(convertedName(state.fileName, "csv"), "text/csv", near = vm.openedUri)) }
                                 })
                                 BadoMenuItem("PDF", icon = BadoIcons.Download, onClick = {
                                     more = false
-                                    showPdf = true
+                                    enterTyped { showPdf = true }
                                 })
                                 BadoMenuItem(stringResource(R.string.share), icon = BadoIcons.Share, onClick = {
                                     more = false
-                                    startShare()
+                                    enterTyped(startShare)
                                 })
                                 HorizontalDivider()
                                 BadoMenuItem(stringResource(R.string.sheet_go_to), icon = BadoIcons.Select, onClick = {
                                     more = false
-                                    goTo = true
+                                    enterTyped { goTo = true }
                                 })
                                 BadoMenuItem(stringResource(R.string.sheet_tool_strip), icon = BadoIcons.Edit, checked = viewPrefs.tools, onClick = {
                                     more = false
@@ -503,11 +534,7 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                         FormulaAssist(value = formula, onValue = { formula = it }, docs = vm.functionDocs, turkish = vm.turkish)
                     }
                     if (finding) {
-                        FindBar(vm, initial = findPrefill, onClose = {
-                            finding = false
-                            findPrefill = ""
-                            vm.endFind()
-                        })
+                        FindBar(vm, initial = findPrefill, onClose = closeFind)
                     } else if (viewPrefs.tools && !typing) {
                         SheetToolBar(vm, vm.cellLook(state.sheet, state.selectedRow, state.selectedCol), tab = toolTab, onTab = { toolTab = it })
                     }
@@ -560,18 +587,16 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                                 lastReference = r
                             }
                         } else {
-                            if (cellEditing) {
-                                // Leaving a cell being typed in keeps what was typed, as Excel does.
-                                if (formula.text != state.editText) vm.commitCell(formula.text)
-                                cellEditing = false
-                            }
+                            // Leaving a cell keeps what was typed in it, or for it in the formula bar, as Excel does.
+                            if ((cellEditing || formulaFocused) && formula.text != state.editText) vm.commitCell(formula.text)
+                            cellEditing = false
                             vm.selectCell(row, col)
                         }
                     },
                     onExtend = vm::extendSelection,
                     onLine = { row, col ->
                         chrome = chrome.tapped()
-                        vm.selectLine(row, col)
+                        enterTyped { vm.selectLine(row, col) }
                     },
                     onEditCell = {
                         chrome = chrome.tapped()
@@ -691,7 +716,7 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                                     selected = i == state.sheet,
                                     hidden = state.hiddenSheets.getOrElse(i) { false },
                                     tabColor = state.tabColors.getOrElse(i) { 0 },
-                                    onClick = { vm.selectSheet(i) },
+                                    onClick = { enterTyped { vm.selectSheet(i) } },
                                 )
                             }
                         }
@@ -816,10 +841,19 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
         )
     }
 
-    // Back leaves full screen first, then the workbook.
+    // Back takes one step at a time: the find bar, a cell being typed in (what was typed is
+    // entered), a picked chart or the format painter, full screen, and the workbook last.
     BackHandler {
-        if (chrome.back() != null) setFullScreen(false) else vm.requestClose()
+        when {
+            finding -> closeFind()
+            cellEditing || (formulaFocused && formula.text != state.editText) -> enterTyped {}
+            vm.pickedChart != null -> vm.pickChart(null)
+            vm.painting -> vm.cancelPainting()
+            chrome.back() != null -> setFullScreen(false)
+            else -> vm.requestClose()
+        }
     }
+    SavedFileOffer(vm.savedFile, vm::dismissSaved)
     if (vm.askClose) {
         UnsavedChangesDialog(
             onSave = if (vm.canSaveInPlace) vm::saveInPlaceAndClose else null,
@@ -834,18 +868,13 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
     }
 
     renaming?.let { old ->
-        var name by remember { mutableStateOf(old) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text(stringResource(R.string.sheet_rename)) },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(31) }, singleLine = true) },
-            confirmButton = {
-                TextButton(enabled = name.isNotBlank() && name.none { it in "\\/?*[]:" }, onClick = {
-                    renaming = null
-                    vm.renameSheet(name.trim())
-                }) { Text(stringResource(R.string.ok)) }
-            },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.cancel)) } },
+        NameDialog(
+            title = stringResource(R.string.sheet_rename),
+            name = old,
+            onDismiss = { renaming = null },
+            onName = vm::renameSheet,
+            longest = SHEET_NAME_LENGTH,
+            problem = { sheetNameProblem(it, state.sheetNames, state.sheet) },
         )
     }
     if (unhiding) {
@@ -1136,6 +1165,12 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                         }
                         if (overDialog) {
                             var value by remember { mutableStateOf("") }
+                            val apply = {
+                                overDialog = false
+                                // Turkish decimal comma typed: the engine reads a point.
+                                val v = if (vm.turkish) value.trim().replace(".", "").replace(',', '.') else value.trim()
+                                vm.conditionalFormat(JSONObject().put("type", "cellIs").put("operator", "greaterThan").put("value", v).put("preset", "lightRedFillDarkRedText"))
+                            }
                             AlertDialog(
                                 onDismissRequest = { overDialog = false },
                                 title = { Text(stringResource(R.string.cf_greater)) },
@@ -1143,16 +1178,13 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                                     OutlinedTextField(
                                         value = value, onValueChange = { value = it }, singleLine = true,
                                         label = { Text(stringResource(R.string.cf_value)) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                        keyboardActions = KeyboardActions(onDone = { if (value.isNotBlank()) apply() }),
+                                        modifier = Modifier.takesKeyboard(),
                                     )
                                 },
                                 confirmButton = {
-                                    TextButton(onClick = {
-                                        overDialog = false
-                                        // Turkish decimal comma typed: the engine reads a point.
-                                        val v = if (vm.turkish) value.trim().replace(".", "").replace(',', '.') else value.trim()
-                                        vm.conditionalFormat(JSONObject().put("type", "cellIs").put("operator", "greaterThan").put("value", v).put("preset", "lightRedFillDarkRedText"))
-                                    }, enabled = value.isNotBlank()) { Text(stringResource(R.string.apply)) }
+                                    TextButton(onClick = apply, enabled = value.isNotBlank()) { Text(stringResource(R.string.apply)) }
                                 },
                                 dismissButton = { TextButton(onClick = { overDialog = false }) { Text(stringResource(R.string.cancel)) } },
                             )
@@ -1201,7 +1233,7 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                             AlertDialog(
                                 onDismissRequest = { noteDialog = false },
                                 title = { Text(stringResource(R.string.sheet_note)) },
-                                text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth()) },
+                                text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth().takesKeyboard()) },
                                 confirmButton = {
                                     TextButton(onClick = {
                                         noteDialog = false
@@ -1229,8 +1261,8 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                                             onValueChange = { target = it },
                                             singleLine = true,
                                             label = { Text(stringResource(R.string.link_address)) },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                                            modifier = Modifier.fillMaxWidth(),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                                            modifier = Modifier.fillMaxWidth().takesKeyboard(),
                                         )
                                         OutlinedTextField(
                                             value = shown,
@@ -1268,7 +1300,7 @@ private fun SheetToolBar(vm: SheetViewModel, look: CellLook?, tab: Int, onTab: (
                                 text = {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(stringResource(R.string.dropdown_hint), style = MaterialTheme.typography.bodySmall)
-                                        OutlinedTextField(value = items, onValueChange = { items = it }, modifier = Modifier.fillMaxWidth())
+                                        OutlinedTextField(value = items, onValueChange = { items = it }, modifier = Modifier.fillMaxWidth().takesKeyboard())
                                         TextButton(onClick = {
                                             listDialog = false
                                             vm.format("data.validation", JSONObject().put("clear", true))
@@ -1729,9 +1761,7 @@ private fun SelectionSummary(stats: SelectionStats, wide: Boolean, turkish: Bool
 /** Excel's "Go to" (the name box): a cell, a range or a place on another sheet. */
 @Composable
 private fun GoToDialog(current: String, sheet: Int, sheetNames: List<String>, onDismiss: () -> Unit, onNames: () -> Unit, onGo: (sheet: Int, target: CellTarget) -> Unit) {
-    var text by remember { mutableStateOf(TextFieldValue(current, TextRange(0, current.length))) }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    var text by remember { mutableStateOf(allSelected(current)) }
     val target = parseCellTarget(text.text)
     // A sheet named in the address must be one of the workbook's (Excel ignores case).
     val index = when {
@@ -1756,7 +1786,7 @@ private fun GoToDialog(current: String, sheet: Int, sheetNames: List<String>, on
                     supportingText = { Text(stringResource(if (text.text.isNotBlank() && !valid) R.string.sheet_go_to_invalid else R.string.sheet_go_to_hint)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, keyboardType = KeyboardType.Ascii),
                     keyboardActions = KeyboardActions(onGo = { go() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    modifier = Modifier.fillMaxWidth().takesKeyboard(),
                 )
                 // Defined names: name the selection, or go to one.
                 TextButton(onClick = onNames) { Text(stringResource(R.string.names_open)) }
@@ -2108,6 +2138,12 @@ private fun FindBar(vm: SheetViewModel, initial: String, onClose: () -> Unit) {
     var query by remember(initial) { mutableStateOf(initial) }
     var with by remember { mutableStateOf("") }
     var replacing by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        // Opened with words in it (from a search inside files), the cell found matters, not the keyboard.
+        if (initial.isEmpty()) runCatching { focus.requestFocus() }
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -2116,12 +2152,16 @@ private fun FindBar(vm: SheetViewModel, initial: String, onClose: () -> Unit) {
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.search)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { vm.find(query) }),
-                modifier = Modifier.weight(1f),
+                keyboardActions = KeyboardActions(onSearch = {
+                    keyboard?.hide()
+                    vm.find(query)
+                }),
+                modifier = Modifier.weight(1f).focusRequester(focus),
             )
             Text(
                 when {
-                    vm.findHits.isNotEmpty() -> "${vm.findIndex + 1}/${vm.findHits.size}"
+                    vm.findHits.isNotEmpty() -> stringResource(R.string.page_counter, vm.findIndex + 1, vm.findHits.size)
+                    vm.foundNothing -> stringResource(R.string.no_matches)
                     else -> ""
                 },
                 style = MaterialTheme.typography.labelMedium,

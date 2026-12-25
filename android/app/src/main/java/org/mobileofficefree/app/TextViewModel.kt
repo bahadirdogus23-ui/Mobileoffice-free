@@ -7,12 +7,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,11 +92,29 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
         return text
     }
 
+    private var opening: Job? = null
+
+    /** The line the file opens at, from 0: where it was left the last time (see [RecentFiles]). Set before [state]. */
+    var startLine = 0
+        private set
+
+    /** Remembers the line [opened] is read at, from 0: it opens there the next time. */
+    fun reportPosition(opened: TextUiState, firstVisible: Int) {
+        val pct = ((firstVisible + 1) * 100) / opened.lines.size.coerceAtLeast(1)
+        positions.launch { runCatching { recents.setPosition(opened.uri, firstVisible, pct) } }
+    }
+
+    /** "Cancel" while the file opens. */
+    fun cancelOpen() {
+        if (loading) close()
+    }
+
     fun open(uri: Uri) {
+        opening?.cancel()
         pendingFind = null
         val resolver = getApplication<Application>().contentResolver
         loading = true
-        viewModelScope.launch {
+        opening = viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val info = FileInfo.of(resolver, uri)
@@ -111,11 +132,12 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
                     val lf = raw.replace("\r\n", "")
                     val sameEnds = '\r' !in lf && (!crlf || '\n' !in lf)
                     val encoding = FileEncoding(decoded.encoding, decoded.bom, decoded.exact && sameEnds)
+                    val left = recents.pageOf(uri)
                     recents.remember(uri, info.name, DocumentKind.TEXT, info.size)
                     val opened = stateFor(uri, info.name, raw.replace("\r\n", "\n"), encoding, truncated, crlf = crlf)
                     // A copy left behind is offered only where the editor can take it back; it is
                     // kept (not offered) while the file is too large to edit.
-                    opened to (if (opened.editable) recovery.find(uri) else null)
+                    Triple(opened, if (opened.editable) recovery.find(uri) else null, left)
                 }
             }
             loading = false
@@ -124,11 +146,12 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
             lastCopyAt = 0L
             copiedText = null
             result.fold(
-                onSuccess = { (opened, copy) ->
+                onSuccess = { (opened, copy, left) ->
+                    startLine = left.coerceIn(0, opened.lines.lastIndex.coerceAtLeast(0))
                     state = opened
                     recoveryOffer = copy
                 },
-                onFailure = { error = it.message ?: it.javaClass.simpleName },
+                onFailure = { error = openProblem(getApplication(), it) },
             )
         }
     }
@@ -215,7 +238,7 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             recovery.note(s.uri, "copy restored")
-            draft = TextFieldValue(text)
+            beginWith(TextFieldValue(text))
             editing = true
             // Nothing in it that the file lacks: no copy to offer again.
             if (text == s.text) clearCopyAfterSave(s.uri)
@@ -264,23 +287,60 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
     /** Changes not yet saved. */
     val dirty: Boolean get() = editing && draft.text != state?.text
 
-    fun startEditing() {
+    /** Opens the editor with the cursor at the start of [line] (an index into the lines shown): the one being read. */
+    fun startEditing(line: Int = 0) {
         val s = state ?: return
         if (!s.editable) return
-        draft = TextFieldValue(s.text)
+        beginWith(TextFieldValue(s.text, TextRange(offsetOfLine(s.lines, line).coerceIn(0, s.text.length))))
         editing = true
+    }
+
+    private val history = TextHistory()
+
+    /** Whether the editor has a change to take back, or one taken back to bring again. */
+    var canUndo by mutableStateOf(false)
+        private set
+    var canRedo by mutableStateOf(false)
+        private set
+
+    /** The editor starts on [value]: what was typed before it cannot be taken back any more. */
+    private fun beginWith(value: TextFieldValue) {
+        history.clear()
+        draft = value
+        historyMoved()
+    }
+
+    private fun historyMoved() {
+        canUndo = history.canUndo
+        canRedo = history.canRedo
+    }
+
+    fun undo() {
+        if (!editing) return
+        history.undo(draft.text)?.let { draft = it }
+        historyMoved()
+    }
+
+    fun redo() {
+        if (!editing) return
+        history.redo(draft.text)?.let { draft = it }
+        historyMoved()
     }
 
     /** Opens the editor on the repaired text; nothing is written until the person saves. */
     fun applyRepair() {
         val s = state ?: return
         val fixed = s.repaired ?: return
-        draft = TextFieldValue(fixed)
+        beginWith(TextFieldValue(fixed))
         editing = true
         notice = getApplication<Application>().getString(R.string.text_repaired)
     }
 
     fun updateDraft(value: TextFieldValue) {
+        if (value.text != draft.text) {
+            history.record(draft, value, SystemClock.elapsedRealtime())
+            historyMoved()
+        }
         draft = value
     }
 
@@ -468,7 +528,10 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
             }
             busy = false
             if (result.isSuccess) Diagnostics.record("TEXT → ${format.ext}", started)
-            notice = result.fold(onSuccess = { app.getString(R.string.saved) }, onFailure = ::saveProblem)
+            result.fold(
+                onSuccess = { savedFile = SavedFile.at(app, uri, convertedName(s.fileName, format.ext), format.mime) },
+                onFailure = { notice = saveProblem(it) },
+            )
         }
     }
 
@@ -492,7 +555,18 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
         notice = null
     }
 
+    /** The converted copy just written, offered to be opened or shared ([SavedFileOffer]). */
+    var savedFile by mutableStateOf<SavedFile?>(null)
+        private set
+
+    fun dismissSaved() {
+        savedFile = null
+    }
+
     fun close() {
+        opening?.cancel()
+        loading = false
+        savedFile = null
         editing = false
         recoveryOffer = null
         lastCopyAt = 0L
@@ -508,7 +582,8 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
         error = null
     }
 
-    fun search(text: String) {
+    /** Finds [text]; the first place on line [from] (the one being read) or after it is shown first, else the first of all. */
+    fun search(text: String, from: Int = 0) {
         query = text
         searchJob?.cancel()
         val s = state ?: return
@@ -530,7 +605,7 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 out
             }
-            currentMatch = 0
+            currentMatch = matches.indexOfFirst { it.line >= from }.coerceAtLeast(0)
         }
     }
 
@@ -544,6 +619,10 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
     private val converter = Dispatchers.IO.limitedParallelism(1)
 
     companion object {
+        /** Reading positions are written one at a time, and to the end even as the screen closes. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private val positions = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
         /** Bigger files show their beginning; a phone screen cannot page through more anyway. */
         const val MAX_BYTES = 16 * 1024 * 1024
         /** The on-screen editor stays responsive up to about this many characters. */
@@ -556,6 +635,17 @@ class TextViewModel(app: Application) : AndroidViewModel(app) {
 
 /** Very long lines (minified JSON) are cut into slices of this many characters, so each fits a list row. */
 internal const val LINE_SLICE = 2_000
+
+/** Where line [index] of [lines] (as [splitLines] cut them) starts in the text. */
+internal fun offsetOfLine(lines: List<TextLine>, index: Int): Int {
+    var at = 0
+    for (i in 0 until index.coerceIn(0, lines.size)) {
+        at += lines[i].text.length
+        // A slice of a very long line goes straight on in the next one.
+        if (lines.getOrNull(i + 1)?.continued != true) at++
+    }
+    return at
+}
 
 internal fun splitLines(text: String): List<TextLine> {
     val out = ArrayList<TextLine>()

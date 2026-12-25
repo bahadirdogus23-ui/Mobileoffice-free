@@ -116,7 +116,7 @@ class TiffViewModel(app: Application) : PagedViewModel(app, DocumentKind.TIFF) {
             result.fold(
                 onSuccess = {
                     Diagnostics.record("TIFF → PDF ($it sayfa)", started)
-                    tell(getApplication<Application>().getString(R.string.saved))
+                    offerSaved(SavedFile.at(getApplication(), uri, title() + ".pdf", "application/pdf"))
                 },
                 onFailure = { tell(failed(it)) },
             )
@@ -164,10 +164,8 @@ class TiffViewModel(app: Application) : PagedViewModel(app, DocumentKind.TIFF) {
                     val d = doc ?: error("closed")
                     write(uri, d.toPdf(title(), picked.map { it.toUInt() }, picked.map { turns.getOrElse(it) { 0 }.toUInt() }, found))
                 }
-                tell(
-                    if (found.isEmpty()) app.getString(R.string.tiff_ocr_saved_no_text)
-                    else app.getString(R.string.tiff_ocr_saved, found.size, words),
-                )
+                val what = if (found.isEmpty()) app.getString(R.string.tiff_ocr_saved_no_text) else app.getString(R.string.tiff_ocr_saved, found.size, words)
+                offerSaved(SavedFile.at(app, uri, title() + ".pdf", "application/pdf", note = what))
             } catch (_: CancellationException) {
                 // Closed, or cancelled by the person: nothing is written.
             } catch (e: Exception) {
@@ -198,7 +196,10 @@ class TiffViewModel(app: Application) : PagedViewModel(app, DocumentKind.TIFF) {
                 }
             }
             busy = false
-            tell(result.fold(onSuccess = { getApplication<Application>().getString(R.string.saved) }, onFailure = ::failed))
+            result.fold(
+                onSuccess = { offerSaved(SavedFile.at(getApplication(), uri, title() + ".png", "image/png")) },
+                onFailure = { tell(failed(it)) },
+            )
         }
     }
 }

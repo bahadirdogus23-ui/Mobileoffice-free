@@ -1,6 +1,9 @@
 package org.mobileofficefree.app
 
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -27,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,9 +39,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -44,6 +52,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf: PdfViewModel, slides: SlidesViewModel, cad: CadViewModel, tiff: TiffViewModel, image: ImageViewModel, text: TextViewModel, archive: ArchiveViewModel, invoice: InvoiceViewModel, openRequest: Uri?, onOpenHandled: () -> Unit) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val resources = LocalResources.current
     val snackbar = remember { SnackbarHostState() }
     val reading = remember { ReadingSettings(context) }
@@ -66,6 +75,8 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
     val scope = rememberCoroutineScope()
     // "Edit" on the home list: the file whose screen opens straight in its editing mode.
     var editRequest by remember { mutableStateOf<Uri?>(null) }
+    // The name of the file being opened, said while the person waits for it.
+    var openingName by remember { mutableStateOf<String?>(null) }
     // [find]: words to look for once the document is shown (opened from a search inside files).
     val openDocument: (Uri, Boolean, String?) -> Unit = { uri, edit, find ->
         scope.launch {
@@ -83,12 +94,13 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
                 read to problem
             }
             val info = found.getOrNull()
-            if (unreadable != null) notice = resources.getString(R.string.open_failed, unreadable.message ?: unreadable.javaClass.simpleName)
-            if (found.isFailure) notice = resources.getString(R.string.open_failed, found.exceptionOrNull()?.message ?: "")
+            if (unreadable != null) notice = resources.getString(R.string.open_failed, openProblem(context, unreadable))
+            found.exceptionOrNull()?.let { notice = resources.getString(R.string.open_failed, openProblem(context, it)) }
             if (info == null || unreadable != null) return@launch
             // Set in the same main-thread step as open(), which marks its screen as loading:
             // the effect below waits for the screen and then starts editing.
             editRequest = if (edit && info.kind in setOf(DocumentKind.WORD, DocumentKind.SLIDES, DocumentKind.TEXT)) uri else null
+            openingName = info.name
             when (info.kind) {
                 DocumentKind.WORD -> word.open(uri)
                 DocumentKind.SHEET -> sheet.open(uri)
@@ -123,15 +135,20 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
         if (anyLoading) return@LaunchedEffect
         // Opened (or failed to open: then nothing matches and the request is dropped).
         when (wanted) {
-            word.state?.uri -> if (!word.editing) word.startEditing()
+            word.state?.uri -> if (!word.editing) word.startEditing(word.startPage, shown = word.startPage..word.startPage)
             slides.state?.uri -> slides.editing = true
             text.state?.uri -> if (!text.editing) text.startEditing()
         }
         editRequest = null
     }
 
+    // A document brought here by another app (WhatsApp, mail, Files) or by "Open" after a save:
+    // closing it goes back to where the person came from, not to this app's home screen. Only when
+    // this screen lies over another one; opened on its own, the home screen shows as ever.
+    var broughtHere by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(openRequest) {
         openRequest?.let {
+            broughtHere = true
             openAny(it)
             onOpenHandled()
         }
@@ -147,6 +164,24 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
         sheet.message?.let {
             snackbar.showSnackbar(it)
             sheet.consumeMessage()
+        }
+    }
+    // "Saved" after "Save" on the way out: the document's own screen is gone by then.
+    val say: (String) -> Unit = { Toast.makeText(context.applicationContext, it, Toast.LENGTH_LONG).show() }
+    for (paged in listOf(word, pdf, slides, tiff)) {
+        LaunchedEffect(paged, paged.notice, paged.state == null) {
+            val late = paged.notice
+            if (late != null && paged.state == null) {
+                say(late)
+                paged.consumeNotice()
+            }
+        }
+    }
+    LaunchedEffect(text.notice, text.state == null) {
+        val late = text.notice
+        if (late != null && text.state == null) {
+            say(late)
+            text.consumeNotice()
         }
     }
     for (paged in listOf(word, pdf, slides, tiff)) {
@@ -214,6 +249,23 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
             val archiveState = archive.state
             val invoiceState = invoice.state
             val opening = word.loading || pdf.loading || slides.loading || tiff.loading || cad.loading || image.loading || text.loading || archive.loading || invoice.loading || sheetScreen == Screen.Loading
+            val showing = wordState != null || pdfState != null || slidesState != null || tiffState != null || cadState != null ||
+                imageState != null || textState != null || archiveState != null || invoiceState != null || sheetScreen is Screen.Sheet
+            // Only a document that was on show counts as closed: one that did not open leaves the home
+            // screen with the reason. (Not kept past the app's own end: then nothing is open to close.)
+            var seen by remember { mutableStateOf(false) }
+            val leaving = seen && !showing && !opening && broughtHere && activity?.isTaskRoot == false
+            LaunchedEffect(showing, opening, leaving) {
+                when {
+                    showing -> seen = true
+                    leaving -> {
+                        // Said on the way out: this screen's snackbar goes with it.
+                        sheet.message?.let { say(it) }
+                        activity?.finish()
+                    }
+                    !opening -> seen = false
+                }
+            }
             // What is on screen, for the measurements (stutters and events are kept with it).
             Measurements.screen = when {
                 // A document being opened was counted as the home screen (no document state yet).
@@ -233,7 +285,18 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
                 else -> HOME_SCREEN
             }
             when {
-                opening -> Loading()
+                opening -> Loading(openingName, onCancel = {
+                    for (paged in listOf(word, pdf, slides, tiff)) paged.cancelOpen()
+                    sheet.cancelOpen()
+                    cad.cancelLoading()
+                    text.cancelOpen()
+                    if (image.loading) image.close()
+                    if (archive.loading) archive.close()
+                    if (invoice.loading) invoice.close()
+                    editRequest = null
+                })
+                // The last frame before the screen under this one shows: no home screen, no scan.
+                leaving -> Unit
                 wordState != null -> PagedScreen(word, wordState, reading)
                 pdfState != null -> PagedScreen(pdf, pdfState, reading)
                 slidesState != null -> PagedScreen(slides, slidesState, reading)
@@ -248,11 +311,29 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
                 showDiagnostics -> DiagnosticsScreen(onBack = { showDiagnostics = false })
                 else -> HomeScreen(
                     home = home,
-                    onOpen = openAny,
-                    onOpenAt = { uri, find -> openDocument(uri, false, find) },
-                    onEdit = { openDocument(it, true, null) },
-                    onNewSheet = sheet::newBlank,
-                    onOpenUnsaved = sheet::openUnsaved,
+                    // What is opened from here on closes back to this list.
+                    onOpen = {
+                        broughtHere = false
+                        openAny(it)
+                    },
+                    onOpenAt = { uri, find ->
+                        broughtHere = false
+                        openDocument(uri, false, find)
+                    },
+                    onEdit = {
+                        broughtHere = false
+                        openDocument(it, true, null)
+                    },
+                    onNewSheet = {
+                        broughtHere = false
+                        openingName = null
+                        sheet.newBlank()
+                    },
+                    onOpenUnsaved = {
+                        broughtHere = false
+                        openingName = null
+                        sheet.openUnsaved(it)
+                    },
                     onDiagnostics = { showDiagnostics = true },
                     engineVersion = sheet.engineVersion,
                     onNeedEngineVersion = sheet::loadEngineVersion,
@@ -372,11 +453,37 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
     }
 }
 
+/** A document being opened: its [name], and (once it takes a while) "Cancel"; Back cancels too, instead of leaving the app. */
 @Composable
-private fun Loading() {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Loading(name: String?, onCancel: () -> Unit) {
+    BackHandler(onBack = onCancel)
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(SLOW_OPEN_MS)
+        slow = true
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         CircularProgressIndicator()
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.loading))
+        if (name != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // Its room is kept from the start, so nothing jumps when it comes.
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.height(48.dp)) {
+            if (slow) TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+        }
     }
 }
+
+/** Opening that takes longer than this offers "Cancel". */
+private const val SLOW_OPEN_MS = 1_200L

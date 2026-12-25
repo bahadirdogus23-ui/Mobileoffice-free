@@ -140,9 +140,20 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
         saveWarning = null
     }
 
-    fun startEditing() {
+    /**
+     * Starts editing where the person is reading: the caret goes to the line at the top of the
+     * screen ([y] points down page [page]) when it is not on one of the pages [shown], so the view
+     * stays there instead of going back to the start of the document.
+     */
+    fun startEditing(page: Int = 0, y: Float = 0f, shown: IntRange = 0..0) {
         editing = true
-        if (caret == null) command("caret.docStart", changes = false)
+        val at = caret?.page?.toInt()
+        if (at != null && at in shown) return
+        if (page == 0 && y < TOP_OF_DOCUMENT_PT) {
+            command("caret.docStart", changes = false)
+        } else {
+            perform(changes = false) { it.tap(page.toUInt(), 1f, y + LINE_BELOW_TOP_PT, false) }
+        }
     }
 
     fun stopEditing() {
@@ -539,6 +550,12 @@ private fun saveLossText(loss: WordLoss): Int = when (loss) {
 
 /** Pictures go in this wide (points) at most: a little under an A4 page's text width. */
 private const val PICTURE_WIDTH_PT = 400.0
+
+/** Scrolled down less than this (points), the first page counts as being at the document's start. */
+private const val TOP_OF_DOCUMENT_PT = 40f
+
+/** Editing starts on the line this far (points) below the top of the screen: the first one seen whole. */
+private const val LINE_BELOW_TOP_PT = 24f
 
 /** Formats the engine writes back without losing what it read. */
 private val IN_PLACE = setOf("docx", "docm", "odt", "rtf", "md", "txt", "html", "htm", "udf")
