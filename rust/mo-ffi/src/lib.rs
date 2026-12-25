@@ -13,10 +13,13 @@ use mo_grid::{GridDoc, GridError};
 use mo_pdf::{FieldKind, FormField, PdfDoc, PdfError, Sensitive};
 use mo_word::{WordDoc, WordError};
 
+use lock::{Lock, unlocked};
+
 uniffi::setup_scaffolding!();
 
 #[cfg(test)]
 mod brand_tests;
+mod lock;
 mod search;
 mod templates;
 mod tiff;
@@ -75,6 +78,8 @@ impl From<WordError> for MoError {
         match e {
             WordError::Open(m) => MoError::Open(m),
             WordError::Save(m) => MoError::Save(m),
+            e @ WordError::NeedsPassword => MoError::NeedsPassword(e.to_string()),
+            e @ WordError::WrongPassword => MoError::WrongPassword(e.to_string()),
             e @ WordError::NoPage(_) => MoError::NotFound(e.to_string()),
             WordError::Command(m) => MoError::Command(m),
         }
@@ -262,6 +267,7 @@ pub fn seven_zip_extract(path: String, name: String, max: u64) -> Result<Vec<u8>
 #[derive(uniffi::Object)]
 pub struct SheetDocument {
     doc: Mutex<GridDoc>,
+    lock: Lock,
 }
 
 impl SheetDocument {
@@ -274,23 +280,35 @@ impl SheetDocument {
 
 #[uniffi::export]
 impl SheetDocument {
-    /// Opens XLSX, XLSM, XLS, XLSB, ODS, CSV or TSV bytes. `name` is the file name.
+    /// Opens XLSX, XLSM, XLS, XLSB, ODS, CSV or TSV bytes. `name` is the file name. A locked file
+    /// asks for its `password` ([`MoError::NeedsPassword`]) and is saved locked with it again.
     #[uniffi::constructor]
     pub fn open(name: String, bytes: Vec<u8>, password: Option<String>) -> Result<Self, MoError> {
-        let doc = GridDoc::open(&name, &bytes, password.as_deref())?;
-        Ok(SheetDocument { doc: Mutex::new(doc) })
+        let (package, locked) = unlocked(&bytes, password.as_deref())?;
+        let doc = GridDoc::open(&name, &package, password.as_deref())?;
+        Ok(SheetDocument { doc: Mutex::new(doc), lock: Lock::new(password.filter(|_| locked)) })
+    }
+
+    /// Whether the file asks for a password (as it would be saved now).
+    pub fn has_password(&self) -> bool {
+        self.lock.is_set()
+    }
+
+    /// Asks `password` for opening the saved file from now on; none takes it away.
+    pub fn set_password(&self, password: Option<String>) {
+        self.lock.set(password)
     }
 
     /// A new, empty workbook.
     #[uniffi::constructor]
     pub fn blank() -> Self {
-        SheetDocument { doc: Mutex::new(GridDoc::blank()) }
+        SheetDocument { doc: Mutex::new(GridDoc::blank()), lock: Lock::default() }
     }
 
     /// A new, empty workbook whose sheet is called `sheet` ("Sayfa1").
     #[uniffi::constructor]
     pub fn blank_named(sheet: String) -> Result<Self, MoError> {
-        Ok(SheetDocument { doc: Mutex::new(GridDoc::blank_named(&sheet)?) })
+        Ok(SheetDocument { doc: Mutex::new(GridDoc::blank_named(&sheet)?), lock: Lock::default() })
     }
 
     pub fn warnings(&self) -> Vec<String> {
@@ -701,8 +719,10 @@ impl SheetDocument {
         Ok(self.doc().export_pdf(all_sheets, range.as_deref(), fit_to_page)?)
     }
 
+    /// The workbook in the format `file_name`'s extension names, locked when it has a password.
     pub fn save(&self, file_name: String) -> Result<Vec<u8>, MoError> {
-        Ok(self.doc().save(&file_name)?)
+        let bytes = self.doc().save(&file_name)?;
+        self.lock.seal(&file_name, bytes)
     }
 
     /// The active sheet as CSV for Turkish Excel: `;` between fields, decimal comma, dates day
@@ -765,6 +785,7 @@ impl From<mo_deck::Raster> for Raster {
 #[derive(uniffi::Object)]
 pub struct WordDocument {
     doc: Mutex<WordDoc>,
+    lock: Lock,
 }
 
 impl WordDocument {
@@ -916,18 +937,33 @@ impl WordDocument {
 
     /// Edits not yet saved.
     pub fn is_dirty(&self) -> bool {
-        self.doc().is_dirty()
+        self.doc().is_dirty() || self.lock.is_changed()
     }
 
     /// The document was just saved.
     pub fn mark_saved(&self) {
-        self.doc().mark_saved()
+        self.doc().mark_saved();
+        self.lock.saved();
     }
 
-    /// Opens DOCX/DOCM/DOTX, DOC, ODT, RTF, HTML, Markdown or text bytes.
+    /// Opens DOCX/DOCM/DOTX, DOC, ODT, RTF, HTML, Markdown or text bytes. A locked file asks for
+    /// its `password` ([`MoError::NeedsPassword`]) and is saved locked with it again.
     #[uniffi::constructor]
     pub fn open(name: String, bytes: Vec<u8>, password: Option<String>) -> Result<Self, MoError> {
-        Ok(WordDocument { doc: Mutex::new(WordDoc::open(&name, &bytes, password.as_deref())?) })
+        let (package, locked) = unlocked(&bytes, password.as_deref())?;
+        let doc = WordDoc::open(&name, &package, password.as_deref())?;
+        let kept = password.filter(|_| locked || doc.was_locked());
+        Ok(WordDocument { doc: Mutex::new(doc), lock: Lock::new(kept) })
+    }
+
+    /// Whether the file asks for a password (as it would be saved now).
+    pub fn has_password(&self) -> bool {
+        self.lock.is_set()
+    }
+
+    /// Asks `password` for opening the saved file from now on; none takes it away.
+    pub fn set_password(&self, password: Option<String>) {
+        self.lock.set(password)
     }
 
     /// Plain text laid out on `page`, one paragraph per line, for converting to PDF, DOCX…
@@ -941,7 +977,7 @@ impl WordDocument {
             font: page.font,
             size_pt: page.size_pt,
         };
-        WordDocument { doc: Mutex::new(WordDoc::from_text(&bytes, &page)) }
+        WordDocument { doc: Mutex::new(WordDoc::from_text(&bytes, &page)), lock: Lock::default() }
     }
 
     pub fn page_count(&self) -> u32 {
@@ -959,9 +995,10 @@ impl WordDocument {
     }
 
     /// The document in the format `file_name`'s extension names (pdf, docx, odt, rtf, txt, md,
-    /// html, udf).
+    /// html, udf); a Word file is locked when the document has a password.
     pub fn export(&self, file_name: String) -> Result<Vec<u8>, MoError> {
-        Ok(self.doc().export(&file_name)?)
+        let bytes = self.doc().export(&file_name)?;
+        self.lock.seal(&file_name, bytes)
     }
 
     /// The file carries an e-signature (UYAP UDF); it is not verified.
@@ -996,6 +1033,7 @@ impl WordDocument {
 #[derive(uniffi::Object)]
 pub struct SlidesDocument {
     doc: Mutex<DeckDoc>,
+    lock: Lock,
 }
 
 impl SlidesDocument {
@@ -1459,9 +1497,22 @@ pub struct SlideObject {
 
 #[uniffi::export]
 impl SlidesDocument {
-    #[uniffi::constructor]
-    pub fn open(bytes: Vec<u8>) -> Result<Self, MoError> {
-        Ok(SlidesDocument { doc: Mutex::new(DeckDoc::open(&bytes)?) })
+    /// Opens PPTX, PPSX, POTX, PPT or ODP bytes. A locked file asks for its `password`
+    /// ([`MoError::NeedsPassword`]) and is saved locked with it again.
+    #[uniffi::constructor(default(password = None))]
+    pub fn open(bytes: Vec<u8>, password: Option<String>) -> Result<Self, MoError> {
+        let (package, locked) = unlocked(&bytes, password.as_deref())?;
+        Ok(SlidesDocument { doc: Mutex::new(DeckDoc::open(&package)?), lock: Lock::new(password.filter(|_| locked)) })
+    }
+
+    /// Whether the file asks for a password (as it would be saved now).
+    pub fn has_password(&self) -> bool {
+        self.lock.is_set()
+    }
+
+    /// Asks `password` for opening the saved file from now on; none takes it away.
+    pub fn set_password(&self, password: Option<String>) {
+        self.lock.set(password)
     }
 
     pub fn warnings(&self) -> Vec<String> {
@@ -1837,9 +1888,10 @@ impl SlidesDocument {
         self.doc().is_dirty()
     }
 
-    /// The presentation as PPTX (or PPSX/POTX, by `file_name`'s extension).
+    /// The presentation as PPTX (or PPSX/POTX, by `file_name`'s extension), locked when it has a password.
     pub fn save(&self, file_name: String) -> Result<Vec<u8>, MoError> {
-        Ok(self.doc().save(&file_name)?)
+        let bytes = self.doc().save(&file_name)?;
+        self.lock.seal(&file_name, bytes)
     }
 }
 

@@ -1,4 +1,7 @@
 [
+  {"at": "2026-12-25T01:22:07Z", "kind": "yeni",
+   "tr": "Parolalı Word, Excel ve PowerPoint dosyaları artık parolası sorularak açılıyor; değişiklikleri kaydedince parola korunuyor. Açık bir belgeye ⋮ menüsünden parola koyabilir ya da parolasını kaldırabilirsiniz. Yanlış yazıp dosyadan kilitli kalmamanız için yeni parola iki kez soruluyor.",
+   "en": "Word, Excel and PowerPoint files with a password now ask for it and open; saving keeps the password. You can add a password to an open document, or remove it, from the ⋮ menu. A new password is asked for twice, so a typing slip does not lock you out."},
   {"at": "2026-12-25T00:55:56Z", "kind": "yeni",
    "tr": "Word, PDF ve diğer belgeler kaldığınız sayfada, metin dosyaları kaldığınız satırda açılıyor; “Başa dön” ile en başa dönebilirsiniz. Uzun belgelerde sağdaki tutamağı sürükleyerek sayfalar arasında hızla gezebilirsiniz.",
    "en": "Word, PDF and other documents open at the page you left, text files at the line; “Back to start” takes you to the beginning. In long documents, drag the handle on the right to move quickly through the pages."},

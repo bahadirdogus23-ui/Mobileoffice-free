@@ -423,24 +423,40 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
         val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: error("no data")
         OfficeFonts.forWord(getApplication<Application>())
-        val next = WordDocument.open(name, bytes, null)
+        val pass = takePassword()
+        val next = WordDocument.open(name, bytes, pass)
         doc = next
+        isProtected = next.hasPassword()
+        filePassword = pass.takeIf { isProtected }
         source = uri
         fileName = name
         incomplete = next.openedIncomplete()
         return (0u until next.pageCount()).map { next.pageSize(it).let { s -> s.width to s.height } }
     }
 
+    override val canProtect: Boolean get() = canCarryPassword(fileName)
+
+    override fun protect(pass: String) = setPassword(pass)
+
+    override fun unprotect() = setPassword(null)
+
+    private fun setPassword(pass: String?) = perform(changes = false, what = "parola") {
+        it.setPassword(pass)
+        filePassword = pass
+        isProtected = it.hasPassword()
+    }
+
     override fun recoveryBytes(): Pair<String, ByteArray>? = doc?.let { "recovery.docx" to it.export("recovery.docx") }
 
     override fun restoreFrom(name: String, bytes: ByteArray): List<Pair<Float, Float>> {
         OfficeFonts.forWord(getApplication<Application>())
-        val next = WordDocument.open(name, bytes, null)
+        val next = WordDocument.open(name, bytes, filePassword)
         // The recovered edits go on over the opened file: a UDF keeps its other parts and says
         // again that its e-signature would go.
         doc?.let { runCatching { next.adoptOriginal(it) } }
         doc?.close()
         doc = next
+        isProtected = next.hasPassword()
         // Recovered edits are not in the file yet: saving stays to be done.
         viewModelScope.launch { dirty = true }
         return (0u until next.pageCount()).map { next.pageSize(it).let { s -> s.width to s.height } }
@@ -506,6 +522,7 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
     override fun release() {
         doc?.close()
         doc = null
+        filePassword = null
         source = null
         incomplete = false
         viewModelScope.launch {

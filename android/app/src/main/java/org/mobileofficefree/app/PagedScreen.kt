@@ -615,6 +615,12 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
                                 more = false
                                 if (slides != null) startSlidesSaveAs(false) else startWordSaveAs(false)
                             })
+                            if (vm.canProtect) {
+                                BadoMenuItem(stringResource(if (vm.isProtected) R.string.password_remove else R.string.password_put), icon = BadoIcons.Lock, onClick = {
+                                    more = false
+                                    showPassword = true
+                                })
+                            }
                             BadoMenuItem(stringResource(R.string.share), icon = BadoIcons.Share, onClick = {
                                 more = false
                                 startShare()
@@ -1401,34 +1407,7 @@ fun PagedScreen(vm: PagedViewModel, state: PagedUiState, reading: ReadingSetting
         }
     }
 
-    if (showPassword && pdf != null) {
-        if (pdf.isProtected) {
-            AlertDialog(
-                onDismissRequest = { showPassword = false },
-                title = { Text(stringResource(R.string.unprotect_title)) },
-                text = { Text(stringResource(R.string.unprotect_body)) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        showPassword = false
-                        pdf.unprotect()
-                    }) { Text(stringResource(R.string.unprotect)) }
-                },
-                dismissButton = { TextButton(onClick = { showPassword = false }) { Text(stringResource(R.string.cancel)) } },
-            )
-        } else {
-            PasswordDialog(
-                title = stringResource(R.string.protect_title),
-                message = stringResource(R.string.protect_body),
-                problem = null,
-                confirm = stringResource(R.string.protect),
-                onDismiss = { showPassword = false },
-                onConfirm = {
-                    showPassword = false
-                    pdf.protect(it)
-                },
-            )
-        }
-    }
+    if (showPassword) FilePasswordDialog(vm.isProtected, onDismiss = { showPassword = false }, onProtect = vm::protect, onUnprotect = vm::unprotect)
 
     if (drawSignature) {
         SignaturePad(SavedSignatures(File(context.filesDir, "signatures.txt")), onDismiss = { drawSignature = false }) {

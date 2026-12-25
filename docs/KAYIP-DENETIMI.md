@@ -250,6 +250,19 @@ yıkıcı mı) kullanır: aynı eylemler, aynı sıra, aynı adlar. Tek dosyada 
 dosyada çalışanlar (Paylaş, Birleştir (yalnızca PDF'ler, en az iki), Listeden kaldır, Sil). ⋮ ve seçim çubuğunun
 "Diğer" düğmesi listeyi alttan açılan bir sayfada gösterir (üstte dosya adı ve türü; yıkıcı eylem en sonda, kırmızı).
 
+### Parolalı Word, Excel ve PowerPoint dosyaları (2026-12-25)
+
+- Kilitli dosya parola sorularak açılır (`MoException.NeedsPassword` / `WrongPassword`). Kayıp denetimi kilidin **içindeki**
+  pakette yapılır, yani parolasız dosyayla aynıdır.
+- Kaydedince dosya **aynı parolayla yeniden kilitlenir** (`rust/mo-ffi/src/lock.rs`): koruma sormadan kalkmaz. Parola yalnız
+  bellekte durur, hiçbir yere yazılmaz.
+- Kurtarma kopyaları da aynı parolayla kilitlidir. Parola koyup kaydetmeden kapanan bir belgenin kopyası geri yüklenirken
+  parola sorulur; vazgeçilirse kopya silinmez, dosya yeniden açılınca bir daha önerilir.
+- PDF, CSV, metin gibi parola taşıyamayan biçimlere dönüştürülen kopyalar parolasızdır.
+- Eski `.xls` dosyalarının bazı kilitleri (RC4) motor tarafından açılamaz; nedeni ve çaresi söylenir.
+- Bağımsız sınama: `msoffcrypto-tool` ile kilitlenen docx, xlsx ve pptx uygulamada açıldı; uygulamanın kaydettiği dosyalar
+  aynı araçla çözüldü, bütünlük denetiminden geçti ve içerikleri doğruydu.
+
 ## Testler
 
 - `mo-convert`: `package::tests` (kesik/bozuk XML, sınırlar, CRC hatası).

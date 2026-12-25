@@ -1,5 +1,6 @@
 package org.mobileofficefree.app
 
+import org.mobileofficefree.engine.MoException
 import android.app.Application
 import android.content.ContentResolver
 import android.net.Uri
@@ -432,7 +433,13 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         val uri = source
         recoveryOffer = null
         viewModelScope.launch {
-            val state = withContext(engine) { runCatching { replaceDocument(SheetDocument.open(copy.name, copy.file.readBytes(), null)) }.getOrNull() }
+            val result = withContext(engine) { runCatching { openCopy(copy, filePassword) } }
+            if (asksPassword(result.exceptionOrNull(), uri)) {
+                // Its password was put on after the file was opened, and the app ended before the save.
+                lockedCopy = copy
+                return@launch
+            }
+            val state = result.getOrNull()
             uri?.let { recovery.note(it, if (state != null) "copy restored" else "copy could not be restored") }
             if (state != null) {
                 screen = Screen.Sheet(state.copy(fileName = current.fileName))
@@ -458,7 +465,9 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
      * as a new workbook again, with no file and its edits unsaved, so "Save" asks where to save it.
      * Its copies stay under the same key until the first "Save as" or until it is thrown away.
      */
-    fun openUnsaved(copy: RecoveryStore.Copy) {
+    fun openUnsaved(copy: RecoveryStore.Copy) = openUnsaved(copy, null)
+
+    private fun openUnsaved(copy: RecoveryStore.Copy, pass: String?) {
         val key = copy.key ?: return
         val session = ++openSession
         pendingFind = null
@@ -469,10 +478,14 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         forgetWorkbookNotes()
         screen = Screen.Loading
         viewModelScope.launch {
-            val state = withContext(engine) {
-                runCatching { replaceDocument(SheetDocument.open(copy.name, copy.file.readBytes(), null)) }.getOrNull()
-            }
+            val result = withContext(engine) { runCatching { openCopy(copy, pass) } }
             if (session != openSession) return@launch
+            if (asksPassword(result.exceptionOrNull(), Uri.fromFile(copy.file))) {
+                lockedCopy = copy
+                screen = Screen.Home
+                return@launch
+            }
+            val state = result.getOrNull()
             recovery.note(key, if (state != null) "copy restored" else "copy could not be restored")
             if (state == null) {
                 screen = Screen.Home
@@ -561,6 +574,94 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // --- Workbooks with a password ------------------------------------------------------------
+
+    /** A file waiting for its password, and whether the last one tried was wrong. */
+    var locked by mutableStateOf<Uri?>(null)
+        private set
+    var wrongPassword by mutableStateOf(false)
+        private set
+
+    /** What [unlock] was given, for the next [open]. */
+    @Volatile private var password: String? = null
+
+    /**
+     * The password the workbook asks for as it would be saved now, to open its recovery copies
+     * (the engine saves them locked the same way). Memory only. Engine thread only.
+     */
+    private var filePassword: String? = null
+
+    /** The file (as it would be saved) asks for a password. */
+    var isProtected by mutableStateOf(false)
+        private set
+
+    /** Whether a password can be put on the file, or taken off it. */
+    val canProtect: Boolean get() = source == null || convertsOnSave == null
+
+    /** The recovery copy the password is asked for, when it is not for the file itself. */
+    private var lockedCopy: RecoveryStore.Copy? = null
+
+    /** A failure to open that a password answers; true when it is asked for. */
+    private fun asksPassword(e: Throwable?, uri: Uri?): Boolean {
+        if (uri == null || (e !is MoException.NeedsPassword && e !is MoException.WrongPassword)) return false
+        wrongPassword = e is MoException.WrongPassword
+        locked = uri
+        return true
+    }
+
+    /** Opens the recovery [copy], locked with [pass] when the workbook had a password. Engine thread. */
+    private fun openCopy(copy: RecoveryStore.Copy, pass: String?): SheetUiState {
+        val opened = SheetDocument.open(copy.name, copy.file.readBytes(), pass)
+        val state = replaceDocument(opened)
+        isProtected = opened.hasPassword()
+        filePassword = pass.takeIf { isProtected }
+        return state
+    }
+
+    /** Tries [locked] again with [pass]. */
+    fun unlock(pass: String) {
+        val uri = locked ?: return
+        locked = null
+        lockedCopy?.let { copy ->
+            lockedCopy = null
+            if (copy.key != null) {
+                openUnsaved(copy, pass)
+            } else {
+                recoveryOffer = copy
+                viewModelScope.launch(engine) { filePassword = pass }
+                restoreRecovery()
+            }
+            return
+        }
+        password = pass
+        // Words from a search inside files still wait for the unlocked workbook.
+        val find = pendingFind
+        open(uri)
+        find?.let(::requestFind)
+    }
+
+    /** Not opened. A recovery copy stays where it is, to be offered the next time. */
+    fun cancelUnlock() {
+        locked = null
+        lockedCopy = null
+        password = null
+    }
+
+    /** Asks [pass] for opening the saved file; null: it opens without one. A change to save. */
+    fun setPassword(pass: String?) {
+        val d = doc ?: return
+        viewModelScope.launch {
+            withContext(engine) {
+                d.setPassword(pass)
+                filePassword = pass
+            }
+            if (doc !== d) return@launch
+            isProtected = pass != null
+            unsaved = true
+            editRevision++
+        }
+    }
+
     fun open(uri: Uri) {
         val session = ++openSession
         pendingFind = null
@@ -580,12 +681,15 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                     val name = info.typedName
                     val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: error("no data")
-                    val opened = SheetDocument.open(name, bytes, null)
+                    val pass = password.also { password = null }
+                    val opened = SheetDocument.open(name, bytes, pass)
                     if (session != openSession) {
                         opened.close()
                         error("given up")
                     }
                     val state = replaceDocument(opened)
+                    isProtected = opened.hasPassword()
+                    filePassword = pass.takeIf { isProtected }
                     source = uri
                     truncated = doc?.openedIncomplete() == true
                     rowsCut = doc?.truncatedSheets().orEmpty().isNotEmpty() || doc?.sharedStringsKept() != null
@@ -628,7 +732,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 onFailure = {
                     screen = Screen.Home
-                    message = text(R.string.open_failed, openProblem(getApplication(), it))
+                    if (!asksPassword(it, uri)) message = text(R.string.open_failed, openProblem(getApplication(), it))
                 },
             )
         }
@@ -651,7 +755,11 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
             canSaveInPlace = false
             inPlaceBlock = null
             convertsOnSave = null
-            val state = withContext(engine) { replaceDocument(SheetDocument.blankNamed(text(R.string.new_sheet_name, 1))) }
+            val state = withContext(engine) {
+                filePassword = null
+                replaceDocument(SheetDocument.blankNamed(text(R.string.new_sheet_name, 1)))
+            }
+            isProtected = false
             if (session != openSession) return@launch
             screen = Screen.Sheet(state.copy(fileName = name))
         }
@@ -660,6 +768,7 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
     fun close() {
         lastCopyAt = 0L
         unsaved = false
+        isProtected = false
         // A copy still kept under it (if any) stays on the home screen's card.
         newKey = null
         closeAfterSave = false
@@ -674,7 +783,10 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         blockAt.clear()
         forgetWorkbookNotes()
         screen = Screen.Home
-        viewModelScope.launch(engine) { old?.close() }
+        viewModelScope.launch(engine) {
+            old?.close()
+            filePassword = null
+        }
     }
 
     fun selectSheet(index: Int) {

@@ -245,8 +245,6 @@
     <string name="unlock_open">Open</string>
     <string name="pdf_repaired">This PDF was damaged and was repaired as it opened; some of it may be missing or look different. Copies you save keep the repaired document; the original file is not changed.</string>
     <string name="pdf_no_pages">no page of this PDF could be read, the file is too damaged; the original file was not changed</string>
-    <string name="pdf_locked_title">This PDF is password-protected</string>
-    <string name="pdf_locked_body">Enter the password to open it.</string>
     <string name="wrong_password">Wrong password</string>
     <string name="protect_title">Protect with a password</string>
     <string name="protect_body">The file you save will ask for this password. If you forget it, nobody can open the file.</string>
@@ -1506,4 +1504,12 @@
     <string name="open_problem_denied">the app may not read the file. Pick it again with “Open”.</string>
     <string name="open_problem_memory">the file does not fit in this phone\'s memory.</string>
     <string name="open_problem_password">the file is password-protected.</string>
+    <string name="locked_title">This file is password-protected</string>
+    <string name="locked_body">Enter the password to open it.</string>
+    <string name="locked_body_named">Enter the password to open “%1$s”.</string>
+    <string name="password_again">Password (again)</string>
+    <string name="passwords_differ">The two passwords are not the same.</string>
+    <string name="password_put">Add a password…</string>
+    <string name="password_remove">Remove the password…</string>
+    <string name="open_problem_encryption">its password was set in an old way that cannot be opened here. Remove it in Excel and try again.</string>
 </resources>

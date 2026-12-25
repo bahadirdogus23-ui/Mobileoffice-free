@@ -244,8 +244,6 @@
     <string name="unlock_open">Aç</string>
     <string name="pdf_repaired">Bu PDF bozuktu ve açılırken onarıldı; bir kısmı eksik ya da farklı görünebilir. Kaydettiğiniz kopyalar onarılmış belgeyi içerir; asıl dosya değiştirilmez.</string>
     <string name="pdf_no_pages">bu PDF\'in hiçbir sayfası okunamadı, dosya çok bozuk; asıl dosya değiştirilmedi</string>
-    <string name="pdf_locked_title">Bu PDF parolayla korunuyor</string>
-    <string name="pdf_locked_body">Açmak için parolayı girin.</string>
     <string name="wrong_password">Parola yanlış</string>
     <string name="protect_title">Parolayla koru</string>
     <string name="protect_body">Kaydedeceğiniz dosya bu parolayı soracak. Parolayı unutursanız dosya kimse tarafından açılamaz.</string>
@@ -1505,4 +1503,12 @@
     <string name="open_problem_denied">dosyayı okuma izni yok. Dosyayı “Aç” düğmesiyle yeniden seçin.</string>
     <string name="open_problem_memory">dosya bu telefonun belleğine sığmıyor.</string>
     <string name="open_problem_password">dosya parolalı.</string>
+    <string name="locked_title">Bu dosya parolayla korunuyor</string>
+    <string name="locked_body">Açmak için parolayı girin.</string>
+    <string name="locked_body_named">“%1$s” dosyasını açmak için parolayı girin.</string>
+    <string name="password_again">Parola (yeniden)</string>
+    <string name="passwords_differ">İki parola aynı değil.</string>
+    <string name="password_put">Parola koy…</string>
+    <string name="password_remove">Parolayı kaldır…</string>
+    <string name="open_problem_encryption">dosyanın parolası eski bir yöntemle konmuş ve burada açılamıyor. Excel\'de parolasını kaldırıp yeniden deneyin.</string>
 </resources>

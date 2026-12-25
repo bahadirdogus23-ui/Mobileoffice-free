@@ -31,6 +31,8 @@ internal fun openProblemOf(e: Throwable): Int? {
         e is SecurityException || says("EACCES", "Permission denied", "Permission Denial") -> R.string.open_problem_denied
         // "no data": the app that keeps the file gave nothing for its address.
         e is FileNotFoundException || said == "no data" || says("ENOENT", "No such file") -> R.string.open_problem_gone
+        // An old .xls: its lock is one the engine has no key for ("… uses RC4 encryption …").
+        e is MoException.Open && says("encrypt") -> R.string.open_problem_encryption
         e is MoException.NeedsPassword || e is MoException.WrongPassword || says("password") -> R.string.open_problem_password
         e is ZipException || e is EOFException || e is MoException.Open -> R.string.open_problem_damaged
         else -> null

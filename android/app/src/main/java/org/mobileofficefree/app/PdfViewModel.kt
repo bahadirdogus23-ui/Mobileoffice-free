@@ -58,13 +58,6 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     /** Whether what the engine repaired on opening has been told. Engine thread only. */
     private var repairsTold = false
 
-    /**
-     * The password the document asks for as it would be saved now (the one it opened with, or the
-     * one [protect] set), so a recovery copy, which the engine saves encrypted the same way, can be
-     * opened again. Memory only, never written anywhere. Engine thread only.
-     */
-    private var filePassword: String? = null
-
     /** The opened file's size in bytes (-1: unknown), for [recoveryBytes]. */
     @Volatile private var openedSize = -1L
 
@@ -76,16 +69,6 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     var busy by mutableStateOf(false)
         private set
 
-    /** A file waiting for its password, and whether the last one tried was wrong. */
-    var locked by mutableStateOf<Uri?>(null)
-        private set
-    var wrongPassword by mutableStateOf(false)
-        private set
-    private var password: String? = null
-
-    /** The file (as it would be saved) asks for a password. */
-    var isProtected by mutableStateOf(false)
-        private set
     /** The owner allows no changes with the password it was opened with. */
     var restricted by mutableStateOf(false)
         private set
@@ -106,38 +89,16 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
     override val canRequestClose: Boolean get() = !busy
     override val printsOriginal: Boolean get() = sourceRevision == 0L && !isProtected
 
-    /** Tries [locked] again with [pass]. */
-    fun unlock(pass: String) {
-        val uri = locked ?: return
-        locked = null
-        password = pass
-        // Words from a search inside files still wait for the unlocked document.
-        val find = pendingFind
-        open(uri)
-        find?.let(::requestFind)
-    }
+    override val canProtect: Boolean get() = !restricted
 
-    fun cancelUnlock() {
-        locked = null
-        password = null
-    }
-
-    override fun openFailed(uri: Uri, e: Throwable): Boolean {
-        if (e !is MoException.NeedsPassword && e !is MoException.WrongPassword) return false
-        wrongPassword = e is MoException.WrongPassword
-        locked = uri
-        return true
-    }
-
-    /** Asks [pass] for opening the saved file (AES-256). */
-    fun protect(pass: String) = edit {
+    /** AES-256. */
+    override fun protect(pass: String) = edit {
         it.protect(pass, ByteArray(32).also(SecureRandom()::nextBytes))
         isProtected = it.isProtected()
         filePassword = pass
     }
 
-    /** The saved file opens without a password. */
-    fun unprotect() = edit {
+    override fun unprotect() = edit {
         it.unprotect()
         isProtected = it.isProtected()
         if (!isProtected) filePassword = null
@@ -932,8 +893,7 @@ class PdfViewModel(app: Application) : PagedViewModel(app, DocumentKind.PDF) {
             showingAnnotations(uri) ?: sizes
         } catch (_: SecurityException) {
             // Encrypted: the engine opens it (asking for the password) and gives a copy to show.
-            val pass = password
-            password = null
+            val pass = takePassword()
             val doc = openEngine(uri, pass)
             editor = doc
             filePassword = pass

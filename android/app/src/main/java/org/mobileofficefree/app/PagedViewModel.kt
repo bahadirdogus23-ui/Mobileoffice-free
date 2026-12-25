@@ -1,5 +1,6 @@
 package org.mobileofficefree.app
 
+import org.mobileofficefree.engine.MoException
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
@@ -202,7 +203,13 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
         val uri = state?.uri
         recoveryOffer = null
         viewModelScope.launch {
-            val pages = withContext(engine) { runCatching { restoreFrom(copy.name, copy.file.readBytes()) }.getOrNull() }
+            val result = withContext(engine) { runCatching { restoreFrom(copy.name, copy.file.readBytes()) } }
+            if (uri != null && result.exceptionOrNull()?.let { asksPassword(uri, it) } == true) {
+                // Its password was put on after the file was opened, and the app ended before the save.
+                lockedCopy = copy
+                return@launch
+            }
+            val pages = result.getOrNull()
             uri?.let { recovery.note(it, if (pages != null) "copy restored" else "copy could not be restored") }
             if (pages != null) pagesChanged(pages) else tell(getApplication<Application>().getString(R.string.recovery_failed))
         }
@@ -547,13 +554,80 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
                     notice = note
                     recoveryOffer = recovery.find(uri)
                 },
-                onFailure = { if (!openFailed(uri, it)) error = openProblem(getApplication(), it) },
+                onFailure = { if (!asksPassword(uri, it)) error = openProblem(getApplication(), it) },
             )
         }
     }
 
-    /** A chance to answer a failed [open] (asking for a password…); true when handled. Main thread. */
-    protected open fun openFailed(uri: Uri, e: Throwable): Boolean = false
+    // --- Files with a password (PDF, Word, PowerPoint) ----------------------------------------
+
+    /** A file waiting for its password, and whether the last one tried was wrong. */
+    var locked by mutableStateOf<Uri?>(null)
+        private set
+    var wrongPassword by mutableStateOf(false)
+        private set
+
+    /** What [unlock] was given, for the next [load]. */
+    @Volatile private var password: String? = null
+
+    /** The password to try, once: a later [open] of another file does not get it. */
+    protected fun takePassword(): String? = password.also { password = null }
+
+    /**
+     * The password the document asks for as it would be saved now (the one it opened with, or the
+     * one [protect] set), so a recovery copy, which the engine saves locked the same way, can be
+     * opened again. Memory only, never written anywhere. Engine thread only.
+     */
+    protected var filePassword: String? = null
+
+    /** The file (as it would be saved) asks for a password. */
+    var isProtected by mutableStateOf(false)
+        protected set
+
+    /** Whether a password can be put on the file, or taken off it. */
+    open val canProtect: Boolean get() = false
+
+    /** Asks [pass] for opening the saved file. */
+    open fun protect(pass: String) = Unit
+
+    /** The saved file opens without a password. */
+    open fun unprotect() = Unit
+
+    /** The recovery copy the password is asked for, when it is not for the file itself. */
+    private var lockedCopy: RecoveryStore.Copy? = null
+
+    /** Tries [locked] again with [pass]. */
+    fun unlock(pass: String) {
+        val uri = locked ?: return
+        locked = null
+        lockedCopy?.let {
+            lockedCopy = null
+            recoveryOffer = it
+            viewModelScope.launch(engine) { filePassword = pass }
+            restoreRecovery()
+            return
+        }
+        password = pass
+        // Words from a search inside files still wait for the unlocked document.
+        val find = pendingFind
+        open(uri)
+        find?.let(::requestFind)
+    }
+
+    /** Not opened. A recovery copy stays where it is, to be offered the next time. */
+    fun cancelUnlock() {
+        locked = null
+        lockedCopy = null
+        password = null
+    }
+
+    /** A failed [open] that a password answers; true when it is asked for. */
+    private fun asksPassword(uri: Uri, e: Throwable): Boolean {
+        if (e !is MoException.NeedsPassword && e !is MoException.WrongPassword) return false
+        wrongPassword = e is MoException.WrongPassword
+        locked = uri
+        return true
+    }
 
     /** "Cancel" while the document opens: what the engine is still reading is let go once it is read. */
     fun cancelOpen() {

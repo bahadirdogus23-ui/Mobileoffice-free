@@ -657,13 +657,32 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
         return (lost + d.warnings()).takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
+    override val canProtect: Boolean get() = canCarryPassword(fileName)
+
+    override fun protect(pass: String) = setPassword(pass)
+
+    override fun unprotect() = setPassword(null)
+
+    private fun setPassword(pass: String?) {
+        val d = doc ?: return
+        viewModelScope.launch {
+            withContext(engine) {
+                d.setPassword(pass)
+                filePassword = pass
+            }
+            isProtected = pass != null
+            dirty = true
+        }
+    }
+
     override fun recoveryBytes(): Pair<String, ByteArray>? = doc?.let { "recovery.pptx" to it.save("recovery.pptx") }
 
     override fun restoreFrom(name: String, bytes: ByteArray): List<Pair<Float, Float>> {
         OfficeFonts.forSlides(getApplication<Application>())
-        val next = SlidesDocument.open(bytes)
+        val next = SlidesDocument.open(bytes, filePassword)
         doc?.close()
         doc = next
+        isProtected = next.hasPassword()
         viewModelScope.launch {
             dirty = true
             picked = null
@@ -677,8 +696,11 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
         val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: error("no data")
         OfficeFonts.forSlides(getApplication<Application>())
-        val next = SlidesDocument.open(bytes)
+        val pass = takePassword()
+        val next = SlidesDocument.open(bytes, pass)
         doc = next
+        isProtected = next.hasPassword()
+        filePassword = pass.takeIf { isProtected }
         source = uri
         fileName = name
         incomplete = next.openedIncomplete()
@@ -763,6 +785,7 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
     override fun release() {
         doc?.close()
         doc = null
+        filePassword = null
         source = null
         incomplete = false
         viewModelScope.launch {

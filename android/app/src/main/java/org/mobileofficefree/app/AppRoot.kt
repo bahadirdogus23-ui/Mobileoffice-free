@@ -130,9 +130,12 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
     }
     val openAny: (Uri) -> Unit = { openDocument(it, false, null) }
     val anyLoading = word.loading || slides.loading || text.loading
-    LaunchedEffect(editRequest, anyLoading, word.state?.uri, slides.state?.uri, text.state?.uri) {
+    val waitsForPassword = editRequest.let { it != null && (it == word.locked || it == slides.locked) }
+    LaunchedEffect(editRequest, anyLoading, waitsForPassword, word.state?.uri, slides.state?.uri, text.state?.uri) {
         val wanted = editRequest ?: return@LaunchedEffect
         if (anyLoading) return@LaunchedEffect
+        // Waiting for its password: edited once it opens.
+        if (waitsForPassword) return@LaunchedEffect
         // Opened (or failed to open: then nothing matches and the request is dropped).
         when (wanted) {
             word.state?.uri -> if (!word.editing) word.startEditing(word.startPage, shown = word.startPage..word.startPage)
@@ -367,16 +370,10 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
             dismissButton = { TextButton(onClick = cad::cancelOpen) { Text(stringResource(R.string.cad_memory_cancel)) } },
         )
     }
-    pdf.locked?.let {
-        PasswordDialog(
-            title = stringResource(R.string.pdf_locked_title),
-            message = stringResource(R.string.pdf_locked_body),
-            problem = if (pdf.wrongPassword) stringResource(R.string.wrong_password) else null,
-            confirm = stringResource(R.string.unlock_open),
-            onDismiss = pdf::cancelUnlock,
-            onConfirm = pdf::unlock,
-        )
+    for (paged in listOf(pdf, word, slides)) {
+        if (paged.locked != null) UnlockDialog(openingName, paged.wrongPassword, paged::cancelUnlock, paged::unlock)
     }
+    if (sheet.locked != null) UnlockDialog(openingName, sheet.wrongPassword, sheet::cancelUnlock, sheet::unlock)
     crashReport?.let { report ->
         val crashSummary = stringResource(R.string.report_summary_crash)
         AlertDialog(

@@ -6,6 +6,7 @@
 mod charset;
 mod find;
 mod fonts;
+pub mod locked;
 mod losses;
 mod table;
 pub mod udf;
@@ -40,6 +41,10 @@ pub enum WordError {
     Open(String),
     #[error("{0}")]
     Save(String),
+    #[error("the file is protected with a password")]
+    NeedsPassword,
+    #[error("the password is wrong")]
+    WrongPassword,
     #[error("page {0} does not exist")]
     NoPage(u32),
     #[error("{0}")]
@@ -97,6 +102,8 @@ pub struct WordDoc {
     losses: Vec<Loss>,
     /// The UDF file the document was opened from: saving as UDF keeps its other parts.
     udf_source: Option<std::sync::Arc<Vec<u8>>>,
+    /// The file (a Word 97 one) opened only with its password.
+    was_locked: bool,
 }
 
 impl WordDoc {
@@ -123,11 +130,25 @@ impl WordDoc {
         // Turkish text in files that do not declare their code page (charset.rs). The losses are
         // still those of the file's own bytes.
         let prepared = charset::prepare(name, bytes);
-        let (doc, _encrypted) =
-            wordcraft_engine::io::open_bytes_with(name, prepared.as_deref().unwrap_or(bytes), password).map_err(WordError::Open)?;
+        let (doc, locked) = wordcraft_engine::io::open_bytes_with(name, prepared.as_deref().unwrap_or(bytes), password.filter(|p| !p.is_empty()))
+            .map_err(|e| {
+                if wordcraft_engine::io::needs_password(&e) {
+                    WordError::NeedsPassword
+                } else if wordcraft_engine::io::wrong_password(&e) {
+                    WordError::WrongPassword
+                } else {
+                    WordError::Open(e)
+                }
+            })?;
         let mut out = WordDoc::from_document(doc);
+        out.was_locked = locked;
         out.losses = losses::find(name, bytes);
         Ok(out)
+    }
+
+    /// Whether a Word 97 file opened with a password (the newer packages are unlocked before: [`locked`]).
+    pub fn was_locked(&self) -> bool {
+        self.was_locked
     }
 
     /// What the opened file holds that opening left out (a damaged part, an ODT's notes, a web
@@ -186,7 +207,16 @@ impl WordDoc {
         // file does not name counts as English, so a Turkish page came out underlined in red.
         session.view.proofing = false;
         let layout = session.layout();
-        WordDoc { session, layout, signed: false, notes: Vec::new(), attachments: Vec::new(), losses: Vec::new(), udf_source: None }
+        WordDoc {
+            session,
+            layout,
+            signed: false,
+            notes: Vec::new(),
+            attachments: Vec::new(),
+            losses: Vec::new(),
+            udf_source: None,
+            was_locked: false,
+        }
     }
 
     fn doc(&self) -> &Document {

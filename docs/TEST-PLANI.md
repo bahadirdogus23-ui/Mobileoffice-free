@@ -99,6 +99,9 @@ Uygulama çökerse bir sonraki açılışta **çökme raporu** penceresi çıkar
 | E6 | Boş bir yere dokunun | "Burada yazı yok" uyarısı |
 | E7 | **Yeni slayt**, **Çoğalt**, ▲ ▼, **Sil** | Slaytlar eklenir/kopyalanır/taşınır/silinir; son slayt silinemez |
 | E8 | **Kaydet** ve PowerPoint'te/başka uygulamada açın | Değişiklikler var, dosya bozuk değil |
+| E9 | Office'te parola konmuş bir Word, Excel ve PowerPoint dosyası açın | Parola sorulur; yanlışta "Parola yanlış"; doğruda açılır |
+| E10 | Parolalı dosyayı değiştirip **Kaydet**, sonra Office'te açın | Aynı parolayı sorar, değişiklikler var |
+| E11 | **⋮ → Parola koy…** (iki kez yazılır) → **Kaydet**; sonra **⋮ → Parolayı kaldır…** → **Kaydet** | İlkinde dosya parola sorar, ikincisinde sormaz |
 
 ## F. PDF
 

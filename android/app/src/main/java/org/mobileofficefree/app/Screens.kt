@@ -233,6 +233,8 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
         vm.endFind()
     }
     var showPdf by remember { mutableStateOf(false) }
+    var showPassword by remember { mutableStateOf(false) }
+    if (showPassword) FilePasswordDialog(vm.isProtected, onDismiss = { showPassword = false }, onProtect = vm::setPassword, onUnprotect = { vm.setPassword(null) })
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     var sheetMenu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<String?>(null) }
@@ -493,6 +495,12 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                                     more = false
                                     enterTyped { saveAs(saveName(state.fileName)) }
                                 })
+                                if (vm.canProtect) {
+                                    BadoMenuItem(stringResource(if (vm.isProtected) R.string.password_remove else R.string.password_put), icon = BadoIcons.Lock, onClick = {
+                                        more = false
+                                        enterTyped { showPassword = true }
+                                    })
+                                }
                                 // The shown sheet for Turkish Excel (";" between fields, decimal comma); the workbook stays as it is.
                                 BadoMenuItem(stringResource(R.string.save_turkish_csv), icon = BadoIcons.Download, onClick = {
                                     more = false
