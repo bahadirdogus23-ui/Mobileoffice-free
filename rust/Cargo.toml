@@ -4,7 +4,7 @@ members = ["mo-archive", "mo-image", "mo-convert", "mo-grid", "mo-word", "mo-dec
 # Patched in (see [patch] below) but not members: their own tests need crates this workspace patches
 # differently, or files of their repositories; they are run in the upstream workspaces instead (each
 # folder's PATCHES.md).
-exclude = ["vendor/cadcraft-io", "vendor/deckcraft-render", "vendor/wordcraft-render"]
+exclude = ["vendor/cadcraft-io", "vendor/deckcraft-pdf", "vendor/deckcraft-render", "vendor/wordcraft-render"]
 
 [workspace.package]
 edition = "2024"
@@ -147,6 +147,8 @@ cadcraft-io = { path = "vendor/cadcraft-io" }
 # the size a slide needs (vendor/deckcraft-render/PATCHES.md).
 [patch."https://github.com/storytold/deckcraft"]
 deckcraft-render = { path = "vendor/deckcraft-render" }
+# Its PDF writer, which writes the photos on a slide as JPEG (vendor/deckcraft-pdf/PATCHES.md).
+deckcraft-pdf = { path = "vendor/deckcraft-pdf" }
 
 # WordCraft's renderer, which opens and keeps a picture at the size a page needs
 # (vendor/wordcraft-render/PATCHES.md).

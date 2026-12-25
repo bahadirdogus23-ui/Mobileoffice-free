@@ -1882,9 +1882,6 @@ screen_width() {
     echo "${w:-1080}"
 }
 
-# pdf_tool STEP LABEL...: taps a tool of the PDF screen's bottom bar, which scrolls sideways: the
-# bar is swiped (at the height of its first tools) until the tool is on screen. Status 1 if it
-# never is.
 # ui_labels XML: the texts and content descriptions on screen, for a SKIP's detail.
 ui_labels() {
     python3 - "$1" <<'PY' 2>/dev/null || true
@@ -1923,9 +1920,13 @@ for n in nodes:
 PY
 }
 
-pdf_tool() {
+# bar_tool STEP SEEN LABEL...: taps a tool of a bar that scrolls sideways: the bar is swiped, at the
+# height of its first tools (one of those in the array named SEEN), until the tool is on screen.
+# Status 1 if it never is.
+bar_tool() {
     local step=$1 xml="$OUT/$1.window.xml" at y="" width
-    shift
+    local -n seen=$2
+    shift 2
     width=$(screen_width)
     for _ in 1 2 3 4 5; do
         ui_dump "$xml" || return 1
@@ -1934,7 +1935,7 @@ pdf_tool() {
             return 0
         fi
         if [ -z "$y" ]; then
-            at=$(ui_query "$xml" center-exact "${TOOLBAR_LABELS[@]}") || return 1
+            at=$(ui_query "$xml" center-exact "${seen[@]}") || return 1
             y=${at#* }
         fi
         # A slow drag (a fast one is a fling the bar may ignore on a busy emulator), from the
@@ -1944,6 +1945,9 @@ pdf_tool() {
     done
     return 1
 }
+
+# pdf_tool STEP LABEL...: bar_tool for the PDF screen's bottom bar.
+pdf_tool() { bar_tool "$1" TOOLBAR_LABELS "${@:2}"; }
 
 # original_kept NAME HASH: status 0 when the device's NAME still has HASH; ORIGINAL_STATE says what
 # was found (status 1 also when adb could not read it back).
@@ -4618,8 +4622,11 @@ feat_photo() {
     old=$(hash_of "$SAMPLES/$FEAT_DECK_SOURCE")
     feat_open "$step" "$FEAT_DECK_FILE" "$PPTX_MIME" || return 0
     tap_label "$step" center-exact "${EDIT_LABELS[@]}" || { feat_set SKIP "no \"${EDIT_LABELS[0]}\" on the slides screen"; return 0; }
-    wait_label "$step" 10 exact "${PICTURE_LABELS[@]}" || { feat_set SKIP "no \"${PICTURE_LABELS[0]}\" in the slide bar after \"${EDIT_LABELS[0]}\""; return 0; }
-    tap_label "$step" center-exact "${PICTURE_LABELS[@]}" || true
+    # On a narrow screen "Picture" is past the right edge of the slide bar.
+    if ! wait_label "$step" 10 exact "${TEXT_BOX_LABELS[@]}" || ! bar_tool "$step" TEXT_BOX_LABELS "${PICTURE_LABELS[@]}"; then
+        feat_set SKIP "no \"${PICTURE_LABELS[0]}\" in the slide bar after \"${EDIT_LABELS[0]}\""
+        return 0
+    fi
     deadline=$(($(date +%s) + 10))
     while [ -z "$picker" ] && [ "$(date +%s)" -lt "$deadline" ]; do
         sleep 1

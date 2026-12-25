@@ -2,7 +2,8 @@
 //! Outlook MSG), contacts (vCard) and calendars (iCalendar) — each turned into one HTML page
 //! that the word engine lays out, so they are read, searched, read aloud and printed like any
 //! document. Nothing here writes: opening never changes a file. [`brand`] names the app, not the
-//! engines, in the files the other bridges save.
+//! engines, in the files the other bridges save; [`photos`] makes the smaller copies of photos
+//! their PDFs get.
 
 pub mod brand;
 mod calendar;
@@ -10,6 +11,7 @@ mod epub;
 pub mod fold;
 mod mail;
 pub mod package;
+pub mod photos;
 pub mod sfnt;
 pub mod text;
 mod vcard;

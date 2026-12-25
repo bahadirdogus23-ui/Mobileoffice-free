@@ -12,6 +12,11 @@ description = "GridCraft's tiny self-contained PDF 1.7 writer (standard 14 fonts
 # For embedding TrueType faces (fonts.rs): reading their metrics and compressing them.
 ttf-parser = "0.25"
 miniz_oxide = "0.8"
+# Photos as JPEG in compact documents (compact.rs).
+jpeg-encoder = "0.7"
+
+[dev-dependencies]
+jpeg-decoder = { version = "0.3", default-features = false }
 
 # Upstream's workspace lints, which this copy no longer inherits.
 [lints.rust]

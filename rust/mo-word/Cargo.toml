@@ -18,7 +18,7 @@ wordcraft-formats = { workspace = true }
 wordcraft-docx = { workspace = true }
 # The font database the bundled Office stand-ins are handed to (src/fonts.rs); already in the tree.
 wordcraft-fonts = { workspace = true }
-# E-books, e-mails, contacts and calendars, read as HTML (mo-convert).
+# E-books, e-mails, contacts and calendars, read as HTML, and smaller copies of photos (mo-convert).
 mo-convert = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -26,9 +26,7 @@ kurbo = "0.13"
 # UYAP UDF files: a ZIP with an XML document (udf.rs).
 zip = { version = "3", default-features = false, features = ["deflate"] }
 quick-xml = "0.41"
-# Smaller copies of the largest photos for a PDF (photos.rs); both already in the tree.
-jpeg-decoder = { version = "0.3", default-features = false }
-jpeg-encoder = "0.7"
+# What its PDF writer can decode (photos.rs); already in the tree.
 wordcraft-geom = { workspace = true }
 
 [dev-dependencies]

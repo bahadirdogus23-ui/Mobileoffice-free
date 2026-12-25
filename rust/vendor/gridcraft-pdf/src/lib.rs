@@ -9,18 +9,21 @@
 //! - RGBA images as RGB image XObjects with a soft mask for alpha (run-length encoded).
 //! - Coordinates are points with a **top-left origin** (y grows down); text `y` is the baseline.
 //!
-//! Streams are written uncompressed (images use the trivial RunLengthDecode filter) so the crate
-//! needs no dependencies.
+//! Streams are written uncompressed (images use the trivial RunLengthDecode filter), unless
+//! [`set_compact`] says otherwise.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod compact;
 mod fonts;
 mod metrics;
 mod symbol;
 
+pub use compact::set_compact;
 pub use fonts::{set_text_fonts, text_fonts_set};
 pub use symbol::{symbol_code, symbol_width};
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::fmt::Write as _;
@@ -419,6 +422,8 @@ struct ImageData {
     alpha: Option<Vec<u8>>,
     /// Hash of all of the above, to find duplicates quickly; equality still compares the bytes.
     hash: u64,
+    /// The filters of `rgb` and `alpha` when they are packed already ([`ImageData::packed`]).
+    filters: Option<[&'static str; 2]>,
 }
 
 impl ImageData {
@@ -428,7 +433,14 @@ impl ImageData {
         height.hash(&mut h);
         rgb.hash(&mut h);
         alpha.hash(&mut h);
-        ImageData { width, height, rgb, alpha, hash: h.finish() }
+        ImageData { width, height, rgb, alpha, hash: h.finish(), filters: None }
+    }
+
+    /// The same picture as it goes into a compact document. Equal ones stay equal.
+    fn packed(self) -> ImageData {
+        let (color, rgb) = compact::picture(self.width, self.height, &self.rgb, self.alpha.is_none());
+        let (mask, alpha) = self.alpha.as_deref().map(compact::lossless).unzip();
+        ImageData { rgb, alpha, filters: Some([color, mask.unwrap_or_default()]), ..self }
     }
 
     /// Same pixels (a hash match alone is never trusted).
@@ -481,6 +493,8 @@ pub struct Page {
     /// `save` calls refused at the nesting limit; the same number of `restore` calls are ignored.
     refused: u32,
     links: Vec<LinkAnnotation>,
+    /// Whether its pictures are packed at once ([`set_compact`]).
+    compact: bool,
 }
 
 /// Most bytes of content per page before further drawing is dropped (keeps hostile inputs from
@@ -831,7 +845,10 @@ impl Page {
                 None => {}
             }
         }
-        let img = ImageData::new(pw, ph, rgb, alpha);
+        let mut img = ImageData::new(pw, ph, rgb, alpha);
+        if self.compact {
+            img = img.packed();
+        }
         // The same picture drawn again on this page shares one XObject.
         let candidates = self.image_index.entry(img.hash).or_default();
         #[cfg(test)]
@@ -869,6 +886,8 @@ pub struct Info {
 pub struct PdfDoc {
     pages: Vec<Page>,
     pub info: Info,
+    /// Whether it is written compressed ([`set_compact`]).
+    compact: bool,
 }
 
 /// PackBits-style run-length encoding (PDF `RunLengthDecode`).
@@ -960,6 +979,18 @@ fn stream_obj(out: &mut Vec<u8>, offsets: &mut Vec<usize>, id: u32, dict: &str, 
     out.extend_from_slice(b"\nendstream\nendobj\n");
 }
 
+/// Writes picture `img` as object `id`, and its opacity as object `mask` when it has any.
+fn image_objs(out: &mut Vec<u8>, offsets: &mut Vec<usize>, id: u32, mask: Option<u32>, img: &ImageData) {
+    let size = format!("/Type /XObject /Subtype /Image /Width {} /Height {} /BitsPerComponent 8", img.width, img.height);
+    let [color_filter, mask_filter] = img.filters.unwrap_or(["RunLengthDecode"; 2]);
+    let data = |bytes| if img.filters.is_some() { Cow::Borrowed(bytes) } else { Cow::Owned(run_length(bytes)) };
+    let smask = mask.map(|mask| format!(" /SMask {mask} 0 R")).unwrap_or_default();
+    stream_obj(out, offsets, id, &format!("{size} /ColorSpace /DeviceRGB{smask} /Filter /{color_filter}"), &data(&img.rgb));
+    if let (Some(mask), Some(alpha)) = (mask, &img.alpha) {
+        stream_obj(out, offsets, mask, &format!("{size} /ColorSpace /DeviceGray /Filter /{mask_filter}"), &data(alpha));
+    }
+}
+
 /// Objects font slot `slot` takes: 3 for the CID font and for an embedded face (see
 /// [`face_objs`]), else 1.
 fn font_object_count(slot: usize) -> u32 {
@@ -1006,7 +1037,7 @@ impl std::fmt::Write for Utf8<'_> {
 
 impl PdfDoc {
     pub fn new() -> PdfDoc {
-        PdfDoc::default()
+        PdfDoc { compact: compact::is_on(), ..PdfDoc::default() }
     }
 
     /// Adds a page of `width_pt` × `height_pt` points and returns it for drawing.
@@ -1026,6 +1057,7 @@ impl PdfDoc {
             style: Style::default(),
             saved: Vec::new(),
             refused: 0,
+            compact: self.compact,
         });
         let i = self.pages.len() - 1;
         &mut self.pages[i]
@@ -1140,26 +1172,9 @@ impl PdfDoc {
                     Some(id) => id,
                     None => {
                         let img_id = next;
-                        next += 1;
-                        let mut dict = format!("/Type /XObject /Subtype /Image /Width {} /Height {} /BitsPerComponent 8", img.width, img.height);
-                        let smask_id = img.alpha.as_ref().map(|_| {
-                            let id = next;
-                            next += 1;
-                            id
-                        });
-                        dict.push_str(" /ColorSpace /DeviceRGB");
-                        if let Some(id) = smask_id {
-                            let _ = write!(dict, " /SMask {id} 0 R");
-                        }
-                        dict.push_str(" /Filter /RunLengthDecode");
-                        stream_obj(&mut out, &mut offsets, img_id, &dict, &run_length(&img.rgb));
-                        if let (Some(id), Some(a)) = (smask_id, &img.alpha) {
-                            let dict = format!(
-                                "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /RunLengthDecode",
-                                img.width, img.height
-                            );
-                            stream_obj(&mut out, &mut offsets, id, &dict, &run_length(a));
-                        }
+                        let mask_id = img.alpha.is_some().then_some(img_id + 1);
+                        next += 1 + u32::from(mask_id.is_some());
+                        image_objs(&mut out, &mut offsets, img_id, mask_id, img);
                         written.entry(img.hash).or_default().push((pi, k, img_id));
                         img_id
                     }
@@ -1169,7 +1184,10 @@ impl PdfDoc {
             let content_id = next;
             let page_id = next + 1;
             next += 2;
-            stream_obj(&mut out, &mut offsets, content_id, "", content.as_bytes());
+            match if self.compact { compact::content(&content) } else { None } {
+                Some(short) => stream_obj(&mut out, &mut offsets, content_id, "/Filter /FlateDecode", &short),
+                None => stream_obj(&mut out, &mut offsets, content_id, "", content.as_bytes()),
+            }
             drop(content);
             let xo = if xobjects.is_empty() { String::new() } else { format!(" /XObject << {xobjects}>>") };
             let mut link_refs = String::new();

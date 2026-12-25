@@ -229,7 +229,21 @@ karşılar) çekilmeli. Not: craft-libs deposunda `HEAD` adlı bir **dal** var (
 8. DeckCraft ve WordCraft: resmi göründüğü boyutta açma, çok büyük JPEG'i küçültülmüş çözme (`jpeg-decoder`); WordCraft'ta
    sayfada üçten çok fotoğraf olunca her çizimde baştan açılıyordu (`vendor/deckcraft-render/PATCHES.md`,
    `vendor/wordcraft-render/PATCHES.md`).
-9. WordCraft PDF yazıcısı: 67 megapikselden büyük fotoğraf yerine gri kutu (`mo-word/src/photos.rs` küçük kopya veriyor).
+9. WordCraft PDF yazıcısı: 67 megapikselden büyük fotoğraf yerine gri kutu; fotoğraflar göründükleri boyuttan
+   bağımsız olarak bütün bayt'larıyla giriyor (`mo-word/src/photos.rs` ikisi için de küçük kopya veriyor).
+10. DeckCraft PDF yazıcısı: slaytlar kayıpsız görüntü olarak giriyor, fotoğraf başına ~2 MB
+    (`vendor/deckcraft-pdf/PATCHES.md`: fotoğraflar JPEG, birkaç slayt aynı anda).
+11. GridCraft PDF yazıcısı: sıkıştırma yok; 60 megapikselden büyük resimler dışarıda kalıyor
+    (`vendor/gridcraft-pdf/PATCHES.md` bölüm 5, `mo-grid/src/photos.rs`).
+12. `zune-jpeg` (0.5.15 ve 0.5.19; bütün motorlar resimleri bununla okur): renkleri ayrı taramalarda duran ve renk
+    ayrıntısı dikeyde yarıya inmiş (4:2:0, 4:4:0) düz JPEG'ler yeşil çizgi olarak çözülüyor. `mcu.rs`: tek renkli bir
+    taramada parlaklığın satır sayısı `mcu_height` değil, onun `vertical_sample` katı; `offset` da ona göre olmalı.
+    Yaygın JPEG'ler (düz ya da aşamalı; 4:4:4, 4:2:2, 4:2:0; gri) doğru okunuyor. Böylesini `jpeg-encoder`
+    `set_optimized_huffman_tables(true)` ile yazar; uygulama bu yüzden o seçeneği kullanmaz (`mo-convert/src/photos.rs`).
+13. WordCraft düzeni: "sonrakiyle birlikte tut" işaretli bir başlıktan sonra **tam üç satırlık** bir paragraf gelir ve
+    sayfada iki satırlık yer kalırsa, paragraf bütünüyle sonraki sayfaya geçer ama başlık sayfanın dibinde tek kalır
+    (Word ikisini birden taşır). `flow.rs`, `next_first_line`: dul/yetim denetiminde üç satırlık paragraf bölünemez
+    (`settled_end`), bu yüzden gereken yer `to(1)` değil `to(2)`.
 
 ## Yöntem
 

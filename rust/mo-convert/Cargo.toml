@@ -22,6 +22,9 @@ base64 = "0.22"
 # Text without a declared charset (text.rs): the detector Firefox uses, and the WHATWG decoders.
 chardetng = "1"
 encoding_rs = "0.8"
+# Smaller copies of photos for PDFs (photos.rs); both already in the app.
+jpeg-decoder = { version = "0.3", default-features = false }
+jpeg-encoder = "0.7"
 
 [dev-dependencies]
 mo-fuzz = { workspace = true }

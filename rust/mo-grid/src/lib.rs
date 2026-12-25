@@ -17,6 +17,7 @@ mod data_tools;
 mod encoding;
 pub mod export;
 mod losses;
+mod photos;
 mod sheets_links;
 
 pub use changes::Changes;
@@ -1048,7 +1049,7 @@ impl GridDoc {
     /// else the active one, only `range` of it if given ("A1:F40"); `fit_to_page` shrinks each
     /// sheet onto one page.
     pub fn export_pdf(&mut self, all_sheets: bool, range: Option<&str>, fit_to_page: bool) -> Result<Vec<u8>, GridError> {
-        register_pdf_fonts();
+        set_up_pdf();
         let mut params = serde_json::json!({"sheets": if all_sheets { "all" } else { "active" }, "fitToPage": fit_to_page});
         if let Some(r) = range.map(str::trim).filter(|r| !r.is_empty()) {
             params["range"] = serde_json::json!(r);
@@ -1106,10 +1107,11 @@ pub use turkish::{FunctionDoc, collation_key, from_engine, function_docs, functi
 
 /// Hands WordCraft's bundled fonts (OFL: Source Sans 3, Source Serif 4, JetBrains Mono) to the
 /// PDF writer once, so spreadsheet PDFs embed real fonts with every Turkish letter instead of
-/// relying on the viewer's standard fonts (some lack İ).
-fn register_pdf_fonts() {
+/// relying on the viewer's standard fonts (some lack İ). They are written compressed.
+fn set_up_pdf() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
+        gridcraft_pdf::set_compact(true);
         // wordcraft-fonts' bundle order: Sans Regular, Semibold, Bold, Italic; Serif Regular,
         // Italic, Semibold, Bold, BoldItalic; Inter ×3; JetBrains Mono.
         let b = wordcraft_fonts::bundled();

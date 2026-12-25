@@ -90,8 +90,9 @@ fn with_styles(mut pres: Presentation) -> Presentation {
 const UNDO_STEPS: usize = 30;
 
 impl DeckDoc {
-    /// The presentation as a PDF, one slide per page, with real text and shapes.
+    /// The presentation as a PDF, one slide per page as it is drawn, its text searchable.
     pub fn export_pdf(&self) -> Result<Vec<u8>, DeckError> {
+        let _few = pictures::Few::new();
         let bytes = deckcraft_pdf::export(&self.pres, &Default::default()).map_err(|e| DeckError::Export(e.to_string()))?;
         Ok(mo_convert::brand::rebrand("a.pdf", bytes))
     }

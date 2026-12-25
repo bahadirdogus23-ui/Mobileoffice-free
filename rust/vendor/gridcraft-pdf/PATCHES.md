@@ -40,3 +40,20 @@ embedded face (`set_text_fonts` still takes the 12 text slots).
   none is given) instead of `GridCraft PDF` and `GridCraft`.
 - **Why:** AGENTS.md invariant 5: no engine names in the app, and PDF viewers show the producer.
 - **Status:** Local only; keep it when rebasing.
+
+## 5. Compact documents (`src/compact.rs`, new dependency `jpeg-encoder`)
+
+- **Problem:** Upstream writes streams as they are: the drawing of a page as plain text, and a
+  picture as runs of equal bytes, of which a photo has none. A sheet of 5,000 rows made a PDF of
+  8 MB, one of 60 photos 33 MB. The app's PDFs are made to be sent.
+- **Change:** `set_compact(true)` compresses the documents made after it: page contents of 4 KB and
+  more with Flate; pictures and their soft masks with Flate or as runs, whichever is shorter; a photo
+  as a JPEG (quality 90). A photo is told by what the JPEG saves: it takes less than a third of the
+  room, where one of letters or a chart takes more than half, or more than without loss (measured on
+  photos in colour and grey, letters of 9 to 24 pixels as drawn and scaled, gradients and charts). A
+  picture with a soft mask is never a JPEG: its edges would show. Pictures are packed when they are
+  drawn, so a document of many holds little.
+- **Off until it is called:** until then documents are as upstream writes them, and upstream's tests
+  run unchanged. `mo-grid` calls it with the fonts of patch 2.
+- `finish` hands pictures to `image_objs` (moved out of it, Clippy's complexity limit).
+- **Status:** To be offered upstream.

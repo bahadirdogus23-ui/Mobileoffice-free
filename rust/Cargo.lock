@@ -1031,13 +1031,13 @@ source = "git+https://github.com/storytold/deckcraft?rev=55e5ee56b4b2c64973b78fd
 [[package]]
 name = "deckcraft-pdf"
 version = "0.11.1"
-source = "git+https://github.com/storytold/deckcraft?rev=55e5ee56b4b2c64973b78fda4182a78f9766fa62#55e5ee56b4b2c64973b78fda4182a78f9766fa62"
 dependencies = [
  "craft-pdf",
  "deckcraft-fonts",
  "deckcraft-model",
  "deckcraft-render",
  "deckcraft-text",
+ "jpeg-encoder",
  "krilla",
  "kurbo",
  "log",
@@ -1571,6 +1571,8 @@ dependencies = [
 name = "gridcraft-pdf"
 version = "0.19.1"
 dependencies = [
+ "jpeg-decoder",
+ "jpeg-encoder",
  "miniz_oxide 0.8.9",
  "ttf-parser",
 ]
@@ -2362,6 +2364,8 @@ dependencies = [
  "cfb",
  "chardetng",
  "encoding_rs",
+ "jpeg-decoder",
+ "jpeg-encoder",
  "mail-parser",
  "mo-fuzz",
  "quick-xml 0.41.0",
@@ -2394,6 +2398,8 @@ dependencies = [
 name = "mo-ffi"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "jpeg-encoder",
  "mo-archive",
  "mo-cad",
  "mo-convert",
@@ -2407,6 +2413,7 @@ dependencies = [
  "thiserror 2.0.21",
  "uniffi",
  "zip 3.0.0",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -2483,8 +2490,6 @@ name = "mo-word"
 version = "0.1.0"
 dependencies = [
  "cfb",
- "jpeg-decoder",
- "jpeg-encoder",
  "kurbo",
  "mo-convert",
  "mo-fuzz",

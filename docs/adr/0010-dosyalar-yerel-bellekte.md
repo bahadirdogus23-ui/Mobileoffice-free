@@ -33,14 +33,20 @@ kendisi yerel bellekte çalışır ve bu sınıra takılmaz. PDF'ler zaten dosya
 5. **Resimler gerektiği boyutta açılır.** 12 megapiksellik bir fotoğraf açılınca 48 MB, 200
    megapiksellik 800 MB tutar. Slayt ve Word çizicileri resmi göründüğü boyuta en yakın boyutta açıp
    öyle saklar (`vendor/deckcraft-render`, `vendor/wordcraft-render`, `PATCHES.md`); çok büyük bir JPEG
-   baştan küçük çözülür. Word'den PDF'e, motorun yazamadığı kadar büyük fotoğrafın küçük kopyası girer
-   (`mo-word/src/photos.rs`); belgedeki fotoğrafa dokunulmaz. Excel'de resimler ekrana geldikçe,
+   baştan küçük çözülür. Excel'de resimler ekrana geldikçe,
    göründükleri boyutta okunur ve bir bütçe kadar tutulur (`SheetPictures.kt`); eskiden sayfadaki hepsi
    açılışta tam boyutta alınıyor, 60 fotoğraflı bir tablo 3 GB'a gidiyordu.
 6. **Belgeye eklenen fotoğraf önce hazırlanır** (`UprightPicture.kt`). Telefon dik çekilen fotoğrafı yan
    yatık saklayıp yanına dönüşünü yazar (EXIF); Office programları ve motorlar bu nota bakmaz. Fotoğraf
-   döndürülmüş, en çok 2560 piksel ve PNG, JPEG ya da GIF olarak eklenir. PDF'te pikseller olduğu gibi
-   kalır, sayfa döndürerek çizer; EXIF (konum dahil) PDF'e girmez.
+   döndürülmüş, en çok 2560 piksel ve PNG, JPEG ya da GIF olarak eklenir. "Resimden PDF"te pikseller
+   olduğu gibi kalır, sayfa döndürerek çizer; EXIF (konum dahil) PDF'e girmez.
+7. **Belgeden yapılan PDF'e fotoğrafın sayfada göründüğü kadarı girer.** PDF gönderilmek için yapılır;
+   12 megapiksellik fotoğraflar olduğu gibi girince 140 MB'lık bir rapor çıkıyordu. Word'de en az 220
+   dpi (Office'in baskı ayarı) kalan küçük kopya (`mo-word/src/photos.rs`, `mo-convert/src/photos.rs`),
+   Excel'de motorun kullandığı 150 dpi (`mo-grid/src/photos.rs`), sunumda slaydın çizildiği 200 dpi;
+   hepsi JPEG. Yazı, çizgi ve düz renkler kayıpsız kalır (`vendor/deckcraft-pdf`,
+   `vendor/gridcraft-pdf`, `PATCHES.md`). **Belgedeki fotoğrafa dokunulmaz:** kaydedilen dosyada
+   kişinin fotoğrafı bayt bayt aynıdır (`mo-ffi` `pdf_photos_tests`).
 
 ## Sonuçlar
 

@@ -26,7 +26,28 @@ impl Drop for Open {
     }
 }
 
+/// What [`keep_pictures`] was last asked to keep.
+static KEEP: AtomicUsize = AtomicUsize::new(512 << 20);
+
 /// At most `bytes` of decoded pictures are kept from now on (512 MB until this is called).
 pub fn keep_pictures(bytes: usize) {
+    KEEP.store(bytes, Ordering::SeqCst);
     deckcraft_render::set_picture_budget(bytes);
+}
+
+/// While this is held, only a few decoded pictures are kept. A PDF draws every slide once: photos
+/// kept for drawing it again took half a gigabyte beside a presentation of 160 MB.
+pub(crate) struct Few(());
+
+impl Few {
+    pub(crate) fn new() -> Few {
+        deckcraft_render::set_picture_budget(KEEP.load(Ordering::SeqCst).min(64 << 20));
+        Few(())
+    }
+}
+
+impl Drop for Few {
+    fn drop(&mut self) {
+        deckcraft_render::set_picture_budget(KEEP.load(Ordering::SeqCst));
+    }
 }

@@ -21,6 +21,8 @@ uniffi::setup_scaffolding!();
 mod brand_tests;
 mod bytes;
 mod lock;
+#[cfg(test)]
+mod pdf_photos_tests;
 mod search;
 mod templates;
 mod tiff;

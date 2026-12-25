@@ -1,0 +1,39 @@
+[package]
+name = "deckcraft-pdf"
+# DeckCraft's PDF writer at commit 55e5ee56b4b2c64973b78fda4182a78f9766fa62, which writes the photos
+# on a slide as JPEG (see PATCHES.md). Same version as upstream, so Cargo takes it in place of the
+# git crate.
+version = "0.11.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "DeckCraft PDF export (craft-pdf/Krilla): slides, notes pages and handouts with a selectable text layer, links and bookmarks"
+
+[dependencies]
+deckcraft-model = { git = "https://github.com/storytold/deckcraft", rev = "55e5ee56b4b2c64973b78fda4182a78f9766fa62" }
+deckcraft-fonts = { git = "https://github.com/storytold/deckcraft", rev = "55e5ee56b4b2c64973b78fda4182a78f9766fa62" }
+deckcraft-text = { git = "https://github.com/storytold/deckcraft", rev = "55e5ee56b4b2c64973b78fda4182a78f9766fa62" }
+deckcraft-render = { git = "https://github.com/storytold/deckcraft", rev = "55e5ee56b4b2c64973b78fda4182a78f9766fa62" }
+craft-pdf = { git = "https://github.com/storytold/craft-libs", rev = "92d392cff132eaf53e13afff77f38b5c11b73aa0", version = "=0.1.0", default-features = false, features = ["write", "write-simple-text"] }
+kurbo = { version = "0.13", features = ["serde"] }
+serde = { version = "1", features = ["derive", "rc"] }
+thiserror = "2"
+log = "0.4"
+jpeg-encoder = "0.7"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+krilla = { version = "=0.8.2", default-features = false, features = ["rayon"] }
+
+# No dev-dependencies: the tests run in the upstream workspace (PATCHES.md).
+
+# Upstream's workspace lints, which this copy no longer inherits.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+type_complexity = "allow"
+self_named_constructors = "allow"
+large_enum_variant = "allow"
+result_large_err = "allow"

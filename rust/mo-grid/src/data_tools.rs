@@ -11,7 +11,7 @@ use gridcraft_engine::model::{CfOperator, ErrorStyle, ValidationKind, Workbook};
 use gridcraft_engine::{DocState, Trust, display};
 
 use crate::turkish::{from_engine, to_engine, value_to_engine};
-use crate::{CellHit, GridDoc, GridError, collation_key, find_folded, fold_chars, locale, new_session, replace_folded, search_fold};
+use crate::{CellHit, GridDoc, GridError, collation_key, find_folded, fold_chars, locale, new_session, photos, replace_folded, search_fold};
 
 /// One level of a sort: a column of the sheet (0-based) and its order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -418,6 +418,7 @@ impl GridDoc {
             scratch.execute("pageLayout.margins", margins)?;
         }
         scratch.set_active_sheet(active)?;
+        photos::for_pdf(&mut scratch.session, (!all_sheets).then_some(active as usize));
         scratch.export_pdf(all_sheets, range, fit_to_page)
     }
 }

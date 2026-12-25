@@ -108,6 +108,7 @@ Uygulama çökerse bir sonraki açılışta **çökme raporu** penceresi çıkar
 | E14 | Telefonu **dik** tutarak bir fotoğraf çekin; bir slayta ve bir Word belgesine ekleyin, kaydedip bilgisayarda açın | Fotoğraf her yerde dik durur; dosya birkaç MB'tan fazla büyümez |
 | E15 | Sayfasında dört-altı fotoğraf olan bir Word belgesinde hızlıca kaydırın, o sayfaya yazı yazın | Takılmaz; fotoğraflar her seferinde yeniden belirmez |
 | E16 | **Resimden PDF** ile 20-30 dik fotoğraf seçin | Birkaç saniyede biter; önizlemeler ve sayfalar dik |
+| E17 | Bol fotoğraflı bir sunumu, bir Word raporunu ve bir Excel tablosunu **PDF olarak** paylaşın ya da kaydedin; PDF'i yakınlaştırarak bakın | PDF belgeden çok daha küçük, WhatsApp'ta çabuk gider; fotoğraflar net, yazılar keskin, fotoğrafların çevresinde çizgi yok |
 
 ## F. PDF
 

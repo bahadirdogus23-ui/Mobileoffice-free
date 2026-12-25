@@ -333,7 +333,7 @@ impl WordDoc {
         if is_udf_name(file_name) {
             return udf::write(self.doc(), self.udf_source.as_deref().map(Vec::as_slice)).map_err(WordError::Save);
         }
-        let for_pdf = if has_extension(file_name, "pdf") { photos::for_pdf(self.doc()) } else { None };
+        let for_pdf = if has_extension(file_name, "pdf") { photos::for_pdf(self.doc(), &self.layout) } else { None };
         let bytes = wordcraft_engine::io::save_bytes(file_name, for_pdf.as_ref().unwrap_or(self.doc())).map_err(WordError::Save)?;
         Ok(mo_convert::brand::rebrand(file_name, bytes))
     }

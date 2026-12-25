@@ -1,4 +1,7 @@
 [
+  {"at": "2026-12-25T17:01:30Z", "kind": "iyileştirme",
+   "tr": "Fotoğraflı sunum, Excel ve Word dosyalarından yapılan PDF'ler çok küçüldü: 150 MB tutan bir sunum PDF'i yaklaşık 25 MB oluyor, göndermesi kolaylaşıyor. Yazılar keskin kalıyor, belgenizdeki fotoğraflar değişmiyor.",
+   "en": "PDFs made from presentations, spreadsheets and Word documents with photos are far smaller: a presentation that made a PDF of 150 MB now makes one of about 25 MB, easier to send. Text stays sharp and the photos in your document do not change."},
   {"at": "2026-12-25T13:32:36Z", "kind": "düzeltme",
    "tr": "Çok fotoğraflı Excel dosyaları artık telefonun belleğini doldurup uygulamanın kapanmasına yol açmıyor. Fotoğraflar ekrana geldikçe açılıyor, uzun tablolarda gezinmek hızlandı.",
    "en": "Spreadsheets with many photos no longer fill the phone's memory and close the app. Photos open as they come onto the screen, and moving through long sheets is quicker."},
