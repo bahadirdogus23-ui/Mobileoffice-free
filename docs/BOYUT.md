@@ -271,3 +271,8 @@ PDF'ler için olduğu gibi kalır.
 55,03 MB'a çıkardı (+0,20 MB, +%0,4; x86-64, yayın ayarları). Karşılığı `vendor/deckcraft-render/PATCHES.md` ve
 `vendor/wordcraft-render/PATCHES.md`'deki ölçümlerde: fotoğraflı slaytlar iki kat, fotoğraflı Word sayfalarının yeniden
 çizimi yüz kattan fazla hızlı.
+
+Aynı gün PDF'lerin küçültülmesi (`vendor/deckcraft-pdf`, `vendor/gridcraft-pdf` bölüm 5, `mo-convert/src/photos.rs`)
+kitaplığı 55,03 MB'tan 55,15 MB'a çıkardı (+0,12 MB). JPEG yazan ve okuyan kodlar (`jpeg-encoder`, `jpeg-decoder`)
+zaten içindeydi. Karşılığında yapılan PDF'ler: 66 fotoğraflı slayt 151 → 24 MB, 63 fotoğraflı Word raporu 140 → 39 MB,
+60 fotoğraflı tablo 33 → 2,3 MB, 5.000 satırlık tablo 8,1 → 1,2 MB; fotoğraflı olanlar yaklaşık yarı sürede.
