@@ -264,3 +264,10 @@ and report package sizes"; CI ondalık MB yazar) iki derleme için:
 ([TASARIM-DILI.md](TASARIM-DILI.md)) arayüzü telefonun kendi yazı tipiyle, kitaplık başlıklarını serif ile
 yazdığından bu kopya kaldırıldı: APK yeniden ~0,6 MB küçüldü. Inter belge motorlarının içinde (`.so`) slaytlar ve
 PDF'ler için olduğu gibi kalır.
+
+## Resimleri göründükleri boyutta açmak (25 Aralık 2026)
+
+`jpeg-decoder` (çok büyük JPEG'i küçültülmüş çözmek için) ile slayt ve Word çizicilerinin yamaları kitaplığı 54,83 MB'tan
+55,03 MB'a çıkardı (+0,20 MB, +%0,4; x86-64, yayın ayarları). Karşılığı `vendor/deckcraft-render/PATCHES.md` ve
+`vendor/wordcraft-render/PATCHES.md`'deki ölçümlerde: fotoğraflı slaytlar iki kat, fotoğraflı Word sayfalarının yeniden
+çizimi yüz kattan fazla hızlı.

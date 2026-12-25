@@ -136,8 +136,10 @@ internal fun SheetGrid(
     cellEditor: (@Composable (Modifier) -> Unit)? = null,
     /** Grows when the selected cell must be scrolled into view (a search result). */
     reveal: Int = 0,
-    /** The sheet's pictures and charts, each with its bitmap once ready (null while it is being made). */
-    charts: List<Pair<org.mobileofficefree.engine.SheetChartBox, android.graphics.Bitmap?>> = emptyList(),
+    /** The sheet's pictures and charts, in the order they lie over each other. */
+    charts: List<org.mobileofficefree.engine.SheetChartBox> = emptyList(),
+    /** One of [charts] as a picture, asked for as it is drawn so many pixels long; null while it is being made. */
+    chartImage: (org.mobileofficefree.engine.SheetChartBox, Int) -> android.graphics.Bitmap? = { _, _ -> null },
     /** Cells with a note or comment, as row × 16384 + column: marked with Excel's red corner. */
     noteCells: Set<Long> = emptySet(),
     /** A column ([col] ≥ 0) or row dragged to a new size (the axes' unit) from its header's edge. */
@@ -570,7 +572,7 @@ internal fun SheetGrid(
                     val frozenH = rowAxis.start(fr) * k
                     fun sx(c: Int) = if (c < fc) rowHeader + columnAxis.start(c) * k else rowHeader + frozenW + (columnAxis.start(c) - columnAxis.start(fc)) * k - offsetX
                     fun sy(r: Int) = if (r < fr) colHeader + rowAxis.start(r) * k else colHeader + frozenH + (rowAxis.start(r) - rowAxis.start(fr)) * k - offsetY
-                    val chart = chartsNow.lastOrNull { (box, _) ->
+                    val chart = chartsNow.lastOrNull { box ->
                         // Charts only: pictures have no menu yet. A chart's picture slot is made by chartPicture.
                         box.isChart && run {
                             val x = sx(box.col.toInt()) + box.dx * k
@@ -579,7 +581,7 @@ internal fun SheetGrid(
                         }
                     }
                     if (chart != null && p.x > rowHeader && p.y > colHeader) {
-                        chartTap(chart.first.index.toInt())
+                        chartTap(chart.index.toInt())
                         return@detectTapGestures
                     }
                     // A tap on the sheet gives the grid a hardware keyboard's keys again.
@@ -969,12 +971,13 @@ internal fun SheetGrid(
 
         // Pictures and charts, floating over the cells at their anchors, as Excel places them.
         if (charts.isNotEmpty()) clipRect(rowHeader, colHeader, size.width, size.height) {
-            for ((box, pic) in charts) {
+            for (box in charts) {
                 val x = xOf(box.col.toInt()) + box.dx * k
                 val y = yOf(box.row.toInt()) + box.dy * k
                 val w = box.width * k
                 val h = box.height * k
                 if (x > size.width || y > size.height || x + w < rowHeader || y + h < colHeader) continue
+                val pic = chartImage(box, maxOf(w, h).roundToInt())
                 if (pic != null) {
                     drawImage(
                         pic.asImageBitmap(),

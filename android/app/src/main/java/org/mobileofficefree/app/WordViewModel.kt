@@ -212,13 +212,23 @@ class WordViewModel(app: Application) : PagedViewModel(app, DocumentKind.WORD) {
         command("edit.paste", params.toString())
     }
 
-    /** A picture from [uri] at the caret, [WIDTH_PT] wide at most (it keeps its proportions). */
+    /** The picture at [uri] at the caret (made ready by [documentPicture]), its own size but no larger than fits on a page. */
     fun insertPicture(uri: Uri) {
         val app = getApplication<Application>()
-        perform(changes = true) { d ->
-            val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("no data")
-            val data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-            d.execute("insert.picture", JSONObject().put("data", data).put("width", PICTURE_WIDTH_PT).toString())
+        val d = doc ?: return
+        viewModelScope.launch {
+            // Read and made smaller before the engine is asked: the pages can be used meanwhile.
+            val picture = withContext(Dispatchers.IO) { runCatching { documentPicture(app, uri) } }
+            if (doc !== d) return@launch
+            val ready = picture.getOrNull()
+            if (ready == null) {
+                tell(pictureProblem(app, picture.exceptionOrNull()))
+                return@launch
+            }
+            perform(changes = true) {
+                val data = android.util.Base64.encodeToString(ready.bytes, android.util.Base64.NO_WRAP)
+                it.execute("insert.picture", JSONObject().put("data", data).put("width", pictureWidth(ready.width, ready.height)).toString())
+            }
         }
     }
 
@@ -574,8 +584,12 @@ private fun saveLossText(loss: WordLoss): Int = when (loss) {
     WordLoss.OTHER_FORMAT, WordLoss.WEB_CONTENT, WordLoss.OTHER -> R.string.save_loss_other
 }
 
-/** Pictures go in this wide (points) at most: a little under an A4 page's text width. */
+/** Pictures go in this wide and this high (points) at most: a little under what an A4 page has room for. */
 private const val PICTURE_WIDTH_PT = 400.0
+private const val PICTURE_HEIGHT_PT = 560.0
+
+/** How wide (points) a picture of [width] × [height] pixels goes in: its own size, 96 pixels an inch as Word has it, unless a page has no room for that. */
+internal fun pictureWidth(width: Int, height: Int): Double = minOf(width * 0.75, PICTURE_WIDTH_PT, PICTURE_HEIGHT_PT * width / height)
 
 /** Scrolled down less than this (points), the first page counts as being at the document's start. */
 private const val TOP_OF_DOCUMENT_PT = 40f

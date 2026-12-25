@@ -214,6 +214,12 @@
 #     typed: the field over the cell must wrap to stay on the screen, also after the sheet is
 #     panned sideways (FAIL if it is one line high: the cursor at its end cannot be reached).
 #     Nothing is entered or saved.
+#   - photo (last): mo-feat-deck.pptx (a copy of the save pass's three slides), "Edit", the slide
+#     bar's "Picture" and mo-feat-photo.jpg in the system's file picker: a photo of a phone held
+#     upright, 4000 x 3000 pixels lying on their side with an EXIF note to turn them. Its red
+#     quarter must be above and left of its blue one on the screen, and in the saved, pulled file
+#     the picture must be a JPEG higher than wide in a frame higher than wide (FAIL otherwise: the
+#     photo lies on its side). A picker that does not list the photo is a SKIP.
 # Upward drags and sideways swipes only (a downward swipe from the top opens the shade); the
 # keyboard is closed only with hide_keyboard. A step that does not happen prints the labels on
 # screen, the window in front, the keyboard and `logcat -d` for the app's tags into the job log
@@ -816,8 +822,9 @@ open_document() {
     if [ "$outcome" = FAIL ]; then clear_crash_report; fi
 }
 
-# colour_pixels PNG: "RED BLUE", the number of pure red and pure blue pixels in a screenshot
-# (8-bit RGB or RGBA, not interlaced, as screencap writes it); status 1 if it cannot be read.
+# colour_pixels PNG: "RED BLUE RED_X RED_Y BLUE_X BLUE_Y", the number of pure red and pure blue
+# pixels in a screenshot (8-bit RGB or RGBA, not interlaced, as screencap writes it) and the middle
+# of each colour (0 0 for none); status 1 if it cannot be read.
 colour_pixels() {
     python3 - "$1" << 'PY'
 import struct, sys, zlib
@@ -841,7 +848,8 @@ except Exception:
 stride = width * bpp
 prev = bytearray(stride)
 red = blue = i = 0
-for _ in range(height):
+places = [0, 0, 0, 0]
+for y in range(height):
     f, line = raw[i], bytearray(raw[i + 1:i + 1 + stride])
     i += 1 + stride
     if f:
@@ -863,10 +871,14 @@ for _ in range(height):
         r, g, bl = line[x], line[x + 1], line[x + 2]
         if r > 190 and g < 70 and bl < 70:
             red += 1
+            places[0] += x // bpp
+            places[1] += y
         elif bl > 190 and r < 70 and g < 70:
             blue += 1
+            places[2] += x // bpp
+            places[3] += y
     prev = line
-print(red, blue)
+print(red, blue, *(total // max(count, 1) for total, count in zip(places, (red, red, blue, blue))))
 PY
 }
 
@@ -882,7 +894,7 @@ check_pdf_letters() {
         record "$step" SKIP "the screenshot $1.png could not be read"
         return
     fi
-    read -r red blue <<< "$counts"
+    read -r red blue _ <<< "$counts"
     if [ "$blue" -lt 500 ]; then
         record "$step" SKIP "the control letters are not in $1.png ($blue blue pixels): the page was not drawn"
     elif [ $((red * 3)) -lt "$blue" ]; then
@@ -3590,6 +3602,12 @@ FEAT_DEVICE_DIR=/sdcard/Documents
 FEAT_URI_BASE=content://$PKG.files/storage/Documents
 FEAT_SEARCH_FILE=mo-feat-search.docx
 FEAT_PLAN_FILE=mo-feat-plan.pdf
+FEAT_PHOTO_FILE=mo-feat-photo.jpg
+# The presentation the photo goes into: a copy of the save pass's clean .pptx.
+FEAT_DECK_FILE=mo-feat-deck.pptx
+FEAT_DECK_SOURCE=mo-save-pptx.pptx
+# The slide bar's "Picture" (slide_add_picture).
+PICTURE_LABELS=("Picture" "Resim")
 # The made-up word in mo-feat-search.docx (scripts/make_smoke_samples.py, FEATURE_WORD) and what
 # is typed: its Turkish search form (ContentSearch folds Ş→s, İ→i, Ü→u), as `input text` sends it.
 FEAT_WORD="ŞİRKETLÜK"
@@ -3645,6 +3663,7 @@ SHARE_XLSX_FILE=mo-feat-share.xlsx
 SHARE_XLSX_SOURCE=mo-save-xlsx.xlsx
 DOCX_MIME=application/vnd.openxmlformats-officedocument.wordprocessingml.document
 XLSX_MIME=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+PPTX_MIME=application/vnd.openxmlformats-officedocument.presentationml.presentation
 # A share copy's address: the app's provider (ArchiveFiles.authority) and the cache path "share"
 # (res/xml/file_paths.xml), one folder per share ("<ms>-<n>", ShareCopies.folderName).
 SHARE_URI_RE="content://$PKG_RE\.files/share/[0-9]+-[0-9]+/"
@@ -4586,6 +4605,87 @@ feat_cell_long() {
     feat_set OK "F2, ${#LONG_CELL_TEXT} characters: the field over the cell wraps ($low dp high) and is still at $box after panning"
 }
 
+# Step photo: a photo of a phone held upright put on a slide. Phones store it lying on its side with
+# a note of how to turn it (EXIF orientation), which neither Office programs nor the engine read, so
+# the app must turn it itself. The picker lists the photo in "Recent" or in the folder it opens on.
+feat_photo() {
+    local step=$1 xml="$OUT/$1.window.xml" picker="" deadline old at="" counts red blue rx ry bx by found
+    local S_COPY="$OUT/$1.saved.pptx"
+    if [ ! -s "$FEAT_SAMPLES/$FEAT_PHOTO_FILE" ] || [ ! -s "$SAMPLES/$FEAT_DECK_SOURCE" ]; then
+        feat_set SKIP "no $FEAT_PHOTO_FILE in $FEAT_SAMPLES or no $FEAT_DECK_SOURCE in $SAMPLES"
+        return 0
+    fi
+    old=$(hash_of "$SAMPLES/$FEAT_DECK_SOURCE")
+    feat_open "$step" "$FEAT_DECK_FILE" "$PPTX_MIME" || return 0
+    tap_label "$step" center-exact "${EDIT_LABELS[@]}" || { feat_set SKIP "no \"${EDIT_LABELS[0]}\" on the slides screen"; return 0; }
+    wait_label "$step" 10 exact "${PICTURE_LABELS[@]}" || { feat_set SKIP "no \"${PICTURE_LABELS[0]}\" in the slide bar after \"${EDIT_LABELS[0]}\""; return 0; }
+    tap_label "$step" center-exact "${PICTURE_LABELS[@]}" || true
+    deadline=$(($(date +%s) + 10))
+    while [ -z "$picker" ] && [ "$(date +%s)" -lt "$deadline" ]; do
+        sleep 1
+        picker=$(picker_package)
+    done
+    [ -n "$picker" ] || { feat_set SKIP "\"${PICTURE_LABELS[0]}\" did not bring up the system's file picker within 10 s"; return 0; }
+    # The picker reads the thumbnails first; a grid names each picture under it.
+    if ! wait_label "$step-picker" 20 contains "${FEAT_PHOTO_FILE%.*}"; then
+        screenshot "$step-picker"
+        feat_set SKIP "the file picker ($picker) did not list $FEAT_PHOTO_FILE within 20 s (it shows: $(ui_labels "$OUT/$step-picker.window.xml"))"
+        close_picker
+        return 0
+    fi
+    at=$(ui_query "$OUT/$step-picker.window.xml" center "${FEAT_PHOTO_FILE%.*}")
+    tap_at "$at"
+    if ! wait_label "$step" 30 enabled "${SAVE_LABELS[@]}"; then
+        feat_set WARN "$FEAT_PHOTO_FILE picked, but no enabled \"${SAVE_LABELS[0]}\" within 30 s: the photo was not added"
+        return 0
+    fi
+    # Drawn on the slide in the middle of the screen's upper part.
+    sleep 3
+    screenshot "$step-slide"
+    counts=$(colour_pixels "$OUT/$step-slide.png" || echo "0 0 0 0 0 0")
+    read -r red blue rx ry bx by <<< "$counts"
+    if [ "$red" -lt 500 ] || [ "$blue" -lt 500 ]; then
+        feat_set WARN "the photo is not on the slide shown ($red red and $blue blue pixels; see $step-slide.png)"
+        return 0
+    fi
+    if [ "$rx" -ge "$bx" ] || [ "$ry" -ge "$by" ]; then
+        feat_set FAIL "the photo does not stand upright: its red quarter is at $rx,$ry and its blue one at $bx,$by (see $step-slide.png)"
+        return 0
+    fi
+    tap_label "$step" center-enabled "${SAVE_LABELS[@]}" || true
+    if ! DEVICE_DIR=$FEAT_DEVICE_DIR wait_written "$FEAT_DECK_FILE" "$old" 20; then
+        feat_set WARN "the photo stands upright on the slide, but $FEAT_DECK_FILE was not written within 20 s of \"${SAVE_LABELS[0]}\""
+        return 0
+    fi
+    if found=$(python3 - "$SAMPLES/$FEAT_DECK_SOURCE" "$S_COPY" << 'PY'
+import re
+import struct
+import sys
+import zipfile
+
+old, new = (zipfile.ZipFile(p) for p in sys.argv[1:3])
+before = {old.read(n) for n in old.namelist() if n.startswith("ppt/media/")}
+added = [n for n in new.namelist() if n.startswith("ppt/media/") and new.read(n) not in before]
+if len(added) != 1 or not new.read(added[0]).startswith(b"\xff\xd8"):
+    print(f"{len(added)} new pictures ({', '.join(added)}), not one JPEG")
+    sys.exit(1)
+data, at, size = new.read(added[0]), 2, None
+while size is None and at + 9 < len(data) and data[at] == 0xFF:
+    if 0xC0 <= data[at + 1] <= 0xC2:
+        size = struct.unpack(">HH", data[at + 5:at + 9])[::-1]
+    at += 2 + struct.unpack(">H", data[at + 2:at + 4])[0]
+slide = new.read("ppt/slides/slide1.xml").decode("utf-8")
+frames = [tuple(map(int, m)) for m in re.findall(r'<p:pic>.*?<a:ext cx="(\d+)" cy="(\d+)"', slide, re.S)]
+print(f"saved as {added[0]}, {size[0]} x {size[1]} pixels, {len(data) // 1024} KB, in a frame of {frames[-1][0] // 12700} x {frames[-1][1] // 12700} pt" if size and frames else f"no size ({size}) or frame ({frames})")
+sys.exit(0 if size and frames and size[1] > size[0] and frames[-1][1] > frames[-1][0] else 1)
+PY
+    ); then
+        feat_set OK "$FEAT_PHOTO_FILE picked in $picker stands upright on the slide (red at $rx,$ry, blue at $bx,$by); $found"
+    else
+        feat_set FAIL "the photo stands upright on the slide, but the saved file does not have it so: $found"
+    fi
+}
+
 # Deletes what the pass put in shared storage (its samples, the petition and the workbook it made)
 # and MediaStore's rows for them, so the store screenshots' home list does not show them.
 features_cleanup() {
@@ -4612,7 +4712,7 @@ features_pass() {
     shots_forget_samples
     features_cleanup
     sh_adb mkdir -p "$FEAT_DEVICE_DIR" || true
-    for name in "$FEAT_SEARCH_FILE" "$FEAT_PLAN_FILE"; do
+    for name in "$FEAT_SEARCH_FILE" "$FEAT_PLAN_FILE" "$FEAT_PHOTO_FILE"; do
         if [ -s "$FEAT_SAMPLES/$name" ]; then
             timeout 60 adb push "$FEAT_SAMPLES/$name" "$FEAT_DEVICE_DIR/$name" > /dev/null 2>&1 < /dev/null ||
                 log "new features: could not push $name"
@@ -4621,6 +4721,10 @@ features_pass() {
     if [ -s "$SAMPLES/$SHARE_XLSX_SOURCE" ]; then
         timeout 60 adb push "$SAMPLES/$SHARE_XLSX_SOURCE" "$FEAT_DEVICE_DIR/$SHARE_XLSX_FILE" > /dev/null 2>&1 < /dev/null ||
             log "new features: could not push $SHARE_XLSX_FILE"
+    fi
+    if [ -s "$SAMPLES/$FEAT_DECK_SOURCE" ]; then
+        timeout 60 adb push "$SAMPLES/$FEAT_DECK_SOURCE" "$FEAT_DEVICE_DIR/$FEAT_DECK_FILE" > /dev/null 2>&1 < /dev/null ||
+            log "new features: could not push $FEAT_DECK_FILE"
     fi
     log "new features: $(sh_adb "ls $FEAT_DEVICE_DIR" 2> /dev/null | tr -d '\r' | grep -c mo-feat- || true) files in $FEAT_DEVICE_DIR"
     feat_step search feat_search
@@ -4633,6 +4737,7 @@ features_pass() {
     feat_step template feat_template
     feat_step pdf-measure feat_measure
     feat_step xlsx-export feat_xlsx
+    feat_step photo feat_photo
     sh_adb am force-stop "$PKG" || true
 }
 

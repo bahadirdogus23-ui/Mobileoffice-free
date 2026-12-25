@@ -818,17 +818,18 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
         const val ACCESSIBLE_CHARS = 12_000
         /** After an edit, a page's text is read again only once typing has paused this long. */
         const val ACCESSIBLE_SETTLE_MS = 700L
-
-        /**
-         * A 24th of the phone's RAM, between 48 and 256 MB: on an 11 GB phone a twelfth (384 MB)
-         * pushed the app to 470 MB while scrolling a long PDF, more than reading needs.
-         */
-        fun cacheBytes(app: Application): Int {
-            val am = app.getSystemService(android.app.ActivityManager::class.java)
-            val ram = android.app.ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }.totalMem
-            return (ram / 24).coerceIn(48L shl 20, 256L shl 20).toInt()
-        }
     }
+}
+
+/**
+ * Memory for pictures to draw again (pages, slides, the photos on a sheet): a 24th of the phone's
+ * RAM, between 48 and 256 MB. On an 11 GB phone a twelfth (384 MB) pushed the app to 470 MB while
+ * scrolling a long PDF, more than reading needs.
+ */
+internal fun cacheBytes(app: Application): Int {
+    val am = app.getSystemService(android.app.ActivityManager::class.java)
+    val ram = android.app.ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }.totalMem
+    return (ram / 24).coerceIn(48L shl 20, 256L shl 20).toInt()
 }
 
 internal fun sizeLabel(bytes: Long) = if (bytes < 0) "?" else "%.1f MB".format(java.util.Locale.ROOT, bytes / (1024.0 * 1024.0))

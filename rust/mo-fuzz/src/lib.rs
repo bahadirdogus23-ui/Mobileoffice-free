@@ -288,6 +288,63 @@ pub fn crc32(data: &[u8]) -> u32 {
     !data.iter().fold(!0u32, |c, &b| table[((c ^ u32::from(b)) & 0xFF) as usize] ^ (c >> 8))
 }
 
+/// A grey photo of `w` × `h` pixels, light on its left half and dark on its right: a JPEG whose
+/// blocks of 8 × 8 pixels are each of one shade, so 200 megapixels take a megabyte.
+pub fn photo(w: u16, h: u16) -> Vec<u8> {
+    let [[wh, wl], [hh, hl]] = [w.to_be_bytes(), h.to_be_bytes()];
+    let mut out = vec![0xFF, 0xD8];
+    for (marker, data) in [
+        // Shades in steps of 8 (that is one, for a block's mean), one component.
+        (0xDB, [vec![0], vec![8; 64]].concat()),
+        (0xC0, vec![8, hh, hl, wh, wl, 1, 1, 0x11, 0]),
+        // Codes for a shade that stays (0), and for changes of 7 (10) and 8 bits (110); then only "nothing more in this block" (0).
+        (0xC4, [vec![0x00, 1, 1, 1], vec![0; 13], vec![0, 7, 8]].concat()),
+        (0xC4, [vec![0x10, 1], vec![0; 15], vec![0]].concat()),
+        (0xDA, vec![1, 1, 0, 0, 63, 0]),
+    ] {
+        out.extend([0xFF, marker]);
+        out.extend((data.len() as u16 + 2).to_be_bytes());
+        out.extend(data);
+    }
+    let (mut held, mut count, mut shade) = (0u32, 0, 0i32);
+    let mut put = |bits: u32, n: u32| {
+        (held, count) = (held << n | bits, count + n);
+        while count >= 8 {
+            count -= 8;
+            let byte = (held >> count) as u8;
+            out.push(byte);
+            if byte == 0xFF {
+                out.push(0);
+            }
+            held &= (1 << count) - 1;
+        }
+    };
+    let across = w.div_ceil(8);
+    for _ in 0..h.div_ceil(8) {
+        for x in 0..across {
+            let next = if x < across / 2 { 120 } else { -120 };
+            match next - shade {
+                0 => put(0b0, 1),
+                120 => put(0b10 << 7 | 120, 9),
+                240 => put(0b110 << 8 | 240, 11),
+                _ => put(0b110 << 8 | 15, 11),
+            }
+            put(0, 1);
+            shade = next;
+        }
+    }
+    put(0x7F, 7);
+    out.extend([0xFF, 0xD9]);
+    out
+}
+
+/// Memory of this process now and at its most, in MB (zeros where /proc doesn't tell).
+pub fn memory() -> (u64, u64) {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let of = |name: &str| status.lines().find_map(|l| l.strip_prefix(name)?.split_whitespace().next()?.parse::<u64>().ok()).unwrap_or(0) / 1024;
+    (of("VmRSS:"), of("VmHWM:"))
+}
+
 /// A zip holding `entries` uncompressed (any names, duplicates included).
 pub fn stored_zip(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut out = Vec::new();

@@ -1,11 +1,9 @@
 package org.mobileofficefree.app
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.media.ExifInterface
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -137,17 +135,32 @@ private fun ScanDialog(onClose: () -> Unit, onOpen: (Uri) -> Unit) {
         }
     }
 
+    // Reading a photo and looking for the paper in it takes a moment, many photos many: not on the screen's thread.
+    var adding by remember { mutableIntStateOf(0) }
+    val add: (List<() -> File>) -> Unit = { photos ->
+        adding++
+        scope.launch {
+            val first = pages.size
+            var unread = 0
+            for (photo in photos) {
+                val page = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val file = photo()
+                        newPage(file) ?: null.also { file.delete() }
+                    }.getOrNull()
+                }
+                if (page == null) unread++ else pages += page
+                // The first of them stays shown while the others join it.
+                if (page != null && pages.size == first + 1) current = first
+            }
+            adding--
+            if (unread > 0) Toast.makeText(context, resources.getQuantityString(R.plurals.scan_unread, unread, unread), Toast.LENGTH_LONG).show()
+        }
+    }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val file = shot
         shot = null
-        if (ok && file != null && file.length() > 0) {
-            newPage(file)?.let {
-                pages += it
-                current = pages.lastIndex
-            }
-        } else {
-            file?.delete()
-        }
+        if (ok && file != null && file.length() > 0) add(listOf({ file })) else file?.delete()
     }
     val takePhoto: () -> Unit = {
         val file = File(dir, "sayfa-${System.nanoTime()}.jpg")
@@ -158,14 +171,17 @@ private fun ScanDialog(onClose: () -> Unit, onOpen: (Uri) -> Unit) {
         }
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        for (uri in uris) {
-            val file = File(dir, "sayfa-${System.nanoTime()}.jpg")
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } }
-            }
-            newPage(file)?.let { pages += it } ?: file.delete()
+        if (uris.isNotEmpty()) {
+            add(
+                uris.map { uri ->
+                    {
+                        File(dir, "sayfa-${System.nanoTime()}.jpg").also { file ->
+                            context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: error("no data")
+                        }
+                    }
+                },
+            )
         }
-        if (pages.isNotEmpty()) current = pages.lastIndex
     }
     val save = rememberLauncherForActivityResult(CreateFile()) { dest ->
         if (dest == null) return@rememberLauncherForActivityResult
@@ -175,7 +191,7 @@ private fun ScanDialog(onClose: () -> Unit, onOpen: (Uri) -> Unit) {
             val result = withContext(Dispatchers.Default) {
                 runCatching {
                     writePicturesPdf(context.contentResolver, dest, all.indices.map { "sayfa-${it + 1}.jpg" }, fitA4 = true) { finished(all[it]).wholeFile() }
-                }
+                }.onFailure { discardEmpty(context, dest) }
             }
             working = false
             result.fold(
@@ -204,10 +220,10 @@ private fun ScanDialog(onClose: () -> Unit, onOpen: (Uri) -> Unit) {
                             val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(Date())
                             save.launch(CreateFile.Request("Tarama-$stamp.pdf", "application/pdf"))
                         },
-                        enabled = pages.isNotEmpty() && !working,
+                        enabled = pages.isNotEmpty() && !working && adding == 0,
                     ) { Text(stringResource(R.string.scan_make_pdf)) }
                 }
-                if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (working || adding > 0) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                     val page = pages.getOrNull(current)
                     if (page == null) {
@@ -366,29 +382,7 @@ private fun rotated(bmp: Bitmap, turns: Int): Bitmap =
     if (turns % 4 == 0) bmp else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(90f * turns) }, true)
 
 /** The photo at [file] upright (its camera orientation applied), at most [maxSide] pixels long. */
-private fun load(file: File, maxSide: Int): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
-    val bmp = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-    val degrees = runCatching {
-        when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> 0f
-        }
-    }.getOrDefault(0f)
-    val upright = if (degrees == 0f) bmp else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(degrees) }, true)
-    if (upright !== bmp) bmp.recycle()
-    val k = maxSide / maxOf(upright.width, upright.height).toFloat()
-    if (k >= 1f) return upright
-    val scaled = Bitmap.createScaledBitmap(upright, (upright.width * k).toInt().coerceAtLeast(1), (upright.height * k).toInt().coerceAtLeast(1), true)
-    if (scaled !== upright) upright.recycle()
-    return scaled
-}
+private fun load(file: File, maxSide: Int): Bitmap? = uprightPicture(maxSide) { file.inputStream() }
 
 private fun preview(file: File): Bitmap? = load(file, PREVIEW_SIDE)
 

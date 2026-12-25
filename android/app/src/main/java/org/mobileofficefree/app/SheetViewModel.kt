@@ -1084,37 +1084,15 @@ class SheetViewModel(app: Application) : AndroidViewModel(app) {
         return null
     }
 
-    /** Pictures decoded so far, by (sheet, picture index). */
-    private val sheetPictures = mutableStateMapOf<Pair<Int, Int>, android.graphics.Bitmap>()
-    private val picturesAsked = mutableSetOf<Pair<Int, Int>>()
-
-    /** Picture [index] of [sheet] decoded (at most 2048 pixels on its long side), or null while it is. */
-    fun sheetPicture(sheet: Int, index: Int): android.graphics.Bitmap? {
-        val key = sheet to index
-        sheetPictures[key]?.let { return it }
-        if (!picturesAsked.add(key)) return null
-        val d = doc ?: return null
-        viewModelScope.launch {
-            val bmp = withContext(engine) {
-                runCatching {
-                    val bytes = d.pictureBytes(sheet.toUInt(), index.toUInt())
-                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 2048) sample *= 2
-                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
-                }.getOrNull()
-            }
-            if (bmp != null) sheetPictures[key] = bmp
-        }
-        return null
+    private val pictures = SheetPictures(viewModelScope, cacheBytes(app)) { sheet, index ->
+        doc?.let { d -> withContext(engine) { d.pictureBytes(sheet.toUInt(), index.toUInt()) } }
     }
 
-    /** Pictures to be decoded again (another document, or sheets added or removed). */
-    private fun forgetPictures() {
-        sheetPictures.clear()
-        picturesAsked.clear()
-    }
+    /** Picture [index] of [sheet], being drawn [long] pixels long, or null while it is read. */
+    fun sheetPicture(sheet: Int, index: Int, long: Int): android.graphics.Bitmap? = pictures.picture(sheet, index, long)
+
+    /** Pictures to be read again (another document, or sheets added or removed). */
+    private fun forgetPictures() = pictures.clear()
 
     /** Charts to be drawn again (after an edit, the data under them may differ). */
     private fun forgetCharts() {

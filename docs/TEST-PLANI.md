@@ -86,6 +86,7 @@ Uygulama çökerse bir sonraki açılışta **çökme raporu** penceresi çıkar
 | D15 | **Sayfa ▾ → Üst satırı dondur** | Kaydırınca ilk satır sabit kalır |
 | D16 | **Kaydet** (XLSX'te) ve bilgisayardaki Excel'de açın | Formüller İngilizce standart (`SUM`), Excel'de düzgün açılır |
 | D17 | **PDF** (sayfa yapısı, yatay, yazdırma alanı) | Türkçe harfler doğru, ayarlar uygulanmış |
+| D18 | İçinde 20'den çok fotoğraf olan bir XLSX açıp en alta kadar kaydırın | Fotoğraflar ekrana geldikçe açılır; uygulama yavaşlamaz, kapanmaz |
 
 ## E. PowerPoint
 
@@ -104,6 +105,9 @@ Uygulama çökerse bir sonraki açılışta **çökme raporu** penceresi çıkar
 | E11 | **⋮ → Parola koy…** (iki kez yazılır) → **Kaydet**; sonra **⋮ → Parolayı kaldır…** → **Kaydet** | İlkinde dosya parola sorar, ikincisinde sormaz |
 | E12 | 100 MB'tan büyük, bol fotoğraflı bir sunum açın, sonuna kadar kaydırın | Açılır, bütün slaytlar çizilir, uygulama kapanmaz |
 | E13 | Aynı sunuma metin kutusu ekleyip **Kaydet**, kapatıp yeniden açın | "Kaydedildi" görünür; kutu ve bütün slaytlar yerinde |
+| E14 | Telefonu **dik** tutarak bir fotoğraf çekin; bir slayta ve bir Word belgesine ekleyin, kaydedip bilgisayarda açın | Fotoğraf her yerde dik durur; dosya birkaç MB'tan fazla büyümez |
+| E15 | Sayfasında dört-altı fotoğraf olan bir Word belgesinde hızlıca kaydırın, o sayfaya yazı yazın | Takılmaz; fotoğraflar her seferinde yeniden belirmez |
+| E16 | **Resimden PDF** ile 20-30 dik fotoğraf seçin | Birkaç saniyede biter; önizlemeler ve sayfalar dik |
 
 ## F. PDF
 

@@ -1,0 +1,38 @@
+[package]
+name = "wordcraft-render"
+# WordCraft's renderer at commit c4fafc215490a0186ee750454b1ce73a9823daed, which opens and keeps a
+# picture at the size it is drawn at (see PATCHES.md). Same version as upstream, so Cargo takes it
+# in place of the git crate.
+version = "0.11.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "WordCraft rasteriser: pages and thumbnails from the layout display list (vello_cpu), PNG/JPEG export"
+
+[dependencies]
+wordcraft-geom = { git = "https://github.com/storytold/wordcraft", rev = "c4fafc215490a0186ee750454b1ce73a9823daed", features = ["image"] }
+wordcraft-doc = { git = "https://github.com/storytold/wordcraft", rev = "c4fafc215490a0186ee750454b1ce73a9823daed" }
+wordcraft-fonts = { git = "https://github.com/storytold/wordcraft", rev = "c4fafc215490a0186ee750454b1ce73a9823daed" }
+wordcraft-layout = { git = "https://github.com/storytold/wordcraft", rev = "c4fafc215490a0186ee750454b1ce73a9823daed" }
+wordcraft-metafile = { git = "https://github.com/storytold/wordcraft", rev = "c4fafc215490a0186ee750454b1ce73a9823daed" }
+vello_cpu = "0.2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }
+# Decodes a JPEG at a half, a quarter or an eighth of its size.
+jpeg-decoder = { version = "0.3", default-features = false }
+log = "0.4"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+vello_cpu = { version = "0.2", features = ["multithreading"] }
+
+# No dev-dependencies: the tests run in the upstream workspace (PATCHES.md).
+
+# Upstream's workspace lints, which this copy no longer inherits.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+cognitive_complexity = "deny"
+wildcard_imports = "deny"
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "deny"
+type_complexity = "allow"

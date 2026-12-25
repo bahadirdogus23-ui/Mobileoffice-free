@@ -921,11 +921,63 @@ def make_feature_plan_pdf(path):
     write_pdf(path, objects)
 
 
+def make_feature_photo(path, width=3000, height=4000):
+    """A photo of a phone held upright: `width` x `height` pixels as it is seen, its top left
+    quarter red and its bottom right one blue on light grey. It is stored as phones store it, lying
+    on its side with an EXIF note (orientation 6: turn it a quarter clockwise). A baseline JPEG
+    whose blocks of 8 x 8 pixels are each of one colour; every row of blocks is an entropy-coded
+    segment of its own (a restart interval), so equal rows are the same bytes."""
+    red, blue, grey = ((r * 0.299 + g * 0.587 + b * 0.114,) + (128 + (-0.1687 * r - 0.3313 * g + b / 2), 128 + (r / 2 - 0.4187 * g - 0.0813 * b))
+                       for r, g, b in ((254, 0, 0), (0, 0, 254), (232, 232, 232)))
+    # Code lengths of the changes in shade, by the number of bits a change takes (0 to 8).
+    codes = {0: (0b00, 2), 1: (0b010, 3), 2: (0b011, 3), 3: (0b100, 3), 4: (0b101, 3), 5: (0b110, 3), 6: (0b1110, 4), 7: (0b11110, 5), 8: (0b111110, 6)}
+    across, down = height // 8, width // 8
+
+    def row(colours):
+        bits, last = [], [0, 0, 0]
+        for colour in colours:
+            for c in range(3):
+                shade = max(-127, min(127, round(colour[c]) - 128))
+                change, last[c] = shade - last[c], shade
+                size = abs(change).bit_length()
+                code, length = codes[size]
+                bits.append(f"{code:0{length}b}")
+                if size:
+                    bits.append(f"{change if change > 0 else change + (1 << size) - 1:0{size}b}")
+                bits.append("0")  # Nothing more in this block.
+        text = "".join(bits)
+        text += "1" * (-len(text) % 8)
+        return int(text, 2).to_bytes(len(text) // 8, "big").replace(b"\xff", b"\xff\x00")
+
+    # Stored (x, y) is seen at (width - 1 - y, x): the first rows are the right side, bottom to the end.
+    right = row([grey] * (across // 2) + [blue] * (across - across // 2))
+    left = row([red] * (across // 2) + [grey] * (across - across // 2))
+    scan = b"".join((left if y >= down // 2 else right) + (b"" if y == down - 1 else bytes([0xFF, 0xD0 + y % 8])) for y in range(down))
+    exif = b"Exif\0\0II*\0" + struct.pack("<IHHHIHHI", 8, 1, 0x0112, 3, 1, 6, 0, 0)
+
+    def segment(marker, data):
+        return bytes([0xFF, marker]) + struct.pack(">H", len(data) + 2) + data
+
+    path.write_bytes(
+        b"\xff\xd8"
+        + segment(0xE1, exif)
+        + segment(0xDB, b"\0" + b"\x08" * 64)
+        + segment(0xC0, struct.pack(">BHHB", 8, down * 8, across * 8, 3) + bytes([1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0]))
+        + segment(0xC4, bytes([0x00, 0, 1, 5, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) + bytes(range(9)))
+        + segment(0xC4, bytes([0x10, 1] + [0] * 15) + b"\0")
+        + segment(0xDD, struct.pack(">H", across))
+        + segment(0xDA, bytes([3, 1, 0, 2, 0, 3, 0, 0, 63, 0]))
+        + scan
+        + b"\xff\xd9"
+    )
+
+
 def make_feature_samples(out):
     """Writes the "Yeni özellikler" pass's files into `out` (created)."""
     out.mkdir(parents=True, exist_ok=True)
     make_feature_search_docx(out / "mo-feat-search.docx")
     make_feature_plan_pdf(out / "mo-feat-plan.pdf")
+    make_feature_photo(out / "mo-feat-photo.jpg")
     return sorted(p.name for p in out.iterdir())
 
 

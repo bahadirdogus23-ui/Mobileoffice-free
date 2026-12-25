@@ -250,20 +250,21 @@ pub fn add_text_box(pres: &mut Presentation, index: usize, text: &str) -> Result
     push_shape(pres, index, shape)
 }
 
-/// Slide `index` with picture `data` (PNG or JPEG, `width`×`height` pixels) in its middle,
+/// Slide `index` with picture `data` (PNG, JPEG or GIF, `width`×`height` pixels) in its middle,
 /// as large as fits in two thirds of the slide; returns its id.
 pub fn add_picture(pres: &mut Presentation, index: usize, data: Vec<u8>, width: u32, height: u32) -> Result<u32, DeckError> {
-    let content_type = if data.starts_with(&[0x89, b'P', b'N', b'G']) {
-        "image/png"
+    let (name, content_type) = if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        ("picture.png", "image/png")
     } else if data.starts_with(&[0xFF, 0xD8]) {
-        "image/jpeg"
+        ("picture.jpeg", "image/jpeg")
+    } else if data.starts_with(b"GIF8") {
+        ("picture.gif", "image/gif")
     } else {
-        return Err(edit_err("only PNG and JPEG pictures can be added"));
+        return Err(edit_err("only PNG, JPEG and GIF pictures can be added"));
     };
     if pres.slides.get(index).is_none() {
         return Err(DeckError::NoSlide(index as u32));
     }
-    let name = if content_type == "image/png" { "picture.png" } else { "picture.jpeg" };
     let media = pres.add_media(name, content_type, data).ok_or_else(|| edit_err("the presentation cannot grow further"))?;
     let (sw, sh) = slide_size_pt(pres);
     let (iw, ih) = (f64::from(width.max(1)), f64::from(height.max(1)));

@@ -4,7 +4,7 @@ members = ["mo-archive", "mo-image", "mo-convert", "mo-grid", "mo-word", "mo-dec
 # Patched in (see [patch] below) but not members: their own tests need crates this workspace patches
 # differently, or files of their repositories; they are run in the upstream workspaces instead (each
 # folder's PATCHES.md).
-exclude = ["vendor/cadcraft-io", "vendor/deckcraft-render"]
+exclude = ["vendor/cadcraft-io", "vendor/deckcraft-render", "vendor/wordcraft-render"]
 
 [workspace.package]
 edition = "2024"
@@ -21,6 +21,7 @@ wordcraft-fonts = { git = "https://github.com/storytold/wordcraft", rev = "c4faf
 wordcraft-formats = { git = "https://github.com/storytold/wordcraft", rev = "c4fafc215490a0186ee750454b1ce73a9823daed" }
 wordcraft-doc = { git = "https://github.com/storytold/wordcraft", rev = "c4fafc215490a0186ee750454b1ce73a9823daed" }
 wordcraft-docx = { git = "https://github.com/storytold/wordcraft", rev = "c4fafc215490a0186ee750454b1ce73a9823daed" }
+wordcraft-geom = { git = "https://github.com/storytold/wordcraft", rev = "c4fafc215490a0186ee750454b1ce73a9823daed" }
 deckcraft-pptx = { git = "https://github.com/storytold/deckcraft", rev = "55e5ee56b4b2c64973b78fda4182a78f9766fa62" }
 deckcraft-render = { git = "https://github.com/storytold/deckcraft", rev = "55e5ee56b4b2c64973b78fda4182a78f9766fa62" }
 deckcraft-model = { git = "https://github.com/storytold/deckcraft", rev = "55e5ee56b4b2c64973b78fda4182a78f9766fa62" }
@@ -142,7 +143,12 @@ gridcraft-pdf = { path = "vendor/gridcraft-pdf" }
 [patch."https://github.com/storytold/cadcraft"]
 cadcraft-io = { path = "vendor/cadcraft-io" }
 
-# DeckCraft's renderer, whose kept pictures can be bounded and let go of
-# (vendor/deckcraft-render/PATCHES.md).
+# DeckCraft's renderer, whose kept pictures can be bounded and let go of, and which opens a photo at
+# the size a slide needs (vendor/deckcraft-render/PATCHES.md).
 [patch."https://github.com/storytold/deckcraft"]
 deckcraft-render = { path = "vendor/deckcraft-render" }
+
+# WordCraft's renderer, which opens and keeps a picture at the size a page needs
+# (vendor/wordcraft-render/PATCHES.md).
+[patch."https://github.com/storytold/wordcraft"]
+wordcraft-render = { path = "vendor/wordcraft-render" }

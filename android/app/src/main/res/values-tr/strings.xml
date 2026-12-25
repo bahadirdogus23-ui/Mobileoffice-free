@@ -323,6 +323,10 @@
     <string name="scan_make_pdf">PDF yap</string>
     <string name="scan_saving">PDF oluşturuluyor ve kaydediliyor…</string>
     <string name="scan_no_camera">Bu telefonda kamera uygulaması bulunamadı.</string>
+    <plurals name="scan_unread">
+        <item quantity="one">Bir resim okunamadı.</item>
+        <item quantity="other">%1$d resim okunamadı.</item>
+    </plurals>
     <string name="scan_color">Renkli</string>
     <string name="scan_document">Belge</string>
     <string name="scan_black_white">Siyah-beyaz</string>
@@ -599,6 +603,7 @@
     <string name="slide_add_text">Metin kutusu</string>
     <string name="slide_add_picture">Resim</string>
     <string name="slide_picture_unreadable">Bu resim okunamadı.</string>
+    <string name="picture_unreadable_named">“%1$s” resim olarak okunamadı; onu seçmeden yeniden deneyin</string>
     <string name="filter">Filtrele</string>
     <string name="filter_title">%1$s sütununu filtrele</string>
     <string name="filter_nothing">Bu sütunda ilk satırın altında değer yok.</string>

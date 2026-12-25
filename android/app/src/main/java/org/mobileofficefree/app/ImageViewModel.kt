@@ -60,7 +60,7 @@ class ImageViewModel(app: Application) : AndroidViewModel(app) {
         error = null
     }
 
-    /** Decodes upright (EXIF rotation applied where the platform does it) and at most [MAX_SIDE] pixels a side. */
+    /** Decodes upright (its EXIF turn applied) and at most [MAX_SIDE] pixels a side. */
     private fun decode(uri: Uri): Triple<Bitmap, Int, Int> {
         val resolver = getApplication<Application>().contentResolver
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -79,7 +79,8 @@ class ImageViewModel(app: Application) : AndroidViewModel(app) {
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(maxOf(bounds.outWidth, bounds.outHeight)) }
         val bmp = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: error("not a picture")
-        return Triple(bmp, bounds.outWidth, bounds.outHeight)
+        val turn = resolver.openInputStream(uri)?.use(PictureTurn::read) ?: PictureTurn.NONE
+        return if (turn.sideways) Triple(bmp.turned(turn), bounds.outHeight, bounds.outWidth) else Triple(bmp.turned(turn), bounds.outWidth, bounds.outHeight)
     }
 
     private fun sampleSize(side: Int): Int {

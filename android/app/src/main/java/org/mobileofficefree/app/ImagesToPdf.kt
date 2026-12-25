@@ -1,6 +1,7 @@
 package org.mobileofficefree.app
 
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,7 +33,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -86,8 +86,8 @@ fun rememberImagesToPdf(onOpen: (Uri) -> Unit): () -> Unit {
                 runCatching {
                     val resolver = context.contentResolver
                     val names = images.map { runCatching { FileInfo.of(resolver, it).name }.getOrDefault("resim") }
-                    writePicturesPdf(resolver, dest, names, fitA4) { resolver.wholeFile(images[it]) }
-                }
+                    writePicturesPdf(resolver, dest, names, fitA4) { pictureForPdf(context, images[it], names[it]) }
+                }.onFailure { discardEmpty(context, dest) }
             }
             working = false
             result.fold(
@@ -246,14 +246,21 @@ private fun PageThumb(uri: Uri, number: Int, onRemove: () -> Unit) {
 private val THUMB_WIDTH = 84.dp
 private val THUMB_GAP = 10.dp
 
-/** A small copy of the picture at [uri] for the page list. */
-private fun thumbnail(context: android.content.Context, uri: Uri): Bitmap? {
-    val resolver = context.contentResolver
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= THUMB_SIDE) sample *= 2
-    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+/** A small copy of the picture at [uri], upright as its page will be, for the page list. */
+private fun thumbnail(context: Context, uri: Uri): Bitmap? = uprightPicture(THUMB_SIDE) { context.contentResolver.openInputStream(uri) }
+
+/** The picture at [uri], called [name], as the PDF engine reads it: the file itself or, of a kind it has no reader for (HEIC, WebP…), a JPEG or PNG of it. */
+internal fun pictureForPdf(context: Context, uri: Uri, name: String): FileBytes {
+    val file = context.contentResolver.wholeFile(uri)
+    if (pdfEngineReads(file.chunk(0UL, PICTURE_HEAD_BYTES))) return file
+    file.close()
+    return (documentPicture(context, uri) ?: error(context.getString(R.string.picture_unreadable_named, name))).bytes.wholeFile()
 }
+
+/** Whether a picture starting with [head] is a JPEG, PNG, GIF, BMP, TIFF or JPEG 2000, which the PDF engine reads itself. */
+internal fun pdfEngineReads(head: ByteArray): Boolean = PDF_ENGINE_PICTURES.any { start -> head.size >= start.length && start.indices.all { head[it] == start[it].code.toByte() } }
+
+private val PDF_ENGINE_PICTURES = listOf("\u00FF\u00D8", "\u0089PNG", "GIF8", "BM", "II*\u0000", "MM\u0000*", "\u0000\u0000\u0000\u000CjP", "\u00FF\u004F\u00FF\u0051")
+private const val PICTURE_HEAD_BYTES = 16u
 
 private const val THUMB_SIDE = 240

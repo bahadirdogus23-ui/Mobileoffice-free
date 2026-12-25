@@ -35,6 +35,20 @@ pub fn kept_pictures() -> (usize, usize) {
 /// allocation limit doesn't cover (a grey image converts to four times its decoded size).
 const MAX_RGBA: u64 = 512 << 20;
 
+/// JPEGs of this many pixels and more are decoded at a reduced size when that is all a slide needs
+/// ([`reduced_jpeg`]). A phone's ordinary photo, 12 megapixels, decodes faster whole.
+const REDUCED_FROM: u64 = 24_000_000;
+
+/// Most pixels a JPEG is decoded to at a reduced size: half of what a phone's 200 megapixels are
+/// long. A file can claim to be 65,535 pixels square, an eighth of which is still 67 megapixels.
+const REDUCED_TO: u64 = 54_000_000;
+
+/// The shortest a picture's longer side may be where `target` px are asked for: one part in 32
+/// less looks the same, and is a phone photo of 4000 px halved.
+fn enough(target: u32) -> u32 {
+    target - target / 32
+}
+
 /// Pictures that failed to decode, remembered so they aren't retried every frame: at most this
 /// many, holding at most this many encoded bytes (oldest forgotten first). Larger failed inputs
 /// aren't kept at all.
@@ -222,6 +236,11 @@ fn fits(w: u32, h: u32, max: u64) -> bool {
 /// Decode a raster picture to RGBA, refusing (before decoding, by its header, and again before
 /// the RGBA conversion) any whose RGBA would exceed `max` bytes.
 fn decode_raster(bytes: &[u8], max: u64) -> Option<image::RgbaImage> {
+    Some(decode_native(bytes, max)?.into_rgba8())
+}
+
+/// [`decode_raster`] in the picture's own pixel format.
+fn decode_native(bytes: &[u8], max: u64) -> Option<image::DynamicImage> {
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
     if let Ok((w, h)) = reader.into_dimensions()
         && !fits(w, h, max)
@@ -229,10 +248,73 @@ fn decode_raster(bytes: &[u8], max: u64) -> Option<image::RgbaImage> {
         return None;
     }
     let img = image::load_from_memory(bytes).ok()?;
-    if !fits(img.width(), img.height(), max) {
+    fits(img.width(), img.height(), max).then_some(img)
+}
+
+/// [`decode`] for a picture drawn `side` px long. A photo much larger than that comes smaller, and
+/// a very large one is never held whole.
+fn decode_near(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
+    if let Some(img) = reduced_jpeg(bytes, side) {
+        return Some(img);
+    }
+    if bytes.len() > 512 << 20 || crate::metafile::is_metafile(bytes) {
+        return decode_at(bytes, side);
+    }
+    let img = decode_native(bytes, MAX_RGBA)?;
+    // Straight from its three bytes a pixel: an RGBA copy of the whole photo would only be halved.
+    if let image::DynamicImage::ImageRgb8(rgb) = &img
+        && let Some(half) = halved_pixels::<3, 6>(rgb.as_raw(), rgb.dimensions(), enough(side))
+    {
+        return Some(half);
+    }
+    Some(img.into_rgba8())
+}
+
+/// A JPEG of [`REDUCED_FROM`] pixels or more decoded at a half, a quarter or an eighth of its size,
+/// the smallest still half as long again as `side` px: a photo's colours are stored at half the
+/// detail of its light, and thin coloured lines would lose theirs at `side` itself. The pixels are
+/// made at that size, so the whole photo (800 MB for one of 200 megapixels) is never held; one that
+/// would not fit [`MAX_RGBA`] whole comes at half its size at most, or less when that is still more
+/// than [`REDUCED_TO`]. `None` for every other picture.
+fn reduced_jpeg(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
+    use jpeg_decoder::{CodingProcess, Decoder, PixelFormat};
+    if !bytes.starts_with(&[0xFF, 0xD8]) {
         return None;
     }
-    Some(img.to_rgba8())
+    let mut decoder = Decoder::new(bytes);
+    decoder.read_info().ok()?;
+    let info = decoder.info()?;
+    let (w, h) = (u32::from(info.width), u32::from(info.height));
+    let pixels = u64::from(w) * u64::from(h);
+    if pixels < REDUCED_FROM || !matches!(info.pixel_format, PixelFormat::RGB24 | PixelFormat::L8) {
+        return None;
+    }
+    // A progressive one keeps up to six bytes of coefficients a pixel while it decodes.
+    if info.coding_process == CodingProcess::DctProgressive && pixels * 6 > MAX_RGBA {
+        return None;
+    }
+    let (wanted, half) = (enough(side) / 2 * 3, w.max(h) / 2);
+    if wanted > half && fits(w, h, MAX_RGBA) {
+        return None;
+    }
+    let mut long = wanted.min(half) as u16;
+    let (nw, nh) = loop {
+        let (nw, nh) = if w >= h { decoder.scale(long, u16::MAX) } else { decoder.scale(u16::MAX, long) }.ok()?;
+        if u64::from(nw) * u64::from(nh) <= REDUCED_TO {
+            break (nw, nh);
+        }
+        // The next smaller size; an eighth is the smallest there is.
+        long = nw.max(nh) / 2;
+        if u32::from(long) < w.max(h) / 8 {
+            return None;
+        }
+    };
+    let px = decoder.decode().ok()?;
+    let rgba = match info.pixel_format {
+        PixelFormat::L8 => px.iter().flat_map(|&v| [v, v, v, 255]).collect(),
+        _ => px.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+    };
+    image::RgbaImage::from_raw(u32::from(nw), u32::from(nh), rgba)
 }
 
 /// A raster picture's own size in 96-dpi pixels (so 0.75 pt each), read from its header: its
@@ -384,17 +466,27 @@ pub fn decode_for(bytes: &Arc<Vec<u8>>, want: f64, adj: &PictureAdjust) -> Optio
     }
     // Power-of-two size buckets so zooming doesn't re-decode every frame.
     let bucket = (want.max(16.0).log2().ceil() as u32).min(15);
-    let key = (addr, bucket, adjust_key(adj));
-    if let Some(pm) = with(|c| {
-        c.clock += 1;
-        let clock = c.clock;
-        c.map.get_mut(&key).map(|e| {
-            e.stamp = clock;
-            e.pm.clone()
+    let adjust = adjust_key(adj);
+    let kept = |bucket: u32| {
+        with(|c| {
+            c.clock += 1;
+            let clock = c.clock;
+            c.map.get_mut(&(addr, bucket, adjust)).map(|e| {
+                e.stamp = clock;
+                e.pm.clone()
+            })
         })
-    }) {
+    };
+    if let Some(pm) = kept(bucket) {
         return Some(pm);
     }
+    // From the size on that keeps it whole, the larger ones are the same picture.
+    let whole = pixels_long(bytes).and_then(|long| (4..bucket).find(|b| stays_whole(long, 1 << b)));
+    if let Some(pm) = whole.and_then(kept) {
+        return Some(pm);
+    }
+    let bucket = whole.unwrap_or(bucket);
+    let key = (addr, bucket, adjust);
     let target = 1u32 << bucket;
     // Made from the picture as it is kept in a larger size, when it is: decoding a phone photo
     // again for its thumbnail takes twenty times as long.
@@ -404,7 +496,7 @@ pub fn decode_for(bytes: &Arc<Vec<u8>>, want: f64, adj: &PictureAdjust) -> Optio
         with(|c| c.keep(key, bytes, &pm));
         return Some(pm);
     }
-    let Some(mut img) = decode_at(bytes, target) else {
+    let Some(mut img) = decode_near(bytes, target) else {
         with(|c| c.mark_bad(addr, bytes));
         return None;
     };
@@ -417,41 +509,62 @@ pub fn decode_for(bytes: &Arc<Vec<u8>>, want: f64, adj: &PictureAdjust) -> Optio
     Some(pm)
 }
 
-/// `img` with its longer side `target` px; `None` when it is not much larger than that.
-fn resized(img: &image::RgbaImage, target: u32) -> Option<image::RgbaImage> {
-    let (w, h) = img.dimensions();
-    if w.max(h) <= target.max(16) || w.max(h) <= 4096.min(target * 2) {
+/// The longer side of a raster picture in pixels, from its header.
+fn pixels_long(bytes: &[u8]) -> Option<u32> {
+    if crate::metafile::is_metafile(bytes) {
         return None;
     }
-    let k = target as f64 / w.max(h) as f64;
-    let (nw, nh) = (((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1));
+    let (w, h) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    Some(w.max(h))
+}
+
+/// Whether [`resized`] leaves a picture `long` px long as it is where `target` px are asked for.
+fn stays_whole(long: u32, target: u32) -> bool {
+    long <= target + target / 8 || long / 2 < enough(target) && long <= 4096.min(target * 2)
+}
+
+/// `img` with its longer side about `target` px; `None` when it is not much larger than that.
+fn resized(img: &image::RgbaImage, target: u32) -> Option<image::RgbaImage> {
+    let target = target.max(16);
     // Halved as long as it stays large enough: the filter weighs every pixel of a 12 megapixel
     // photo several times, which took longer than decoding it, for a picture that looks the same.
     let mut half = None;
-    while let Some(next) = halved(half.as_ref().unwrap_or(img), nw, nh) {
+    while let Some(next) = halved(half.as_ref().unwrap_or(img), enough(target)) {
         half = Some(next);
     }
+    let (w, h) = half.as_ref().unwrap_or(img).dimensions();
+    let long = w.max(h);
+    if long <= target + target / 8 || half.is_none() && stays_whole(long, target) {
+        return half;
+    }
+    let k = target as f64 / long as f64;
+    let (nw, nh) = (((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1));
     Some(image::imageops::resize(half.as_ref().unwrap_or(img), nw, nh, image::imageops::FilterType::Triangle))
 }
 
-/// `img` at half its width and height, each pixel the mean of four; `None` when either would then
-/// be less than `nw` × `nh`. An odd last row or column goes.
-fn halved(img: &image::RgbaImage, nw: u32, nh: u32) -> Option<image::RgbaImage> {
-    let (w, h) = (img.width() / 2, img.height() / 2);
-    if w < nw || h < nh {
+/// `img` at half its width and height, each pixel the mean of four; `None` when its longer side
+/// would then be less than `least` px. An odd last row or column goes.
+fn halved(img: &image::RgbaImage, least: u32) -> Option<image::RgbaImage> {
+    halved_pixels::<4, 8>(img.as_raw(), img.dimensions(), least)
+}
+
+/// [`halved`] for `raw` pixels of `N` bytes: RGB, which has no holes, or RGBA. `TWO` is `N` twice.
+fn halved_pixels<const N: usize, const TWO: usize>(raw: &[u8], (w, h): (u32, u32), least: u32) -> Option<image::RgbaImage> {
+    let (nw, nh) = (w / 2, h / 2);
+    if nw.max(nh) < least || nw.min(nh) == 0 {
         return None;
     }
-    let row = img.width() as usize * 4;
-    let mut out = Vec::with_capacity(w as usize * h as usize * 4);
-    for two in img.as_raw().chunks_exact(row * 2) {
+    let row = w as usize * N;
+    let mut out = Vec::with_capacity(nw as usize * nh as usize * 4);
+    for two in raw.chunks_exact(row * 2) {
         let (above, below) = two.split_at(row);
-        for (a, b) in above.as_chunks::<8>().0.iter().zip(below.as_chunks::<8>().0) {
+        for (a, b) in above.as_chunks::<TWO>().0.iter().zip(below.as_chunks::<TWO>().0) {
             out.extend_from_slice(&std::array::from_fn::<u8, 4, _>(|c| {
-                ((a[c] as u16 + a[c + 4] as u16 + b[c] as u16 + b[c + 4] as u16 + 2) >> 2) as u8
+                if c < N { ((a[c] as u16 + a[c + N] as u16 + b[c] as u16 + b[c + N] as u16 + 2) >> 2) as u8 } else { 255 }
             }));
         }
     }
-    image::RgbaImage::from_raw(w, h, out)
+    image::RgbaImage::from_raw(nw, nh, out)
 }
 
 /// [`resized`] for a decoded picture. Its colours are premultiplied, and stay so.

@@ -67,6 +67,11 @@ class CreateFile : ActivityResultContract<CreateFile.Request, Uri?>() {
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data
 }
 
+/** Takes away the new file at [dest] a failed write left empty; one that holds anything stays. */
+internal fun discardEmpty(context: Context, dest: Uri) {
+    runCatching { if (FileInfo.of(context.contentResolver, dest).size == 0L) DocumentsContract.deleteDocument(context.contentResolver, dest) }
+}
+
 /** [fileName] with its extension changed to [ext]: "Rapor.doc" → "Rapor.pdf". */
 fun convertedName(fileName: String, ext: String): String = fileName.substringBeforeLast('.') + "." + ext
 

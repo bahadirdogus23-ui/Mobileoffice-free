@@ -265,7 +265,7 @@ impl DeckDoc {
         Ok(id)
     }
 
-    /// Picture `data` (PNG or JPEG, `width`×`height` pixels) in the middle of `slide`; returns its id.
+    /// Picture `data` (PNG, JPEG or GIF, `width`×`height` pixels) in the middle of `slide`; returns its id.
     pub fn add_picture(&mut self, slide: u32, data: Vec<u8>, width: u32, height: u32) -> Result<u32, DeckError> {
         let id = self.change(|p| edit::add_picture(p, slide as usize, data, width, height))?;
         Ok(id)

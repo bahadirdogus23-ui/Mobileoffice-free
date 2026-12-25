@@ -569,8 +569,8 @@ internal fun SheetScreen(vm: SheetViewModel, state: SheetUiState) {
                     frozenCols = state.frozenCols,
                     merges = state.merges,
                     reveal = vm.reveal,
-                    charts = state.pictures.map { it to vm.sheetPicture(state.sheet, it.index.toInt()) } +
-                        state.charts.map { it to vm.chartPicture(state.sheet, it.index.toInt()) },
+                    charts = remember(state.pictures, state.charts) { state.pictures + state.charts },
+                    chartImage = { box, long -> if (box.isChart) vm.chartPicture(state.sheet, box.index.toInt()) else vm.sheetPicture(state.sheet, box.index.toInt(), long) },
                     noteCells = remember(state.notes) { state.notes.map { it.row.toLong() * 16384 + it.col.toLong() }.toSet() },
                     onResize = vm::resizeLine,
                     wholeLine = state.wholeLine,

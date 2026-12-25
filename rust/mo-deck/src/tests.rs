@@ -196,6 +196,27 @@ fn text_boxes_and_pictures_can_be_added() {
     assert!(px[0] > 200 && px[1] < 60, "{px:?}");
 }
 
+/// A GIF stays one (PowerPoint plays it), here one red pixel.
+#[test]
+fn a_gif_can_be_added() {
+    let gif = b"GIF89a\x01\0\x01\0\x80\0\0\xFF\0\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0;";
+    let mut d = DeckDoc::blank().unwrap();
+    d.add_picture(0, gif.to_vec(), 1, 1).unwrap();
+    let bytes = d.save("x.pptx").unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    let mut read = |name: &str| {
+        let mut out = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name(name).unwrap(), &mut out).unwrap();
+        out
+    };
+    assert_eq!(read("ppt/media/image1.gif"), gif);
+    assert!(String::from_utf8(read("[Content_Types].xml")).unwrap().contains("image/gif"));
+    let saved = DeckDoc::open(&bytes).unwrap();
+    let r = saved.render_slide(0, 0.5).unwrap();
+    let px = &r.pixels[((r.height / 2 * r.width + r.width / 2) * 4) as usize..][..4];
+    assert!(px[0] > 200 && px[1] < 60 && px[2] < 60, "{px:?}");
+}
+
 #[test]
 fn objects_turn_and_can_be_drawn_left_out() {
     let mut d = DeckDoc::open(include_bytes!("../testdata/grouped-text.pptx")).unwrap();

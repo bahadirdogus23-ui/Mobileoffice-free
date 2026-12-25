@@ -226,6 +226,10 @@ karşılar) çekilmeli. Not: craft-libs deposunda `HEAD` adlı bir **dal** var (
 6. WordCraft/DeckCraft: atlanan paket girdilerini yapılandırılmış uyarı olarak döndürme.
 7. DeckCraft: çözülmüş resim önbelleğinin sınırını ayarlama ve boşaltma, küçük boyu hazır büyük boydan yapma
    (`vendor/deckcraft-render/PATCHES.md`; motor güncellenirken bu kopya da yenilenir).
+8. DeckCraft ve WordCraft: resmi göründüğü boyutta açma, çok büyük JPEG'i küçültülmüş çözme (`jpeg-decoder`); WordCraft'ta
+   sayfada üçten çok fotoğraf olunca her çizimde baştan açılıyordu (`vendor/deckcraft-render/PATCHES.md`,
+   `vendor/wordcraft-render/PATCHES.md`).
+9. WordCraft PDF yazıcısı: 67 megapikselden büyük fotoğraf yerine gri kutu (`mo-word/src/photos.rs` küçük kopya veriyor).
 
 ## Yöntem
 

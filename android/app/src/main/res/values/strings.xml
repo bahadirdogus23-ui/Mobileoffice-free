@@ -324,6 +324,10 @@
     <string name="scan_make_pdf">Make PDF</string>
     <string name="scan_saving">Creating and saving PDF…</string>
     <string name="scan_no_camera">No camera app was found on this phone.</string>
+    <plurals name="scan_unread">
+        <item quantity="one">A picture could not be read.</item>
+        <item quantity="other">%1$d pictures could not be read.</item>
+    </plurals>
     <string name="scan_color">Colour</string>
     <string name="scan_document">Document</string>
     <string name="scan_black_white">Black and white</string>
@@ -600,6 +604,7 @@
     <string name="slide_add_text">Text box</string>
     <string name="slide_add_picture">Picture</string>
     <string name="slide_picture_unreadable">This picture cannot be read.</string>
+    <string name="picture_unreadable_named">“%1$s” cannot be read as a picture; try again without it</string>
     <string name="filter">Filter</string>
     <string name="filter_title">Filter column %1$s</string>
     <string name="filter_nothing">This column has no values under its first row.</string>

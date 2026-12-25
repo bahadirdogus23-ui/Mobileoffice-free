@@ -372,6 +372,111 @@ fn makes_a_pdf_from_pictures() {
     assert!(images_to_pdf(&[("x.png".into(), b"not a picture".to_vec())], true).is_err());
 }
 
+/// `jpeg` as a phone stores it: with EXIF notes of how it was held (`orientation`) and where.
+fn with_notes(jpeg: &[u8], orientation: u8, big_endian: bool) -> Vec<u8> {
+    let short = |v: u16| if big_endian { v.to_be_bytes() } else { v.to_le_bytes() };
+    let long = |v: u32| if big_endian { v.to_be_bytes() } else { v.to_le_bytes() };
+    let mut notes = if big_endian { b"Exif\0\0MM\0*".to_vec() } else { b"Exif\0\0II*\0".to_vec() };
+    notes.extend(long(8));
+    notes.extend(short(2));
+    // What the picture shows (text, 16 bytes behind the directory), then its orientation.
+    for (tag, kind, count, value) in [(0x010E, 2, 16, long(38)), (0x0112, 3, 1, [short(orientation.into()), [0, 0]].concat().try_into().unwrap())] {
+        notes.extend([short(tag), short(kind)].concat());
+        notes.extend([long(count), value].concat());
+    }
+    notes.extend(long(0));
+    notes.extend(b"41.0082N 28.978E");
+    let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1];
+    out.extend((notes.len() as u16 + 2).to_be_bytes());
+    out.extend(notes);
+    out.extend(&jpeg[2..]);
+    out
+}
+
+/// Photos stand upright however the phone was held, with the pixels the camera wrote, and the PDF
+/// does not tell where they were taken.
+#[test]
+fn photos_stand_upright_in_a_pdf_and_keep_their_pixels() {
+    let quarters = [[220, 30, 30], [30, 180, 30], [30, 30, 220], [230, 210, 30]];
+    let stored = image::RgbImage::from_fn(96, 64, |x, y| image::Rgb(quarters[(x >= 48) as usize + 2 * (y >= 32) as usize]));
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95).encode_image(&stored).unwrap();
+    let holds = |pdf: &[u8], what: &[u8]| pdf.windows(what.len()).any(|w| w == what);
+    for (orientation, big_endian) in (1..=8).map(|o| (o, o % 2 == 0)) {
+        let photo = with_notes(&jpeg, orientation, big_endian);
+        assert!(holds(&photo, b"41.0082N"));
+        let mut seen = image::DynamicImage::ImageRgb8(stored.clone());
+        seen.apply_orientation(image::metadata::Orientation::from_exif(orientation).unwrap());
+        let seen = seen.into_rgb8();
+        let (w, h) = (f64::from(seen.width()), f64::from(seen.height()));
+        // A picture without notes before it, and one after it: each keeps its own turn.
+        let all = [("a.jpg".to_string(), jpeg.clone()), ("foto.jpg".to_string(), photo), ("b.png".to_string(), png(300, 400))];
+        for a4 in [false, true] {
+            let pdf = images_to_pdf(&all, a4).unwrap();
+            assert!(holds(&pdf, &jpeg[jpeg.len() - 300..]), "orientation {orientation}: the pixels are the camera's");
+            assert!(!holds(&pdf, b"41.0082N") && !holds(&pdf, b"Exif"), "orientation {orientation}: no notes");
+            let boxes = organize::page_boxes(&reopened(pdf.clone()).doc).unwrap();
+            let [_, _, pw, ph] = boxes[1][0];
+            let expected = match (a4, w > h) {
+                (false, _) => (w, h),
+                (true, false) => (595.28, 841.89),
+                (true, true) => (841.89, 595.28),
+            };
+            assert_eq!((pw, ph), expected, "orientation {orientation}, a4 {a4}");
+            let (k, scale) = if a4 { (((pw - 56.7) / w).min((ph - 56.7) / h), 0.5) } else { (1.0, 2.0) };
+            let drawn = pdfcraft_render::PageRenderer::new(Arc::new(pdf), Default::default()).render(pdfcraft_render::RenderRequest {
+                page: 1,
+                scale: scale as f32,
+                ..Default::default()
+            });
+            for (x, y) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+                let want = seen.get_pixel((w * x) as u32, (h * y) as u32).0;
+                let (px, py) = (((pw - w * k) / 2.0 + w * k * x) * scale, ((ph - h * k) / 2.0 + h * k * y) * scale);
+                let at = (py as usize * drawn.width as usize + px as usize) * 4;
+                let got = &drawn.rgba[at..at + 3];
+                assert!(
+                    got.iter().zip(want).all(|(a, b)| a.abs_diff(b) < 24),
+                    "orientation {orientation}, a4 {a4}, at {x} {y}: {got:?}, not {want:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A grey TIFF of `pages` (width, height), as fax and scanner programs write several into one file.
+fn tiff(pages: &[(u32, u32)]) -> Vec<u8> {
+    let mut out = b"II*\0".to_vec();
+    out.extend(8u32.to_le_bytes());
+    for (i, (w, h)) in pages.iter().enumerate() {
+        let pixels = out.len() as u32 + 2 + 9 * 12 + 4;
+        let next = if i + 1 < pages.len() { pixels + w * h + (w * h) % 2 } else { 0 };
+        out.extend(9u16.to_le_bytes());
+        for (tag, value) in [(256u16, *w), (257, *h), (258, 8), (259, 1), (262, 1), (273, pixels), (277, 1), (278, *h), (279, w * h)] {
+            out.extend([tag.to_le_bytes(), 4u16.to_le_bytes()].concat());
+            out.extend([1u32.to_le_bytes(), value.to_le_bytes()].concat());
+        }
+        out.extend(next.to_le_bytes());
+        out.extend((0..w * h + (w * h) % 2).map(|p| (p % 251) as u8));
+    }
+    out
+}
+
+/// Every page of a TIFF gets its page, on A4 paper too.
+#[test]
+fn a_tiff_of_several_pages_gives_a_page_for_each() {
+    let pics = [("faks.tif".to_string(), tiff(&[(60, 80), (90, 50), (61, 81)])), ("a.png".to_string(), png(300, 400))];
+    for a4 in [false, true] {
+        let doc = reopened(images_to_pdf(&pics, a4).unwrap());
+        let sizes: Vec<_> = organize::page_boxes(&doc.doc).unwrap().iter().map(|b| (b[0][2].round(), b[0][3].round())).collect();
+        let expected = if a4 {
+            [(595.0, 842.0), (842.0, 595.0), (595.0, 842.0), (595.0, 842.0)]
+        } else {
+            [(60.0, 80.0), (90.0, 50.0), (61.0, 81.0), (300.0, 400.0)]
+        };
+        assert_eq!(sizes, expected, "a4 {a4}");
+    }
+}
+
 /// Pages of a scan, one picture asked for at a time: each page its picture's size, turned as
 /// asked, and recognised words laid over it so the PDF can be searched.
 #[test]

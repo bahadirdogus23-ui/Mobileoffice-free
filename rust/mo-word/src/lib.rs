@@ -8,6 +8,7 @@ mod find;
 mod fonts;
 pub mod locked;
 mod losses;
+mod photos;
 mod table;
 pub mod udf;
 
@@ -332,7 +333,8 @@ impl WordDoc {
         if is_udf_name(file_name) {
             return udf::write(self.doc(), self.udf_source.as_deref().map(Vec::as_slice)).map_err(WordError::Save);
         }
-        let bytes = wordcraft_engine::io::save_bytes(file_name, self.doc()).map_err(WordError::Save)?;
+        let for_pdf = if has_extension(file_name, "pdf") { photos::for_pdf(self.doc()) } else { None };
+        let bytes = wordcraft_engine::io::save_bytes(file_name, for_pdf.as_ref().unwrap_or(self.doc())).map_err(WordError::Save)?;
         Ok(mo_convert::brand::rebrand(file_name, bytes))
     }
 
@@ -401,7 +403,11 @@ impl WordDoc {
 
 /// Whether `name` names a UYAP UDF file.
 fn is_udf_name(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case("udf"))
+    has_extension(name, "udf")
+}
+
+fn has_extension(name: &str, extension: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case(extension))
 }
 
 fn options(dark: bool) -> RenderOptions {

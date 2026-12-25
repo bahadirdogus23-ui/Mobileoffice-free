@@ -184,8 +184,7 @@ pub struct NamedFile {
 /// when `fit_a4`, else each page the picture's own size.
 #[uniffi::export]
 pub fn images_to_pdf(images: Vec<NamedFile>, fit_a4: bool) -> Result<Vec<u8>, MoError> {
-    let images: Vec<(String, Vec<u8>)> = images.into_iter().map(|f| (f.name, f.bytes)).collect();
-    Ok(mo_pdf::images_to_pdf(&images, fit_a4)?)
+    Ok(mo_pdf::pictures_into_pdf(images.into_iter().map(|f| (f.name, f.bytes)).collect(), fit_a4)?)
 }
 
 /// [`images_to_pdf`] of `files` (named `names`, in the same order) without the Java heap: phone
@@ -195,8 +194,8 @@ pub fn pictures_to_pdf_file(names: Vec<String>, files: Vec<Arc<FileBytes>>, fit_
     if names.len() != files.len() {
         return Err(MoError::Command(format!("{} names for {} pictures", names.len(), files.len())));
     }
-    let images: Vec<(String, Vec<u8>)> = names.into_iter().zip(files.iter().map(|f| f.take())).collect();
-    Ok(FileBytes::of(mo_pdf::images_to_pdf(&images, fit_a4)?))
+    let images = names.into_iter().zip(files.iter().map(|f| f.take())).collect();
+    Ok(FileBytes::of(mo_pdf::pictures_into_pdf(images, fit_a4)?))
 }
 
 /// A new, empty document as the bytes of a file of kind `ext`: "docx" (an A4 page), "xlsx" or
@@ -1742,7 +1741,7 @@ impl SlidesDocument {
         Ok(self.doc().add_text_box(slide, &text)?)
     }
 
-    /// Picture `data` (PNG or JPEG, `width`×`height` pixels) in the middle of `slide`; returns its id.
+    /// Picture `data` (PNG, JPEG or GIF, `width`×`height` pixels) in the middle of `slide`; returns its id.
     pub fn add_picture(&self, slide: u32, data: Vec<u8>, width: u32, height: u32) -> Result<u32, MoError> {
         Ok(self.doc().add_picture(slide, data, width, height)?)
     }

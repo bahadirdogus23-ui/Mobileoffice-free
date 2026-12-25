@@ -30,8 +30,21 @@ kendisi yerel bellekte çalışır ve bu sınıra takılmaz. PDF'ler zaten dosya
    katı kadar beklenir (`RecoveryPace`). Önceden kaydedilmemiş bir belge hiç değişmese de her 30
    saniyede baştan yazılıyordu.
 
+5. **Resimler gerektiği boyutta açılır.** 12 megapiksellik bir fotoğraf açılınca 48 MB, 200
+   megapiksellik 800 MB tutar. Slayt ve Word çizicileri resmi göründüğü boyuta en yakın boyutta açıp
+   öyle saklar (`vendor/deckcraft-render`, `vendor/wordcraft-render`, `PATCHES.md`); çok büyük bir JPEG
+   baştan küçük çözülür. Word'den PDF'e, motorun yazamadığı kadar büyük fotoğrafın küçük kopyası girer
+   (`mo-word/src/photos.rs`); belgedeki fotoğrafa dokunulmaz. Excel'de resimler ekrana geldikçe,
+   göründükleri boyutta okunur ve bir bütçe kadar tutulur (`SheetPictures.kt`); eskiden sayfadaki hepsi
+   açılışta tam boyutta alınıyor, 60 fotoğraflı bir tablo 3 GB'a gidiyordu.
+6. **Belgeye eklenen fotoğraf önce hazırlanır** (`UprightPicture.kt`). Telefon dik çekilen fotoğrafı yan
+   yatık saklayıp yanına dönüşünü yazar (EXIF); Office programları ve motorlar bu nota bakmaz. Fotoğraf
+   döndürülmüş, en çok 2560 piksel ve PNG, JPEG ya da GIF olarak eklenir. PDF'te pikseller olduğu gibi
+   kalır, sayfa döndürerek çizer; EXIF (konum dahil) PDF'e girmez.
+
 ## Sonuçlar
 
 - Java yığınında bir belgenin en çok bir parçası durur; büyük dosya yerel bellekte açılır.
 - Sınama: `mo-ffi` `bytes::tests`, JVM duman testi, emülatörde 160 MB'lık sunumu açıp düzenleyip
-  kaydeden `save-pptx-huge` adımı.
+  kaydeden `save-pptx-huge` adımı. Fotoğraflar: `mo-deck` ve `mo-word` `tests/large_photo.rs`,
+  emülatörde dik çekilmiş bir fotoğrafı slayta ekleyen `photo` adımı.

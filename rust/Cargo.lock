@@ -1071,6 +1071,7 @@ dependencies = [
  "deckcraft-model",
  "deckcraft-text",
  "image",
+ "jpeg-decoder",
  "kurbo",
  "log",
  "skrifa 0.47.0",
@@ -2084,6 +2085,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
+name = "jpeg-decoder"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
+
+[[package]]
 name = "jpeg-encoder"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2476,6 +2483,8 @@ name = "mo-word"
 version = "0.1.0"
 dependencies = [
  "cfb",
+ "jpeg-decoder",
+ "jpeg-encoder",
  "kurbo",
  "mo-convert",
  "mo-fuzz",
@@ -2487,6 +2496,7 @@ dependencies = [
  "wordcraft-engine",
  "wordcraft-fonts",
  "wordcraft-formats",
+ "wordcraft-geom",
  "wordcraft-layout",
  "wordcraft-render",
  "zip 3.0.0",
@@ -4718,9 +4728,9 @@ dependencies = [
 [[package]]
 name = "wordcraft-render"
 version = "0.11.0"
-source = "git+https://github.com/storytold/wordcraft?rev=c4fafc215490a0186ee750454b1ce73a9823daed#c4fafc215490a0186ee750454b1ce73a9823daed"
 dependencies = [
  "image",
+ "jpeg-decoder",
  "log",
  "vello_cpu 0.2.0",
  "wordcraft-doc",
