@@ -6,11 +6,13 @@ mod edit;
 mod find;
 mod fonts;
 mod odp;
+mod pictures;
 mod ppt;
 mod table;
 mod table_styles;
 pub use edit::{ObjectKind, ObjectStyle, SlideObject, TextShape};
 pub use find::FindHit;
+pub use pictures::keep_pictures;
 pub use table::{BorderSet, CellFormat, CellRange, CellState, TableCells, TableEdit, TableInfo, TableStyleChoice};
 pub use table_styles::{BUILTINS as TABLE_STYLES, PREVIEW_COLS, PREVIEW_ROWS, PreviewCell, TableOptions};
 
@@ -45,6 +47,8 @@ pub struct DeckDoc {
     /// The presentation before each change (newest last), and changes taken back (for redo).
     undo: Vec<Presentation>,
     redo: Vec<Presentation>,
+    /// Last, so the pictures the renderer kept go after the presentation itself.
+    _open: pictures::Open,
 }
 
 /// DeckCraft's package reader (crates/pptx/src/opc.rs:10-19, xml.rs:14-16, pinned 55e5ee5) skips
@@ -101,11 +105,27 @@ impl DeckDoc {
         if ppt::sniff(bytes) {
             let (pres, warnings) = ppt::import(bytes)?;
             // Read into a PPTX model: saving writes a PPTX, not the file as it was.
-            return Ok(DeckDoc { pres: with_styles(pres), warnings, incomplete: true, dirty: false, undo: Vec::new(), redo: Vec::new() });
+            return Ok(DeckDoc {
+                pres: with_styles(pres),
+                warnings,
+                incomplete: true,
+                dirty: false,
+                undo: Vec::new(),
+                redo: Vec::new(),
+                _open: pictures::Open::new(),
+            });
         }
         if odp::sniff(bytes) {
             let (pres, warnings) = odp::import(bytes)?;
-            return Ok(DeckDoc { pres: with_styles(pres), warnings, incomplete: true, dirty: false, undo: Vec::new(), redo: Vec::new() });
+            return Ok(DeckDoc {
+                pres: with_styles(pres),
+                warnings,
+                incomplete: true,
+                dirty: false,
+                undo: Vec::new(),
+                redo: Vec::new(),
+                _open: pictures::Open::new(),
+            });
         }
         if !deckcraft_pptx::sniff(bytes) {
             return Err(DeckError::Open("Not a PowerPoint (.pptx) presentation.".into()));
@@ -113,7 +133,7 @@ impl DeckDoc {
         let (pres, warnings) = deckcraft_pptx::import_checked(bytes).map_err(|e| DeckError::Open(e.to_string()))?;
         // The slides DeckCraft could not read are its warnings; what else it skipped is found here.
         let incomplete = !warnings.is_empty() || !package_reads_whole(bytes);
-        Ok(DeckDoc { pres: with_styles(pres), warnings, incomplete, dirty: false, undo: Vec::new(), redo: Vec::new() })
+        Ok(DeckDoc { pres: with_styles(pres), warnings, incomplete, dirty: false, undo: Vec::new(), redo: Vec::new(), _open: pictures::Open::new() })
     }
 
     /// Whether opening left out something the file holds: a slide, master, layout, notes page or
@@ -137,7 +157,7 @@ impl DeckDoc {
 
     fn from_presentation(pres: Presentation) -> DeckDoc {
         fonts::register_global();
-        DeckDoc { pres, warnings: Vec::new(), incomplete: false, dirty: false, undo: Vec::new(), redo: Vec::new() }
+        DeckDoc { pres, warnings: Vec::new(), incomplete: false, dirty: false, undo: Vec::new(), redo: Vec::new(), _open: pictures::Open::new() }
     }
 
     /// What the import could not keep.

@@ -149,6 +149,13 @@ pub fn register_slide_fonts(files: Vec<Vec<u8>>) -> u32 {
     mo_deck::register_slide_fonts(&files) as u32
 }
 
+/// At most `bytes` of decoded pictures are kept for drawing slides again (512 MB until this is
+/// called): what a phone can spare. They go when the last presentation closes.
+#[uniffi::export]
+pub fn keep_slide_pictures(bytes: u64) {
+    mo_deck::keep_pictures(usize::try_from(bytes).unwrap_or(usize::MAX));
+}
+
 /// The same fonts as [`register_slide_fonts`], for the word-processing engine: call once, off the
 /// UI thread, before the first document opens. Returns the number of font faces added.
 #[uniffi::export]

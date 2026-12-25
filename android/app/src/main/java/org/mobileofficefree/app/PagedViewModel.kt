@@ -268,7 +268,7 @@ abstract class PagedViewModel(app: Application, private val kind: DocumentKind) 
     /** Whether printing sends the file itself (a PDF) rather than pages drawn by [renderPage]. */
     open val printsOriginal: Boolean = false
     /** Memory for page pictures. Since Android 8 bitmaps live outside the Java heap, so this follows the phone's RAM. */
-    private val cacheBudget = cacheBytes(app)
+    protected val cacheBudget: Int = cacheBytes(app)
 
     /**
      * The largest one page picture may be: a sixth of [cacheBudget], so the pages on screen always

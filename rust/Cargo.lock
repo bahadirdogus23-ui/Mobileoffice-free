@@ -1062,7 +1062,6 @@ dependencies = [
 [[package]]
 name = "deckcraft-render"
 version = "0.11.1"
-source = "git+https://github.com/storytold/deckcraft?rev=55e5ee56b4b2c64973b78fda4182a78f9766fa62#55e5ee56b4b2c64973b78fda4182a78f9766fa62"
 dependencies = [
  "deckcraft-anim",
  "deckcraft-color",

@@ -1,4 +1,7 @@
 [
+  {"at": "2026-12-25T10:05:25Z", "kind": "iyileştirme",
+   "tr": "Fotoğraflı sunumlarda küçük sayfa resimleri çok daha çabuk geliyor, slaytlar da biraz daha hızlı çiziliyor. Sunumu kapatınca fotoğrafların kapladığı bellek hemen boşalıyor.",
+   "en": "In presentations with photos the small page pictures appear much sooner, and slides are drawn a little faster. Closing a presentation frees the memory its photos took at once."},
   {"at": "2026-12-25T08:44:43Z", "kind": "düzeltme",
    "tr": "100 MB'tan büyük sunum, Word, Excel, çizim ve tarama dosyaları artık açılıyor, düzenlenip kaydediliyor ve PDF'e çevriliyor. Eskiden telefonda yer olsa bile bellek hatası çıkıyordu. Çok fazla ya da çok büyük fotoğraftan PDF yaparken de aynı hata giderildi.",
    "en": "Presentations, Word, Excel, drawing and scan files over 100 MB now open, can be edited and saved, and turned into PDFs. They used to fail with a memory error even when the phone had room. The same error is gone when many or very large photos are made into a PDF."},

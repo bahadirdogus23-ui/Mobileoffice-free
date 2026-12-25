@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::MoError;
 
-/// The most that is set aside at once for a file on the word of the app that keeps it: a wrong
-/// size may say anything. A larger file still grows past it as it is read.
+/// The most that is set aside at once for a file on the word of the app that keeps it. A larger
+/// file still grows past it as it is read.
 const MAX_RESERVE: u64 = 1 << 30;
 
 /// A file's bytes in native memory: filled by the app and handed to a document that opens it, or
@@ -39,19 +39,23 @@ impl FileBytes {
 
 #[uniffi::export]
 impl FileBytes {
-    /// Room for a file of `size` bytes (0: not known), empty until [`FileBytes::append`].
+    /// For a file said to hold `size` bytes (0: not known); empty until [`FileBytes::append`]. The
+    /// size only saves copying, and may be wrong: a file that does not fit is told as it grows.
     #[uniffi::constructor]
-    pub fn new(size: u64) -> Result<Self, MoError> {
+    pub fn new(size: u64) -> Self {
         let mut bytes = Vec::new();
-        let room = usize::try_from(size.min(MAX_RESERVE)).map_err(|_| no_room(size))?;
-        bytes.try_reserve_exact(room).map_err(|_| no_room(size))?;
-        Ok(FileBytes(Mutex::new(bytes)))
+        let _ = bytes.try_reserve_exact(usize::try_from(size.min(MAX_RESERVE)).unwrap_or(0));
+        FileBytes(Mutex::new(bytes))
     }
 
     /// Adds the file's next bytes.
     pub fn append(&self, chunk: Vec<u8>) -> Result<(), MoError> {
         let mut bytes = self.bytes();
-        bytes.try_reserve(chunk.len()).map_err(|_| no_room((bytes.len() + chunk.len()) as u64))?;
+        // Room for as much again, so that most chunks need no new room; else for this one alone.
+        if bytes.try_reserve(chunk.len()).is_err() {
+            let size = (bytes.len() + chunk.len()) as u64;
+            bytes.try_reserve_exact(chunk.len()).map_err(|_| no_room(size))?;
+        }
         bytes.extend_from_slice(&chunk);
         Ok(())
     }
@@ -81,7 +85,7 @@ mod tests {
 
     /// `bytes` handed over the way the app does it.
     fn file(bytes: &[u8]) -> Arc<FileBytes> {
-        let f = FileBytes::new(bytes.len() as u64).unwrap();
+        let f = FileBytes::new(bytes.len() as u64);
         for part in bytes.chunks(1000) {
             f.append(part.to_vec()).unwrap();
         }
@@ -112,14 +116,10 @@ mod tests {
         assert_eq!(f.take(), bytes);
         assert_eq!(f.size(), 0);
         // A size that is not known, or far from the truth, only decides how much is set aside.
-        for said in [0, 1, u64::MAX] {
-            match FileBytes::new(said) {
-                Ok(f) => {
-                    f.append(bytes.clone()).unwrap();
-                    assert_eq!(written(&f), bytes);
-                }
-                Err(e) => assert!(matches!(e, MoError::TooLarge(_)) && said == u64::MAX, "{e:?}"),
-            }
+        for said in [0, 1, 1 << 40, u64::MAX] {
+            let f = FileBytes::new(said);
+            f.append(bytes.clone()).unwrap();
+            assert_eq!(written(&f), bytes);
         }
     }
 

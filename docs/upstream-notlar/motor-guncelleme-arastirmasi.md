@@ -224,6 +224,8 @@ karşılar) çekilmeli. Not: craft-libs deposunda `HEAD` adlı bir **dal** var (
 5. GridCraft: (düzeldi) — isteğe bağlı `ReadLimits` ve yapılandırılmış kesme raporu; `gridcraft-pdf`'te Türkçe harfler
    (`vendor/gridcraft-pdf/PATCHES.md`).
 6. WordCraft/DeckCraft: atlanan paket girdilerini yapılandırılmış uyarı olarak döndürme.
+7. DeckCraft: çözülmüş resim önbelleğinin sınırını ayarlama ve boşaltma, küçük boyu hazır büyük boydan yapma
+   (`vendor/deckcraft-render/PATCHES.md`; motor güncellenirken bu kopya da yenilenir).
 
 ## Yöntem
 

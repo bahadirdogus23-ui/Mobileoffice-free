@@ -124,6 +124,7 @@ iner.
 | Seçenek | Ölçülen ek kazanç | Neden açılmadı |
 |---|---:|---|
 | `opt-level = "z"` (CAD crate'leri 3'te kalarak) | 53,44 → 50,12 MB (−%6,2) | Ölçüldü: Word dizgisi, slayt ve PDF çizimi, tablo açma 1,3–1,8 kat yavaşlıyor. Ayrıntı: aşağıda "Boyut mu hız mı?" |
+| Resim çözme ve küçültme (`image`, `zune-*`, `deckcraft-render`) `opt-level = 3` (25 Aralık 2026) | +1,60 MB (+%2,9; gzip +0,72 MB) | 12 megapiksellik fotoğraflı bir slaydın ilk çizimini 413–460 ms'den 323–349 ms'ye indiriyor. Aynı kazanç boyut artmadan, fotoğrafı önce yarıya indirerek alındı (`vendor/deckcraft-render/PATCHES.md`). |
 | `-Wl,--icf=all` (özdeş fonksiyon/sabit birleştirme) | −0,59 MB (−%1,1) | Salt okunur `static`'leri de birleştirebilir; adres kimliğine dayanan bir kod varsa sessizce bozulur. Kazanç küçük. `--icf=safe` hiçbir şey kazandırmıyor (rustc adres-önem tablosu üretmiyor). |
 | `--pack-dyn-relocs=relr` | `android`'den biraz daha iyi | Android'de API 28+ (standart RELR API 30+) gerekiyor; minSdk 26. minSdk 28'e çıkarsa `android+relr` kullanılabilir. |
 | `panic = "abort"` | `.eh_frame` + `.gcc_except_table` (LTO sonrası ~4 MB) | Motor panikleri Kotlin'e istisna olarak gelmek yerine uygulamayı düşürür. Açılmayacak. |

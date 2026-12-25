@@ -28,6 +28,7 @@ import org.mobileofficefree.engine.SlideTableOptions
 import org.mobileofficefree.engine.SlideTableStyle
 import org.mobileofficefree.engine.SlideText
 import org.mobileofficefree.engine.SlidesDocument
+import org.mobileofficefree.engine.keepSlidePictures
 
 /** Presentations (PPTX, PPSX, POTX) drawn by the DeckCraft renderer, one slide per page. */
 class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDES) {
@@ -703,6 +704,8 @@ class SlidesViewModel(app: Application) : PagedViewModel(app, DocumentKind.SLIDE
     override fun load(uri: Uri, name: String, size: Long): List<Pair<Float, Float>> {
         val app = getApplication<Application>()
         val pass = takePassword()
+        // The engine keeps the slides' pictures decoded, on top of the pages this class keeps.
+        keepSlidePictures(cacheBudget.toULong())
         val next = app.contentResolver.wholeFile(uri, size).use { file ->
             OfficeFonts.forSlides(app)
             SlidesDocument.openFile(file, pass)

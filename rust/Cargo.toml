@@ -1,9 +1,10 @@
 [workspace]
 resolver = "3"
 members = ["mo-archive", "mo-image", "mo-convert", "mo-grid", "mo-word", "mo-deck", "mo-measure", "mo-cad", "mo-pdf", "mo-ffi", "mo-fuzz", "uniffi-bindgen", "vendor/gridcraft-pdf"]
-# Patched in (see [patch] below) but not a member: its own tests need crates this workspace patches
-# differently; they are run in the upstream workspace instead (vendor/cadcraft-io/PATCHES.md).
-exclude = ["vendor/cadcraft-io"]
+# Patched in (see [patch] below) but not members: their own tests need crates this workspace patches
+# differently, or files of their repositories; they are run in the upstream workspaces instead (each
+# folder's PATCHES.md).
+exclude = ["vendor/cadcraft-io", "vendor/deckcraft-render"]
 
 [workspace.package]
 edition = "2024"
@@ -140,3 +141,8 @@ gridcraft-pdf = { path = "vendor/gridcraft-pdf" }
 # (vendor/cadcraft-io/PATCHES.md).
 [patch."https://github.com/storytold/cadcraft"]
 cadcraft-io = { path = "vendor/cadcraft-io" }
+
+# DeckCraft's renderer, whose kept pictures can be bounded and let go of
+# (vendor/deckcraft-render/PATCHES.md).
+[patch."https://github.com/storytold/deckcraft"]
+deckcraft-render = { path = "vendor/deckcraft-render" }
