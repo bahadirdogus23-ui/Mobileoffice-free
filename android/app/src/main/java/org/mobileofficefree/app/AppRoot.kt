@@ -146,8 +146,7 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
     }
 
     // A document brought here by another app (WhatsApp, mail, Files) or by "Open" after a save:
-    // closing it goes back to where the person came from, not to this app's home screen. Only when
-    // this screen lies over another one; opened on its own, the home screen shows as ever.
+    // closing it goes back to where the person came from ([WayBack]), not to this app's home screen.
     var broughtHere by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(openRequest) {
         openRequest?.let {
@@ -257,14 +256,15 @@ fun AppRoot(home: HomeViewModel, sheet: SheetViewModel, word: WordViewModel, pdf
             // Only a document that was on show counts as closed: one that did not open leaves the home
             // screen with the reason. (Not kept past the app's own end: then nothing is open to close.)
             var seen by remember { mutableStateOf(false) }
-            val leaving = seen && !showing && !opening && broughtHere && activity?.isTaskRoot == false
+            val way = if (seen && !showing && !opening && broughtHere) activity?.wayBack ?: WayBack.HOME else WayBack.HOME
+            val leaving = way != WayBack.HOME
             LaunchedEffect(showing, opening, leaving) {
                 when {
                     showing -> seen = true
                     leaving -> {
                         // Said on the way out: this screen's snackbar goes with it.
                         sheet.message?.let { say(it) }
-                        activity?.finish()
+                        activity?.goBack(way)
                     }
                     !opening -> seen = false
                 }
